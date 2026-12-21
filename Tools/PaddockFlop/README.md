@@ -45,4 +45,18 @@ Also repeat the two rapid probes with `PROBE_FPS=30` and
 `EXTRA_ARGS="-PktLag=80 -PktLoss=5"`, without `-FlopRequireStale`; whether the
 posture arrives before the second press depends on the actual scheduling.
 
+The opt-in `PaddockFlopRecoveryOrderProbe` holds one actual decoded stand
+response on the remote owner, re-flops the rider, moves the server rider and
+waits until the owner sees the new down position. It then delivers the held
+response and checks the position immediately. This controlled delivery exercises
+the dangerous ordering; it is not evidence that real packet loss reproduced it.
+The probe requires a build with `WITH_DEV_AUTOMATION_TESTS` and is expected to
+fail until stale recovery responses are handled. For dedicated and listen cases:
+
+```sh
+./Tools/verify.sh --slice HorseGame.PaddockFlop --no-perf \
+  --probe 'PaddockField PaddockMouth PaddockFlop PaddockFlopRecoveryOrderProbe' \
+  --probe '--listen PaddockField PaddockMouth PaddockFlop PaddockFlopRecoveryOrderProbe'
+```
+
 For the social check, let the second player approach the raised tail without prompting. Note what they thought it meant, whether they found release without help and whether they could decline a second tow. Repeat with a disconnect during the tow and with a rider standing on the opposite side of the plank. In a silent round, record whether the tucked pose was distinguishable from an ordinary flop and whether the rider regained control after launch. Leave the observations blank until a real session.

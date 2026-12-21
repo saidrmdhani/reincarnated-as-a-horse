@@ -12,6 +12,9 @@
 #include "GameFramework/PlayerController.h"
 #include "Net/UnrealNetwork.h"
 #include "Pasture.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Features/PaddockFlop/PaddockFlopRecoveryOrderProbe.h"
+#endif
 
 bool FPaddockPostureState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
 {
@@ -247,6 +250,10 @@ void UPaddockFlop::Stand(AHorseRunner& Horse)
 void UPaddockFlop::ClientRecovered_Implementation(FVector_NetQuantize10 At, float Yaw)
 {
     auto& Horse = *CastChecked<AHorseRunner>(GetOwner());
+#if WITH_DEV_AUTOMATION_TESTS
+    if (auto* Probe = Horse.FindComponentByClass<UPaddockFlopRecoveryOrderProbe>(); Probe && Probe->CaptureRecovery(At, Yaw))
+        return;
+#endif
     Horse.SetActorLocationAndRotation(At, FRotator(0, Yaw, 0), false, nullptr, ETeleportType::TeleportPhysics);
 }
 
