@@ -69,7 +69,7 @@ inline biome::Preset firs(const Design& d = {})
 {
     biome::Preset p = biome::pineForest();
     p.name = "CorridorFirs";
-    p.trees = 1, p.treeSpacing = 190, p.clearings = 0.05, p.broadleaf = 0.1;
+    p.trees = 1, p.treeSpacing = 190, p.clearings = 0.05, p.groves = 0, p.broadleaf = 0.1;
     p.grass = 0.8, p.flowers = 0.7, p.flowerDrift = 0.2, p.shadeTolerance = 0.3;
     p.understory = 1, p.deadwood = 0.7;
     p.understoryCell = d.understoryCell, p.reedWetness = d.reedWetness;
@@ -82,7 +82,7 @@ inline biome::Preset mixed(const Design& d = {})
 {
     biome::Preset p = biome::pineForest();
     p.name = "CorridorMixed";
-    p.trees = 0.85, p.treeSpacing = 260, p.clearings = 0.1, p.broadleaf = 1;
+    p.trees = 0.85, p.treeSpacing = 260, p.clearings = 0.1, p.groves = 0, p.broadleaf = 1;
     p.grass = 1, p.flowers = 1, p.flowerDrift = 0.3, p.shadeTolerance = 0.45;
     p.understory = 0.9, p.deadwood = 0.6;
     p.understoryCell = d.understoryCell, p.reedWetness = d.reedWetness;
