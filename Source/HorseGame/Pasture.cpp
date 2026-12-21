@@ -15,12 +15,6 @@
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 
-namespace
-{
-// Unreal units per second, from Naqeeb's stride distances at 30 fps.
-constexpr float Speeds[] = {153.f, 348.f, 486.67f, 772.f};
-} // namespace
-
 // Both peers construct identical collision when the game state replicates.
 APastureState::APastureState()
 {
@@ -93,9 +87,9 @@ AHorseRunner::AHorseRunner(const FObjectInitializer& Initializer)
     bUseControllerRotationYaw = false;
     auto* Movement = GetCharacterMovement();
     Movement->bOrientRotationToMovement = true;
-    Movement->RotationRate = FRotator(0, 270, 0);
-    Movement->MaxWalkSpeed = Speeds[0];
-    Movement->JumpZVelocity = 420;
+    Movement->RotationRate = FRotator(0, horse::kTurnRateDeg, 0);
+    Movement->MaxWalkSpeed = horse::speed(horse::Gait::Walk);
+    Movement->JumpZVelocity = horse::kJumpZVelocity;
     Boom = CreateDefaultSubobject<USpringArmComponent>(TEXT("Boom"));
     Boom->SetupAttachment(RootComponent);
     Boom->TargetArmLength = 600;
@@ -112,7 +106,7 @@ AHorseRunner::AHorseRunner(const FObjectInitializer& Initializer)
 
 float AHorseRunner::GaitSpeed(EHorseGait Gait)
 {
-    return Speeds[FMath::Min<uint8>(static_cast<uint8>(Gait), UE_ARRAY_COUNT(Speeds) - 1)];
+    return horse::speed(horse::Gait(Gait));
 }
 
 // Features attach here on every peer, including for horses that replicate to a late joiner.
@@ -131,7 +125,7 @@ void AHorseRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 
 void AHorseRunner::RequestGait(EHorseGait Requested)
 {
-    if (Gait != Requested && static_cast<uint8>(Requested) < UE_ARRAY_COUNT(Speeds))
+    if (Gait != Requested && static_cast<uint8>(Requested) < horse::kGaitCount)
     {
         Gait = Requested;
         ApplyGait();
@@ -140,7 +134,7 @@ void AHorseRunner::RequestGait(EHorseGait Requested)
 
 void AHorseRunner::ApplyGait()
 {
-    GetCharacterMovement()->MaxWalkSpeed = Speeds[static_cast<uint8>(Gait)];
+    GetCharacterMovement()->MaxWalkSpeed = horse::speed(horse::Gait(Gait));
 }
 
 bool AHorseRunner::CanJumpWhileFalling() const
@@ -283,7 +277,7 @@ void AHorseRunner::Tick(float DeltaSeconds)
     else if (!Mouse && Forward > 0)
     {
         Movement->Steering = int8(Turn);
-        AddMovementInput(GetActorForwardVector().RotateAngleAxis(Turn * 45.f, FVector::UpVector));
+        AddMovementInput(GetActorForwardVector().RotateAngleAxis(Turn * horse::kSteerDeg, FVector::UpVector));
     }
     Movement->FaceController = Mouse && Input.Facing;
     if (bReleaseBufferedJump)

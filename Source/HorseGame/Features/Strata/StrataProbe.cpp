@@ -154,7 +154,7 @@ void UStrataFaultProbe::Drive(AHorseRunner& Self, float DeltaTime)
             Fail(FString::Printf(TEXT("climber stuck at waypoint %d of %d at %s"), Next, Route.Num(), *At.ToCompactString()));
         return;
     }
-    const double Radius = Self.GetCapsuleComponent()->GetScaledCapsuleRadius();
+    const double Radius = Self.GetCapsuleComponent()->GetScaledCapsuleRadius(); // lint-ok: capsule-as-body the stall margin is the capsule meeting the scarp face
     if (At.X < ScarpX - 40)
         return Fail(FString::Printf(TEXT("climbed a %.0f cm scarp: reached X %.0f, the scarp is at %.0f"), D.faultThrow, At.X, ScarpX));
     ClosestToScarp = FMath::Min(ClosestToScarp, At.X - ScarpX);
@@ -166,7 +166,7 @@ void UStrataFaultProbe::Drive(AHorseRunner& Self, float DeltaTime)
         const UCapsuleComponent* Capsule = Self.GetCapsuleComponent();
         FCollisionQueryParams Query(TEXT("StrataProbeScarp"), false, &Self);
         const bool bHit = GetWorld()->SweepSingleByChannel(Hit, At, At - FVector(200, 0, 0), FQuat::Identity, ECC_Pawn,
-                                                           FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius() * 0.9f,
+                                                           FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius() * 0.9f, // lint-ok: capsule-as-body checks the movement capsule hits the ground
                                                                                         Capsule->GetScaledCapsuleHalfHeight() * 0.5f),
                                                            Query);
         if (!bHit || Hit.GetActor() != Field)

@@ -1,0 +1,28 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "probes": [
+    {
+      "features": [
+        "MeadowReview",
+        "MeadowLight",
+        "MeadowBackdrop",
+        "HorseStyles",
+        "MeadowReviewProbe"
+      ],
+      "script": "Tools/MeadowReview/test-session.sh"
+    }
+  ],
+  "perf": [
+    {
+      "features": [
+        "MeadowReview",
+        "MeadowLight",
+        "MeadowBackdrop",
+        "HorseStyles",
+        "MeadowReviewProbe"
+      ],
+      "frames": 19500,
+      "riders": 4
+    }
+  ]
+}

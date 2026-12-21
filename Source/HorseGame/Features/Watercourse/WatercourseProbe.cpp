@@ -11,6 +11,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Pasture.h"
+#include "Foundation/HorseBody.h"
 
 namespace
 {
@@ -219,7 +220,7 @@ void UWatercourseProbe::Drive(AHorseRunner& Self, float DeltaTime)
             // Server corrections could hold a client that lacks the walls, so this client must find them.
             FCollisionQueryParams Query(TEXT("WatercourseProbe"), true, &Self);
             FHitResult Hit;
-            const FVector ChestExtent(156, 42, 66);
+            const FVector ChestExtent(horse::headOnReach(), horse::kBody[0].ey, horse::kBody[0].ez);
             const FVector Chest = At + FVector(0, 0, 46);
             const bool bHit = GetWorld()->SweepSingleByChannel(Hit, Chest, Chest + In * 25, FQuat(FRotator(0, In.Rotation().Yaw, 0)), ECC_Pawn,
                                                               FCollisionShape::MakeBox(ChestExtent), Query);

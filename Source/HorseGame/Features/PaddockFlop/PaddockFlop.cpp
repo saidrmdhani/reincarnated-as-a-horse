@@ -14,6 +14,7 @@
 #include "Pasture.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Features/PaddockFlop/PaddockFlopRecoveryOrderProbe.h"
+#include "Foundation/HorseBody.h"
 #endif
 
 bool FPaddockPostureState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
@@ -230,7 +231,7 @@ void UPaddockFlop::Stand(AHorseRunner& Horse)
         const FVector At = Floor.ImpactPoint + FVector(0, 0, Capsule->GetScaledCapsuleHalfHeight() + 4.);
         if (GetWorld()->OverlapBlockingTestByChannel(At, Facing, ECC_Pawn, Capsule->GetCollisionShape(), Query) ||
             GetWorld()->OverlapBlockingTestByChannel(At + FVector(0, 0, 46), Facing, ECC_Pawn,
-                                                      FCollisionShape::MakeBox(FVector(156, 42, 66)), Query))
+                                                      FCollisionShape::MakeBox(FVector(horse::headOnReach(), horse::kBody[0].ey, horse::kBody[0].ez)), Query))
             continue;
         Horse.SetActorLocation(At, false, nullptr, ETeleportType::TeleportPhysics);
         bFound = true;

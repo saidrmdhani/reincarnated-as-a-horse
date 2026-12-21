@@ -1,6 +1,7 @@
 // Offline tests for the biome recipes. They call biome::plan and biome::planArea, the same
 // interface the Unreal adapter uses. Build and run with Tools/BiomeRecipes/build.sh.
 #include "Features/BiomeRecipes/BiomeRecipes.h"
+#include "horsetest.h"
 #include <cstdio>
 #include <cstdlib>
 #include <set>
@@ -162,6 +163,7 @@ void solidIdsUnique()
     const biome::Preset presets[] = {biome::alpineMeadow(), biome::pineForest(), biome::dryGrassland()};
     int dupes = 0;
     for (uint64_t seed = 1; seed <= 40; ++seed)
+        if (ht::mine(seed)) // Tools/check shares the 40 seeds out across processes.
         for (int a = 0; a < 3; ++a)
             for (int b = 0; b < 3; ++b)
                 if (a != b)
@@ -442,19 +444,22 @@ void printCounts()
 }
 } // namespace
 
+// Registered with horsetest so Tools/check can deal the tests out across processes.
+TEST(ordersAgreeTest) { ordersAgree(); }
+TEST(solidsStayApartTest) { solidsStayApart(); }
+SPLIT_TEST(solidIdsUniqueTest) { solidIdsUnique(); }
+TEST(noBorderStripesTest) { noBorderStripes(); }
+TEST(clusterOutsideTest) { clusterOutside(); }
+TEST(flowersMoveNothingTest) { flowersMoveNothing(); }
+TEST(missingLayerIsSafeTest) { missingLayerIsSafe(); }
+TEST(invalidWeightsRejectedTest) { invalidWeightsRejected(); }
+TEST(overrideKeepsVistaOpenTest) { overrideKeepsVistaOpen(); }
+TEST(transectChangesGraduallyTest) { transectChangesGradually(); }
+TEST(printCountsTest) { printCounts(); }
+
 int main()
 {
-    ordersAgree();
-    solidsStayApart();
-    solidIdsUnique();
-    noBorderStripes();
-    clusterOutside();
-    flowersMoveNothing();
-    missingLayerIsSafe();
-    invalidWeightsRejected();
-    overrideKeepsVistaOpen();
-    transectChangesGradually();
-    printCounts();
+    ht::runAll();
     if (failures)
     {
         std::printf("%d biome recipe checks failed\n", failures);

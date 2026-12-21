@@ -1,0 +1,20 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "probes": [
+    {
+      "features": [
+        "GenerationField",
+        "WoodlandCover",
+        "WoodlandCoverProbe"
+      ]
+    },
+    {
+      "features": [
+        "GenerationField",
+        "WoodlandCover",
+        "WoodlandCoverProbe"
+      ],
+      "script": "Tools/WoodlandCover/test-session.sh"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "probes": [
+    {
+      "features": [
+        "RailFixture",
+        "RailJumpProbe"
+      ],
+      "gate": true
+    },
+    {
+      "features": [
+        "RailFixture",
+        "RailBlockProbe"
+      ],
+      "gate": true
+    }
+  ]
+}

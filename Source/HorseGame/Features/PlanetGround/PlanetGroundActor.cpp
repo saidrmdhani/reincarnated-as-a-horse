@@ -18,16 +18,11 @@ PlanetGroundArt::FRequest PlanetGroundArt::FromCommandLine(const TCHAR* CommandL
     FParse::Value(CommandLine, TEXT("PlanetStep="), Request.Step);
     Request.Depth = FMath::Clamp(Request.Depth, 1, 5); // Depth 5 holds 10,242 cells; more takes too long to simulate.
     Request.Step = FMath::Clamp(Request.Step, 0, 2000);
-    FString Anchor;
-    if (FParse::Value(CommandLine, TEXT("PlanetAnchor="), Anchor, false))
+    // Plain C++ so the whole value is kept and tested natively: Tools/check PlanetGround/anchor.
+    if (const auto Anchor = planetground::anchorFromCommandLine(TCHAR_TO_UTF8(CommandLine)))
     {
-        TArray<FString> Parts;
-        Anchor.ParseIntoArray(Parts, TEXT(","));
-        if (Parts.Num() == 3)
-        {
-            Request.bHasAnchor = true;
-            Request.Anchor = {FCString::Atoi(*Parts[0]), FCString::Atod(*Parts[1]), FCString::Atod(*Parts[2])};
-        }
+        Request.bHasAnchor = true;
+        Request.Anchor = *Anchor;
     }
     return Request;
 }

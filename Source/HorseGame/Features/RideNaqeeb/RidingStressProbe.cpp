@@ -88,7 +88,7 @@ void URidingStressProbe::Sample(UWorld* World, ELevelTick TickType, float Dt)
     {
         // Anchor in view space, independent of resolution and headless rendering.
         const FVector Relative = PC->PlayerCameraManager->GetCameraRotation().UnrotateVector(At - Eye);
-        const double Lag = Riding::ReducedMotion() ? 0 : 772. / 9;
+        const double Lag = Riding::ReducedMotion() ? 0 : AHorseRunner::GaitSpeed(EHorseGait::Gallop) / 9.;
         const FVector Expected = FRotator(-16, Horse->RidingInput.Mouse ? 0 : 28, 0).UnrotateVector(FVector(Lag, 0, -38)) + FVector(570, 0, 0);
         ArmError = FMath::Max(ArmError, FVector::Dist(Relative, Expected));
         Stalled |= Dt > .15f;

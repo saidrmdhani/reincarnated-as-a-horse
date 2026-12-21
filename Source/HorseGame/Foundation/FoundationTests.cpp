@@ -1,6 +1,9 @@
 #include "Foundation/PastureFeature.h"
 #include "Misc/AutomationTest.h"
 #include "Pasture.h"
+#include "Components/CapsuleComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "PhysicsEngine/PhysicsSettings.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -30,6 +33,26 @@ bool FBufferHitch::RunTest(const FString&)
     TestFalse(TEXT("Expired before the grounded poll"), Buffer.Consume(false, true, .03f));
     Buffer.Consume(true, false, .03f);
     TestTrue(TEXT("Recent press fires once"), Buffer.Consume(false, true, .03f) && !Buffer.Consume(false, true, .03f));
+    return true;
+}
+// The native tests (Tools/check Foundation) reason about horse::* values. This is the one place
+// that proves the engine-side horse still has those values, so the two tiers cannot drift apart.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRulesMatchEngine, "HorseGame.Foundation.RulesMatchEngine",
+                                EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FRulesMatchEngine::RunTest(const FString&)
+{
+    const auto* Horse = GetDefault<AHorseRunner>();
+    const auto* Movement = Horse->GetCharacterMovement();
+    const auto* Capsule = Horse->GetCapsuleComponent();
+    TestEqual(TEXT("Capsule radius"), Capsule->GetUnscaledCapsuleRadius(), horse::kCapsuleRadius); // lint-ok: capsule-as-body checks the rule itself
+    TestEqual(TEXT("Capsule half height"), Capsule->GetUnscaledCapsuleHalfHeight(), horse::kCapsuleHalfHeight);
+    TestEqual(TEXT("Step height"), Movement->MaxStepHeight, horse::kMaxStepHeight);
+    TestEqual(TEXT("Jump"), Movement->JumpZVelocity, horse::kJumpZVelocity);
+    TestEqual(TEXT("Turn rate"), float(Movement->RotationRate.Yaw), horse::kTurnRateDeg);
+    TestEqual(TEXT("Gravity"), UPhysicsSettings::Get()->DefaultGravityZ * Movement->GravityScale, horse::kDefaultGravityZ);
+    TestEqual(TEXT("Walk speed"), Movement->MaxWalkSpeed, horse::speed(horse::Gait::Walk));
+    for (int32 I = 0; I < horse::kGaitCount; ++I)
+        TestEqual(FString::Printf(TEXT("Gait %d"), I), AHorseRunner::GaitSpeed(EHorseGait(I)), horse::kGaitSpeed[I]);
     return true;
 }
 #endif

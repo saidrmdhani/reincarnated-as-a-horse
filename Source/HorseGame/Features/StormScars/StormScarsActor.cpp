@@ -365,7 +365,7 @@ void AStormScars::LoadOrStart()
         FParse::Value(FCommandLine::Get(), TEXT("PlanetDepth="), Depth);
         FParse::Value(FCommandLine::Get(), TEXT("PlanetStep="), Step);
         FString AnchorText;
-        FParse::Value(FCommandLine::Get(), TEXT("PlanetAnchor="), AnchorText);
+        FParse::Value(FCommandLine::Get(), TEXT("PlanetAnchor="), AnchorText, false);
         PlanetTask = UE::Tasks::Launch(
             UE_SOURCE_LOCATION,
             [Seed, Depth, Step, AnchorText] {

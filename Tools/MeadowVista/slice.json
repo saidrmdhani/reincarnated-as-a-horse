@@ -1,0 +1,24 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "probes": [
+    {
+      "features": [
+        "MeadowFarm",
+        "MeadowLight",
+        "MeadowBackdrop",
+        "MeadowVistaProbe"
+      ]
+    }
+  ],
+  "perf": [
+    {
+      "features": [
+        "MeadowFarm",
+        "MeadowLight",
+        "MeadowBackdrop",
+        "RailFixture",
+        "RailJumpProbe"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "keys": [
+    "W",
+    "A",
+    "S",
+    "D",
+    "One",
+    "Two",
+    "Three",
+    "Four",
+    "SpaceBar"
+  ],
+  "probes": [
+    {
+      "features": [
+        "GallopProbe"
+      ],
+      "gate": true
+    }
+  ],
+  "perf": [
+    {
+      "features": [
+        "RailFixture",
+        "RailJumpProbe"
+      ]
+    }
+  ]
+}

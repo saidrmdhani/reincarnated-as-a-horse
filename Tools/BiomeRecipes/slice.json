@@ -1,0 +1,20 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "probes": [
+    {
+      "features": [
+        "GenerationField",
+        "BiomeRecipes",
+        "BiomeRecipesProbe"
+      ]
+    },
+    {
+      "features": [
+        "GenerationField",
+        "BiomeRecipes",
+        "BiomeRecipesProbe"
+      ],
+      "script": "Tools/BiomeRecipes/test-session.sh"
+    }
+  ]
+}

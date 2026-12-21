@@ -32,6 +32,10 @@
 //           origin and belongs to streaming (#72) and the rideable region (#27).
 #include "Features/GenerationField/Field.h"
 #include "Features/Planet/World.h"
+#include "Foundation/CommandLine.h"
+
+#include <optional>
+#include <string_view>
 
 // Placement thresholds must round the same on every peer: no FMA contraction (DetMath.h).
 GENFIELD_EXACT_BEGIN
@@ -74,6 +78,16 @@ struct Scale
 inline double cmPerFaceUnit(const Scale& s) { return s.radiusMetres * 100; }
 
 // The face and face coordinates of a direction.
+// -PlanetAnchor=face,u,v from a whole command line. All three numbers or nothing (#82 kept one).
+inline std::optional<Anchor> anchorFromCommandLine(std::string_view line)
+{
+    const auto text = cmdline::value(line, "PlanetAnchor=");
+    const auto parts = text ? cmdline::numbers(*text) : std::nullopt;
+    if (!parts || parts->size() != 3)
+        return std::nullopt;
+    return Anchor{int((*parts)[0]), (*parts)[1], (*parts)[2]};
+}
+
 inline Anchor surfaceOf(planet::V p)
 {
     const double ax = std::abs(p.x), ay = std::abs(p.y), az = std::abs(p.z);

@@ -140,22 +140,14 @@ void UMeadowReviewProbe::Drive(AHorseRunner& Self, float DeltaTime)
         if (ToGoal.Size() < ReviewReach)
         {
             UE_LOG(LogTemp, Display, TEXT("MeadowReviewProbe: role %d reached %s after %.1f s"), Role, UTF8_TO_TCHAR(Target.name), Elapsed);
-            BestRemaining = TNumericLimits<double>::Max();
-            SinceProgress = 0;
+            Progress.reset();
             if (++Next >= int32(Leg.size()))
                 bRouteDone = true;
             return;
         }
         Self.AddMovementInput(FVector(ToGoal.X, ToGoal.Y, 0).GetSafeNormal());
         // A horse snagged on anything stops getting closer.
-        if (ToGoal.Size() < BestRemaining - 50)
-        {
-            BestRemaining = ToGoal.Size();
-            SinceProgress = 0;
-        }
-        else
-            SinceProgress += DeltaTime;
-        if (SinceProgress > 12)
+        if (!Progress.update(ToGoal.Size(), DeltaTime))
             Fail(FString::Printf(TEXT("role %d stuck at (%.0f, %.0f) on the way to %s"), Role, At.X, At.Y, UTF8_TO_TCHAR(Target.name)));
         else if (Elapsed > 150)
             Fail(FString::Printf(TEXT("role %d still riding to %s after %.0f s"), Role, UTF8_TO_TCHAR(Target.name), Elapsed));

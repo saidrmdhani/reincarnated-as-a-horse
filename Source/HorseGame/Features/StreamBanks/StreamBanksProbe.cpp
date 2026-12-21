@@ -7,6 +7,7 @@
 #include "Features/StreamFord/StreamFordActor.h"
 #include "GameFramework/PlayerState.h"
 #include "Pasture.h"
+#include "Foundation/HorseBody.h"
 
 namespace
 {
@@ -89,7 +90,7 @@ void UStreamBanksProbe::Drive(AHorseRunner& Self, float DeltaTime)
     Self.AddMovementInput((Goal - At).GetSafeNormal2D());
     // RidingMovement sweeps the chest ahead of the upright capsule. Check
     // that same box at contact, then require the actual landmark sphere.
-    const FVector ChestExtent(156, 42, 66);
+    const FVector ChestExtent(horse::headOnReach(), horse::kBody[0].ey, horse::kBody[0].ez);
     const bool bAgainst = Distance < Banks->LandmarkRadius() + ChestExtent.Size2D() + 5;
     StillSeconds = bAgainst && Self.GetVelocity().Size2D() < 60 ? StillSeconds + DeltaTime : 0;
     if (StillSeconds >= 1)

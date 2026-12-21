@@ -1,0 +1,14 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "probes": [],
+  "perf": [
+    {
+      "features": [
+        "GenerationField",
+        "MeadowCover",
+        "RailFixture",
+        "RailJumpProbe"
+      ]
+    }
+  ]
+}
