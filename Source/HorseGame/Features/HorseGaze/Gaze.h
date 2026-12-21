@@ -22,8 +22,9 @@ using lowpoly::Vec;
 inline constexpr double kMaxYaw = 70;
 inline constexpr double kMaxPitch = 20;
 inline constexpr double kMinPitch = -30;
-// Degrees per unit of Unreal's mouse axis (0.07 per pixel by default): about 400 px reaches the limit.
-inline constexpr double kMouseDegrees = 2.5;
+// Degrees per unit of Unreal's mouse axis (0.07 per pixel by default), the same as the riding
+// camera's, so the free-look camera swings with the head. About 500 px reaches the limit.
+inline constexpr double kMouseDegrees = 2;
 // Per-second rates of the exponential ease. The head leads, the neck follows, the ears trail.
 inline constexpr double kHeadRate = 14, kNeckRate = 6, kEarRate = 4;
 // How the whole turn is shared along the neck. The head's share uses the faster ease.

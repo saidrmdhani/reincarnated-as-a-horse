@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "InputKeyEventArgs.h"
 #include "Pasture.h"
 
 namespace
@@ -318,5 +319,84 @@ void UHorseGazeRefusalProbe::Watch(AHorseRunner& Peer, float DeltaTime)
             Fail(Seen);
     }
     else if (Elapsed > 12)
+        Fail(TEXT("incomplete: ") + Seen);
+}
+
+void UHorseGazeMouseProbe::Drive(AHorseRunner& Self, float DeltaTime)
+{
+    auto* Gaze = UHorseGaze::Find(&Self);
+    auto* PC = Cast<APlayerController>(Self.GetController());
+    if (!Gaze || !PC)
+    {
+        if (Elapsed > 3)
+            Fail(TEXT("the rider has no HorseGaze component or controller"));
+        return;
+    }
+    if (!bStarted)
+    {
+        bStarted = true;
+        StartYaw = Self.GetActorRotation().Yaw;
+    }
+    else
+        Clock += DeltaTime;
+    auto Edge = [&](float At) { return Clock < At && Clock + DeltaTime >= At; };
+    auto Key = [&](FKey Which, EInputEvent Event) { PC->InputKey(FInputKeyEventArgs::CreateSimulated(Which, Event, Event == IE_Pressed ? 1 : 0)); };
+    auto MouseX = [&](float Units) { PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseX, IE_Axis, Units, 1)); };
+
+    // Look right with the real button and mouse: three sweeps of 200 pixels, past the end of the arc.
+    if (Edge(.5f))
+        Key(EKeys::RightMouseButton, IE_Pressed);
+    if (Edge(.7f) || Edge(.9f) || Edge(1.1f))
+        MouseX(200);
+    if (Clock >= .5f && Clock < 2.5f)
+    {
+        MostAccepted = FMath::Max(MostAccepted, float(Gaze->Accepted().yaw));
+        LookingDrift = FMath::Max(LookingDrift, HorseGazeDrift(StartYaw, Self.GetActorRotation().Yaw));
+    }
+    if (Edge(2.5f))
+        Key(EKeys::RightMouseButton, IE_Released);
+    // Released: the same mouse movement steers again.
+    if (Edge(3.5f))
+        MouseX(250);
+    if (!Edge(5.f))
+        return;
+    const float Turned = HorseGazeDrift(StartYaw, Self.GetActorRotation().Yaw);
+    const FString Seen = FString::Printf(TEXT("server look %.0f, turn while looking %.1f, look after release %s, turn after release %.1f"),
+        MostAccepted, LookingDrift, *HorseGazeText(Gaze->Accepted()), Turned);
+    if (MostAccepted == horsegaze::kMaxYaw && LookingDrift <= .5f && Gaze->Accepted() == horsegaze::Aim{} && Turned >= 20)
+        Pass(TEXT("the held right button turned the head without steering, and the mouse steered again after release: ") + Seen);
+    else
+        Fail(Seen);
+}
+
+void UHorseGazeMouseProbe::Watch(AHorseRunner& Peer, float DeltaTime)
+{
+    auto* Gaze = UHorseGaze::Find(&Peer);
+    if (!Gaze)
+    {
+        if (Elapsed > 3)
+            Fail(TEXT("the peer has no HorseGaze component"));
+        return;
+    }
+    const float Yaw = Peer.GetActorRotation().Yaw;
+    if (!bPeerSeen)
+    {
+        bPeerSeen = true;
+        PeerYaw = Yaw;
+    }
+    if (Gaze->Accepted().yaw >= horsegaze::kMaxYaw)
+        bSawLook = true;
+    if (bSawLook && Gaze->Accepted().yaw > 0)
+        PeerLookingDrift = FMath::Max(PeerLookingDrift, HorseGazeDrift(PeerYaw, Yaw));
+    PeerTurn = HorseGazeDrift(PeerYaw, Yaw);
+    const FString Seen = FString::Printf(TEXT("saw look %d, turn while looking %.1f, turn %.1f"), int32(bSawLook), PeerLookingDrift, PeerTurn);
+    if (bSawLook && Gaze->Accepted() == horsegaze::Aim{} && PeerTurn >= 20)
+    {
+        if (PeerLookingDrift <= 1)
+            Pass(TEXT("the peer looked right without turning, then turned after letting go: ") + Seen);
+        else
+            Fail(Seen);
+    }
+    else if (Elapsed > 10)
         Fail(TEXT("incomplete: ") + Seen);
 }

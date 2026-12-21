@@ -77,3 +77,33 @@ class UHorseGazeRefusalProbeFeature : public UPastureProbeFeature
 public:
     UHorseGazeRefusalProbeFeature() { ProbeClass = UHorseGazeRefusalProbe::StaticClass(); }
 };
+
+// Real input in the default mouse riding mode. Each rider presses the actual right mouse button and
+// sends mouse movement, as a player does. The horse must not turn while the head looks right. After
+// the release the head comes home and the same mouse movement turns the horse, so the check would
+// notice if the mouse had simply stopped working. The other rider sees the look and no turn.
+UCLASS()
+class UHorseGazeMouseProbe : public UPastureProbe
+{
+    GENERATED_BODY()
+protected:
+    virtual void Drive(AHorseRunner& Self, float DeltaTime) override;
+    virtual void Watch(AHorseRunner& Peer, float DeltaTime) override;
+
+private:
+    float Clock = 0;
+    bool bStarted = false;
+    float StartYaw = 0, LookingDrift = 0, MostAccepted = 0;
+
+    // Watcher
+    bool bPeerSeen = false, bSawLook = false;
+    float PeerYaw = 0, PeerLookingDrift = 0, PeerTurn = 0;
+};
+
+UCLASS()
+class UHorseGazeMouseProbeFeature : public UPastureProbeFeature
+{
+    GENERATED_BODY()
+public:
+    UHorseGazeMouseProbeFeature() { ProbeClass = UHorseGazeMouseProbe::StaticClass(); }
+};
