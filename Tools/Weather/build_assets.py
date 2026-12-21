@@ -210,19 +210,5 @@ for name in ["Precipitation", "Hoofprint", "Overcast"]:
         build.set_editor_property("remove_degenerates", False)
         meshes.set_lod_build_settings(mesh, 0, build)
     save(mesh)
-# Field recordings (Tools/Weather/sounds.py). Beds loop.
-sounds = ROOT + "/Sounds"
-for wav in sorted((project / "build" / "Weather" / "Sounds").glob("*.wav")):
-    if assets.does_asset_exist(sounds + "/" + wav.stem):
-        assets.delete_asset(sounds + "/" + wav.stem)
-    task = u.AssetImportTask()
-    task.filename = str(wav)
-    task.destination_path = sounds
-    task.automated = True
-    task.replace_existing = True
-    tools.import_asset_tasks([task])
-    wave = task.get_objects()[0]
-    if wav.stem in ("Wind", "Rain", "Creek"):
-        wave.set_editor_property("looping", True)
-    save(wave)
+import import_audio  # noqa: E402,F401
 u.log("WEATHER ASSETS BUILT")

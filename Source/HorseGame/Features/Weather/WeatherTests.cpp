@@ -123,3 +123,31 @@ bool FWeatherWindClock::RunTest(const FString&)
     return true;
 }
 #endif
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Features/Weather/RideAudio.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRideSoundTest, "HorseGame.Weather.RideAudio",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FRideSoundTest::RunTest(const FString&)
+{
+    Weather::FRideAudio Ride;
+    int32 Snorts = 0;
+    auto Run = [&](float Speed, int32 Steps)
+    {
+        for (int32 I = 0; I < Steps; ++I)
+            Snorts += Ride.Step(Speed, .05f);
+    };
+    Run(153, 100);
+    TestTrue(TEXT("Calm daytime walk"), Ride.CanSing(1, 0, 0) && Ride.Rush < .01f);
+    TestFalse(TEXT("No night calls"), Ride.CanSing(0, 0, 0));
+    TestFalse(TEXT("No storm calls"), Ride.CanSing(1, 1, 0));
+    Run(772, 120);
+    TestTrue(TEXT("Wind takes over at gallop"), Ride.Rush > .95f && !Ride.CanSing(1, 0, 0));
+    TestEqual(TEXT("No snort during exertion"), Snorts, 0);
+    Run(0, 240);
+    TestEqual(TEXT("One recovery snort"), Snorts, 1);
+    TestTrue(TEXT("Settles at rest"), Ride.Rush < .01f && Ride.Effort < .01f);
+    return true;
+}
+#endif
