@@ -1,0 +1,51 @@
+#pragma once
+
+#include "Components/ActorComponent.h"
+#include "Features/Weather/HorseWeathering.h"
+#include "Soundscape.generated.h"
+
+class UAudioComponent;
+class USoundAttenuation;
+class USoundBase;
+
+// Rendered clients: hoofbeats that match what each hoof lands on, and beds of wind and rain that
+// follow the weather. Thunder answers each lightning flash after the light has travelled.
+UCLASS()
+class HORSEGAME_API USoundscape : public UActorComponent
+{
+    GENERATED_BODY()
+public:
+    USoundscape();
+    virtual void OnRegister() override;
+    virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* Tick) override;
+
+    // Three takes for each Weather::ESurface, in order.
+    UPROPERTY()
+    TArray<TObjectPtr<USoundBase>> Hooves;
+    UPROPERTY()
+    TObjectPtr<USoundBase> Wind;
+    UPROPERTY()
+    TObjectPtr<USoundBase> Rain;
+    UPROPERTY()
+    TObjectPtr<USoundBase> Thunder;
+    UPROPERTY()
+    TObjectPtr<USoundBase> Creek;
+
+    // Places a looping water bed (a creek, a weir) that fades with distance.
+    static void AddWater(UWorld* World, const FVector& Where, float Radius);
+
+private:
+    void Hoofbeat(const UHorseWeathering::FPlant& Plant);
+
+    UPROPERTY()
+    TObjectPtr<USoundAttenuation> Near;
+    UPROPERTY()
+    TObjectPtr<UAudioComponent> WindBed;
+    UPROPERTY()
+    TObjectPtr<UAudioComponent> RainBed;
+
+    FDelegateHandle Listening;
+    float LastFlash = 0;
+    float ThunderIn = -1;
+    FRandomStream Random{29};
+};

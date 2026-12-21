@@ -29,7 +29,7 @@ private:
     struct FBit
     {
         FVector Location, Velocity;
-        float Age = 0, Life = 0, Size = 1, Yaw = 0;
+        float Age = 0, Life = 0, Size = 1, Yaw = 0, Mud = 0;
     };
     struct FRider
     {
@@ -37,8 +37,8 @@ private:
         bool bFalling = false;
     };
 
-    void Footfall(const AHorseRunner& Horse, int32 Burst);
-    void Emit(EKind Kind, const FVector& Location, const FVector& Velocity, float Life, float Size);
+    void Footfall(const AHorseRunner& Horse, const FVector& Hoof, uint8 Surface, int32 Burst);
+    void Emit(EKind Kind, const FVector& Location, const FVector& Velocity, float Life, float Size, float Mud = 0);
 
     UPROPERTY()
     TArray<TObjectPtr<UStaticMesh>> Meshes;
@@ -49,5 +49,7 @@ private:
     TArray<FBit> Bits[Kinds];
     int32 Next[Kinds] = {};
     TMap<TWeakObjectPtr<AHorseRunner>, FRider> Riders;
+    // Real hoof plants from the Weather slice; without it, beats are estimated from the gait.
+    bool bPlants = false;
     FRandomStream Random{17};
 };

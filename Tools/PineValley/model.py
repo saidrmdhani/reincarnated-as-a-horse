@@ -15,23 +15,73 @@ faces = []
 colors = []
 
 
+# Surface families for the shared weather shading (Tools/Weather/shading.py FAMILY).
+GRASS, SOIL, WOOD, STONE, ROOF, PLASTER, SNOWCAP, FOLIAGE, BARK, METAL, GLASS, BED, MOUNTAIN, CLOTH, DECO = (
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+PAINT_FAMILY = {
+    "78a543": GRASS, "b59a6a": BED, "8d8576": BED, "a39a86": BED, "6f6a62": BED, "c2b08a": BED,
+    "be8450": WOOD, "cb985d": WOOD, "d9a56b": WOOD, "663728": WOOD, "e2ad6b": WOOD, "985b38": WOOD,
+    "ae7141": WOOD, "c77e42": WOOD, "9e612b": WOOD,
+    "f7d495": PLASTER, "f1d89c": PLASTER, "877268": STONE, "846258": STONE, "b7381b": ROOF, "743928": ROOF,
+    "a12e1c": ROOF, "ffb633": GLASS, "ffbc45": GLASS, "647b93": MOUNTAIN, "70819b": MOUNTAIN,
+    "768ca2": MOUNTAIN, "f4f5ff": SNOWCAP, "453037": METAL, "374455": METAL, "493331": METAL, "dfa342": METAL,
+    "a59f47": SOIL, "c79751": SOIL, "e8b775": SOIL, "dba960": SOIL, "bc8748": SOIL, "f2c688": SOIL,
+    "d59a50": SOIL, "787779": STONE, "92918a": STONE, "767d76": STONE, "647679": STONE, "879193": STONE,
+    "6c767a": STONE, "77d5cd": DECO, "48bdc1": DECO, "e0f6e4": DECO, "ffe5ac": CLOTH, "c44626": CLOTH,
+    "163e38": FOLIAGE, "fff5df": DECO,
+}
+# The worn trail sheds water from its raised centre into the wheel ruts.
+PAINT_DRAIN = {"dba960": 0.9, "e8b775": 0.15, "c79751": 0.35, "a59f47": 0.45, "b59a6a": 0.1, "78a543": 0.5}
+FAM = None  # Overrides the paint lookup while set, e.g. BARK for trunks.
+CABINS = [(17, -5), (30, 13), (-36, 6)]
+
+
+def shelter_at(p, n):
+    """0 open sky .. 1 fully covered: under the bridge deck, under cabin eaves."""
+    x, y, z = p
+    if -7.2 < x < -0.9 and abs(y) < 2.85 and z < -0.05:
+        return 1.0
+    for cx, cy in CABINS:
+        if abs(x - cx) < 3.3 and abs(y - cy) < 3.3 and z < 3.3 and abs(n[2]) < 0.3:
+            return 0.55
+    return 0.0
+
+
 def face(points, color, alpha=None):
     # A list paints each corner. Steep faces darken near the ground as cheap baked occlusion.
+    # Each corner also records grain coordinates, surface family, shelter, drainage and contact.
     n = len(verts)
     verts.extend(points)
     faces.append(tuple(range(n, len(verts))))
     (ax, ay, az), (bx, by, bz), (cx, cy, cz) = points[:3]
     ux, uy, uz, vx, vy, vz = bx - ax, by - ay, bz - az, cx - ax, cy - ay, cz - az
     nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
-    steep = abs(nz) < 0.6 * (nx * nx + ny * ny + nz * nz) ** 0.5
+    length = (nx * nx + ny * ny + nz * nz) ** 0.5 or 1
+    steep = abs(nz) < 0.6 * length
+    unit = (nx / length, ny / length, nz / length)
+    # Grain runs along the longest edge of the face, in metres from its first corner.
+    edges = [(points[i], points[(i + 1) % len(points)]) for i in range(len(points))]
+    a, b = max(edges, key=lambda e: sum((e[1][i] - e[0][i]) ** 2 for i in range(3)))
+    du = [b[i] - a[i] for i in range(3)]
+    dl = sum(d * d for d in du) ** 0.5 or 1
+    du = [d / dl for d in du]
+    dv = [unit[1] * du[2] - unit[2] * du[1], unit[2] * du[0] - unit[0] * du[2], unit[0] * du[1] - unit[1] * du[0]]
     for k, p in enumerate(points):
         c = color[k] if isinstance(color, list) else color
         shade = 0.66 + 0.34 * min(1, max(0, p[2]) / 0.9) if steep and AO else 1
         glow = 1 if c in ("ffbc45", "ffb633") else 0
+        rel = [p[i] - points[0][i] for i in range(3)]
+        fam = FAM if FAM is not None else PAINT_FAMILY.get(c, FOLIAGE if c not in ("fff5df",) else DECO)
         colors.append(
             (
                 *[shade * (v / 255) ** 1.42 for v in bytes.fromhex(c)],
                 glow if alpha is None else alpha[k] if isinstance(alpha, list) else alpha,
+                sum(r * d for r, d in zip(rel, du)),
+                sum(r * d for r, d in zip(rel, dv)),
+                (fam + 0.25) / 16,
+                shelter_at(p, unit),
+                PAINT_DRAIN.get(c, 0.8 if fam == WOOD and unit[2] > 0.9 else 0.5),
+                (1 - shade) / 0.34 if shade < 1 else 0,
             )
         )
 
@@ -42,14 +92,17 @@ AO = True
 def export(name):
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata(verts, [], faces)
-    uv = mesh.uv_layers.new(name="Facet")
+    layers = [mesh.uv_layers.new(name=n) for n in ("Grain", "Surface", "Drain")]
     for poly in mesh.polygons:
-        for j, index in enumerate(poly.loop_indices):
-            angle = 2 * pi * j / poly.loop_total
-            uv.data[index].uv = (0.5 + 0.5 * cos(angle), 0.5 + 0.5 * sin(angle))
+        for index in poly.loop_indices:
+            data = colors[mesh.loops[index].vertex_index]
+            layers[0].data[index].uv = data[4:6]
+            # Unreal's FBX import flips V, so store 1 - V for the channels the shaders read.
+            layers[1].data[index].uv = (data[6], 1 - data[7])
+            layers[2].data[index].uv = (data[8], 1 - data[9])
     attr = mesh.color_attributes.new(name="Paint", type="BYTE_COLOR", domain="CORNER")
     for a, c in zip(attr.data, colors):
-        a.color_srgb = c
+        a.color_srgb = c[:4]
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.collection.objects.link(obj)
     bpy.ops.object.select_all(action="DESELECT")
@@ -182,7 +235,9 @@ for i in range(640):
     ):
         continue
     h = r(4, 12)
+    FAM = BARK
     taper(x, y, -0.1, h * 0.036, h * 0.018, h * 0.66, wood)
+    FAM = None
     trees.append((x, y, h))
 # Broken snow lines follow the same ridges as the rock below.
 for i in range(32):
@@ -218,7 +273,9 @@ for x in [-7, -1]:
         taper(x, y, 2.95, 0.075, 0.03, 0.16, "dfa342")
 # Frame the entrance with a pair of old firs.
 for x, y, h in [(-17, 5.6, 13), (-15, -5.9, 12), (-11, 6.3, 8), (-10, -8, 9)]:
+    FAM = BARK
     taper(x, y, -0.1, 0.41, 0.14, h * 0.7, wood)
+    FAM = None
     trees.append((x, y, h))
 # A mill above the hairpin gives the rider a bearing from either bank.
 state = random.getstate()

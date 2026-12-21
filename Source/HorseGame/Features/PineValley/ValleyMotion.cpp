@@ -1,5 +1,8 @@
 #include "Features/PineValley/ValleyMotion.h"
 #include "Features/PineValley/HoofSpray.h"
+#include "Features/Weather/HorseWeathering.h"
+#include "Features/Weather/Soundscape.h"
+#include "TimerManager.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -115,6 +118,13 @@ void UValleyMotionFeature::OnWorldBeginPlay(UWorld& World)
     if (UWorld::RemovePIEPrefix(World.GetMapName()) != TEXT("PineTrail"))
         return;
     PineValley::InstallCollision(World);
+    // Hooves sound and print according to what they land on: the stream, the bridge deck, the
+    // worn trail or the meadow.
+    Weather::SetSurfaceClassifier(&World, [](const FVector& Hoof) {
+        if (PineValley::InStream(Hoof))
+            return FMath::Abs(Hoof.Y) < 290 && Hoof.Z > -20 ? Weather::ESurface::Wood : Weather::ESurface::Water;
+        return FMath::Abs(Hoof.Y - PineValley::TrailY(Hoof.X)) < 230 ? Weather::ESurface::Trail : Weather::ESurface::Grass;
+    });
     if (World.GetNetMode() == NM_DedicatedServer || !FApp::CanEverRender())
         return;
 
@@ -156,6 +166,11 @@ void UValleyMotionFeature::OnWorldBeginPlay(UWorld& World)
         Grass->RegisterComponent();
         Grass->AddInstances(PineValley::MeadowTufts(), false);
     }
+    // The creek murmurs under the bridge and along both reaches of the stream.
+    World.GetTimerManager().SetTimerForNextTick([&World] {
+        for (const float Y : {-3600.f, 0.f, 3600.f})
+            USoundscape::AddWater(&World, FVector(-400, Y, -10), 2600);
+    });
     if (Spray.Num() == 3 && !Spray.Contains(nullptr))
     {
         auto* Hooves = NewObject<UHoofSpray>(Meadow, TEXT("HoofSpray"));

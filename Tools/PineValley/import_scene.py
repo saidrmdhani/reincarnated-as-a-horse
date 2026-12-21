@@ -1,5 +1,9 @@
+import sys
 from pathlib import Path
 import unreal as u
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Weather"))
+import shading as sh  # noqa: E402
 
 root = "/Game/Features/PineValley"
 tools = u.AssetToolsHelpers.get_asset_tools()
@@ -117,32 +121,44 @@ for name in MESHES:
     task.options = ui
     tools.import_asset_tasks([task])
     imported[name] = task.get_objects()[0]
-mat = material("Paint")
-color, normal = paint(mat)
-wire(mat, custom(mat, FILL, {"C": color, "A": (color, "A"), "N": normal}), P.MP_EMISSIVE_COLOR)
+# Painted surfaces share the Weather slice's shading: each family soaks, shines and holds snow in
+# its own way, and the stream banks carry a dark wet band just above the waterline.
+mat = material("Paint", tangent_space_normal=False)
+s = sh.surface(mat, waterline=(-760, -40, -10))
+wire(mat, s["fill"], P.MP_EMISSIVE_COLOR)
 assets.save_loaded_asset(mat)
 
-# Foliage pays for vertex motion. World-space waves keep petals and stems together, hooves part
-# the low grass and backlit tips glow when riders look toward the low sun.
+# Foliage pays for vertex motion. Gust fronts sweep downwind across the valley: grass flicks first,
+# pine crowns lag behind and sway from a rigid base, and hooves part the low grass.
 wind = material("Breeze", tangent_space_normal=False, used_with_instanced_static_meshes=True)
-color, normal = paint(wind)
-position = node(wind, u.MaterialExpressionWorldPosition, -1200, -400)
-clock = node(wind, u.MaterialExpressionTime, -1200, -250)
-view = node(wind, u.MaterialExpressionCameraVectorWS, -1200, 400)
-sun = node(wind, u.MaterialExpressionSkyAtmosphereLightDirection, -1200, 520)
-pins = {"P": position, "Seconds": clock, "Wind": collection(wind, "Wind", -1200, -100)}
-pins.update({"H%d" % i: collection(wind, "Hoof%d" % i, -1200, 50 + 60 * i) for i in range(4)})
+s = sh.surface(wind, normal_override=True)
+position, clock, normal = s["position"], s["clock"], s["normal"]
+view = node(wind, u.MaterialExpressionCameraVectorWS, -1800, 1000)
+sun = node(wind, u.MaterialExpressionSkyAtmosphereLightDirection, -1800, 1100)
+pins = {"P": position, "Seconds": clock, "Wind": s["pins"]["Wind"], "Gr": s["pins"]["Ground"]}
+pins.update({"H%d" % i: collection(wind, "Hoof%d" % i, -1800, 1200 + 60 * i) for i in range(4)})
+GUST = sh.LIB + """
+float2 dir = normalize(Wind.xy + 1e-4);
+float strength = Wind.z;
+float along = dot(P.xy, dir);
+// Fronts about 25 m apart travel downwind; a slow meander keeps them from reading as stripes.
+float front = sin(along * 0.0025 - Wind.w * 2.4 + L.N(P.xy * 0.0009) * 3.0);
+float gust = pow(saturate(front * 0.5 + 0.5), 3);
+"""
 bend = custom(
     wind,
-    """
-float2 dir = normalize(Wind.xy + 1e-4);
-float gust = sin(Seconds * 1.65 + dot(P.xy, float2(.004, -.008)));
-float rustle = sin(Seconds * 3.1 + dot(P.xy, float2(.019, .012)));
+    GUST + """
 float height = max(P.z, 0.0);
-float strength = height < 90 ? 6.0 * saturate(height / 30.0) : 16.0 * saturate(height / 900.0);
-float sway = strength * Wind.z * (gust + 0.33 * rustle);
-float3 o = float3(dir * sway, -abs(sway) * .08);
-float bendable = height < 90 ? saturate(height / 40.0) : 0;
+bool low = height < 90;
+float flick = sin(Seconds * 5.3 + dot(P.xy, float2(.031, .027)));
+// Crowns answer the same front a moment later and more slowly than the grass beneath them.
+float lag = sin(Wind.w * 1.1 - along * 0.0025 + 1.2 + dot(P.xy, float2(.002, -.003)));
+float sway = low ? (strength * (0.3 + 1.4 * gust) + flick * strength * 0.35) * 6.5 * saturate(height / 30.0)
+                 : (strength * (0.35 + 0.9 * gust) + lag * 0.3 * strength) * 20.0 * pow(saturate(height / 1100.0), 1.6);
+float3 o = float3(dir * sway + float2(-dir.y, dir.x) * flick * (low ? 1.2 : 0.0) * strength, -abs(sway) * .08);
+float bendable = low ? saturate(height / 40.0) : 0;
+// Snow buries the meadow: tufts and flowers sink beneath the cover as it deepens.
+o.z -= low ? height * saturate(Gr.z * 1.25 - 0.25) * 0.85 : 0;
 float4 H[4] = {H0, H1, H2, H3};
 for (int i = 0; i < 4; i++)
 {
@@ -156,7 +172,7 @@ for (int i = 0; i < 4; i++)
 return o;
 """,
     pins,
-    y=-300,
+    y=-600,
 )
 wire(wind, bend, P.MP_WORLD_POSITION_OFFSET)
 wire(
@@ -167,7 +183,7 @@ wire(
 float low = P.z < 90 ? 0.88 : 0;
 return normalize(lerp(N, float3(0, 0, 1), low));
 """,
-        {"N": normal, "P": position},
+        {"N": (s["shade"], "Nrm"), "P": position},
         y=150,
     ),
     P.MP_NORMAL,
@@ -176,23 +192,28 @@ wire(
     wind,
     custom(
         wind,
-        FILL.replace("return", "float3 fill =")
-        + """
+        GUST + """
 float height = max(P.z, 0.0);
-fill += height < 90 ? C * 0.22 : 0;
+float3 fill = F;
+fill += height < 90 ? C * 0.22 * lerp(0.3, 1.0, Sun.w) * (1 - Air.x * 0.65) : 0;
 float tip = height < 90 ? saturate(height / 35.0) : 0.4 * saturate((height - 200) / 700.0);
-float back = saturate(dot(-V, L));
+float back = saturate(dot(-V, Ld)) * (1 - Air.x * 0.85);
 float glow = pow(back, 6) * 2.4 + pow(back, 2) * 0.25;
-return fill + C * float3(1.25, 1.2, 0.45) * glow * tip;
+// A passing gust turns the paler side of the blades toward the eye.
+float sheen = height < 90 ? gust * strength * 0.12 : 0;
+return fill + C * float3(1.25, 1.2, 0.45) * glow * tip * Sun.w + C * sheen;
 """,
-        {"C": color, "A": (color, "A"), "N": normal, "P": position, "V": view, "L": sun},
+        {"F": s["fill"], "C": s["shade"], "P": position, "V": view, "Ld": sun, "Wind": s["pins"]["Wind"],
+         "Air": s["pins"]["Air"], "Sun": s["pins"]["Sun"]},
         y=350,
     ),
     P.MP_EMISSIVE_COLOR,
 )
 assets.save_loaded_asset(wind, False)
 
-# Clear shallows over the sandy bed, teal depth, foam on banks and rocks, and sun glints.
+# The stream: a clear current that follows the channel, faster mid-stream than at the banks.
+# The pebbled bed shows through the shallows and deeper water absorbs colour. Foam gathers on banks
+# and stones, rain stipples the surface and every wading hoof pushes out its own rings.
 water = material(
     "Stream",
     blend_mode=u.BlendMode.BLEND_TRANSLUCENT,
@@ -209,37 +230,38 @@ edit.connect_material_expressions(
 position = node(water, u.MaterialExpressionWorldPosition, -1200, 200)
 clock = node(water, u.MaterialExpressionTime, -1200, 320)
 view = node(water, u.MaterialExpressionCameraVectorWS, -1200, 440)
-FOAM = """
+cp = sh.climate_pins(water, -1200, 560)
+FLOW = sh.LIB + """
 float d = max(D, 0);
-float n = 0;
-float amp = 0.62;
-float2 q = P.xy * float2(0.05, 0.022) - float2(0, T * 3.0);
-for (int o = 0; o < 2; o++)
-{
-    float2 i0 = floor(q), f = frac(q);
-    f = f * f * (3 - 2 * f);
-    float a = frac(sin(dot(i0, float2(127.1, 311.7))) * 43758.5453);
-    float b = frac(sin(dot(i0 + float2(1, 0), float2(127.1, 311.7))) * 43758.5453);
-    float c = frac(sin(dot(i0 + float2(0, 1), float2(127.1, 311.7))) * 43758.5453);
-    float e = frac(sin(dot(i0 + float2(1, 1), float2(127.1, 311.7))) * 43758.5453);
-    n += amp * lerp(lerp(a, b, f.x), lerp(c, e, f.x), f.y);
-    amp *= 0.5;
-    q = q * 2.3 + 17.0;
-}
+float across = saturate(1 - abs(P.x + 400) / 300.0);
+float speed = 70.0 + 170.0 * across;
+float2 q = float2(P.x * 0.03, (P.y - T * speed) * 0.013);
+float n0 = L.F(q);
+float e = 0.04;
+float2 slope = float2(L.F(q + float2(e, 0)) - n0, L.F(q + float2(0, e)) - n0) / e * float2(0.03, 0.013) * 22.0;
+slope *= 0.5 + 0.5 * across;
 float edge = 1 - saturate(d / 22.0);
-float foam = saturate((edge * 1.15 + n * 0.55 - 0.82) * 9.0);
+float streak = L.N(float2(P.x * 0.06, (P.y - T * speed) * 0.006)) * 0.6 + L.N(q * 2.7) * 0.4;
+float foam = saturate((edge * 1.2 + streak * 0.6 - 0.86 + Air.y * 0.08) * 9.0);
 """
-pins = {"D": depth, "P": position, "T": clock, "V": view}
+pins = {"D": depth, "P": position, "T": clock, "V": view, "Air": cp["Air"]}
 wire(
     water,
     custom(
         water,
-        FOAM
+        FLOW
         + """
-float3 c = lerp(float3(.40, .90, .80), float3(.02, .52, .58), saturate(d / 30.0));
-c = lerp(c, float3(.02, .30, .42), saturate((d - 45) / 160.0));
+float3 c = lerp(float3(.36, .86, .78), float3(.03, .48, .56), saturate(d / 28.0));
+c = lerp(c, float3(.02, .26, .38), saturate((d - 40) / 150.0));
+// Broken caustic light dances on the shallow bed beneath the surface.
+float2 cq = float2(P.x * 0.045, (P.y - T * speed * 0.6) * 0.03);
+float caustic = pow(1 - abs(L.N(cq) * 2 - 1), 5) * pow(1 - abs(L.N(cq * 1.7 + 4.1) * 2 - 1), 3);
+c += caustic * (1 - saturate(d / 45.0)) * float3(0.55, 0.65, 0.5) * (1 - Air.x * 0.8);
 float fresnel = pow(1 - saturate(abs(V.z)), 4);
-c = lerp(c, float3(.62, .82, 1.0), fresnel * 0.35);
+float3 sky = lerp(float3(.62, .82, 1.0), float3(.5, .55, .6), Air.x);
+c = lerp(c, sky, fresnel * 0.35);
+// Rain greys and roughens the surface a little.
+c = lerp(c, c * 0.8 + 0.05, Air.y * 0.4);
 return lerp(c, float3(1, 1, 1), foam);
 """,
         pins,
@@ -250,36 +272,50 @@ wire(
     water,
     custom(
         water,
-        FOAM + "return max(lerp(0.32, 0.9, saturate(d / 70.0)), foam);",
+        FLOW + "return max(lerp(0.32, 0.9, saturate(d / 70.0)), foam);",
         pins,
         u.CustomMaterialOutputType.CMOT_FLOAT1,
         y=150,
     ),
     P.MP_OPACITY,
 )
+npins = dict(pins)
+npins.update({"H%d" % i: collection(water, "Hoof%d" % i, -1200, 900 + 60 * i) for i in range(4)})
 wire(
     water,
     custom(
         water,
-        """
-float2 g = 0.07 * cos(P.y * 0.05 - T * 3.4 + P.x * 0.012) * float2(0.2, 1)
-         + 0.05 * cos(P.x * 0.11 + P.y * 0.03 - T * 2.2) * float2(1, 0.3);
-return normalize(float3(-g, 1));
+        FLOW
+        + """
+float2 g = slope;
+g += L.Rings(P.xy, T, Air.y * 0.9) * Air.y * 1.4;
+// Wakes: rings spread from every horse standing in the water and drift downstream.
+float4 H[4] = {H0, H1, H2, H3};
+for (int i = 0; i < 4; i++)
+{
+    if (H[i].w <= 0 || H[i].z > -12) continue;
+    float2 dd = P.xy - H[i].xy - float2(0, 25.0);
+    float r = length(dd) + 1e-3;
+    g += dd / r * sin(r * 0.2 - T * 9.0) * exp(-r / 110.0) * 0.45;
+}
+return normalize(float3(-g * 0.6, 1));
 """,
-        {"P": position, "T": clock},
+        npins,
         y=300,
     ),
     P.MP_NORMAL,
 )
-wire(water, const(water, 0.06, -300, 450), P.MP_ROUGHNESS)
+wire(water, custom(water, "return 0.05 + Air.y * 0.12;", {"Air": cp["Air"]}, u.CustomMaterialOutputType.CMOT_FLOAT1, y=450), P.MP_ROUGHNESS)
 wire(water, const(water, 0.9, -300, 510), P.MP_SPECULAR)
 wire(water, const(water, 1.03, -300, 570), P.MP_REFRACTION)
 assets.save_loaded_asset(water, False)
 
-# Cut-paper clouds: cream where the sun reaches, sky blue underneath, never grey.
+# Cut-paper clouds: cream where the sun reaches, sky blue underneath. Gathering weather turns them
+# slate and lightning lights them from inside.
 cloud = material("Cloud", shading_model=u.MaterialShadingModel.MSM_UNLIT)
 normal = node(cloud, u.MaterialExpressionVertexNormalWS, -900, 0)
 sun = node(cloud, u.MaterialExpressionSkyAtmosphereLightDirection, -900, 150)
+cp = sh.climate_pins(cloud, -900, 300)
 wire(
     cloud,
     custom(
@@ -287,9 +323,14 @@ wire(
         """
 float up = saturate(N.z * .5 + .55);
 float lit = saturate(dot(N, L)) * 0.25;
-return lerp(float3(.60, .72, .93), float3(1.0, .95, .86), up) * (2.6 + lit * 2.6);
+float3 fair = lerp(float3(.60, .72, .93), float3(1.0, .95, .86), up) * (2.6 + lit * 2.6);
+float3 grey = lerp(float3(.42, .45, .52), float3(.78, .8, .84), up) * (1.6 + lit);
+float3 c = lerp(fair, grey, saturate(Air.x * 1.2 - 0.25));
+c = lerp(c, c * 0.45, Air2.y);
+c *= lerp(0.05, 1.0, Sun.w);
+return c * (1 + Air2.w * 4.0);
 """,
-        {"N": normal, "L": sun},
+        {"N": normal, "L": sun, "Air": cp["Air"], "Air2": cp["Air2"], "Sun": cp["Sun"]},
     ),
     P.MP_EMISSIVE_COLOR,
 )
@@ -320,9 +361,14 @@ for name, code in [("Drift", DRIFT), ("Flock", FLAP)]:
 # Dust and splashes catch the light from every side.
 spray = material("Spray", used_with_instanced_static_meshes=True)
 color, normal = paint(spray)
-glow = node(spray, u.MaterialExpressionMultiply, -300, 300, const_b=0.4)
-edit.connect_material_expressions(color, "", glow, "A")
-wire(spray, glow, P.MP_EMISSIVE_COLOR)
+# Per-instance custom data 0 turns a pale dust puff or a clear droplet into a dark fleck of mud.
+mud = node(spray, u.MaterialExpressionPerInstanceCustomData, -900, 300, data_index=0)
+tint = custom(spray, "return lerp(C, float3(0.07, 0.045, 0.025), saturate(M));", {"C": color, "M": mud}, y=100)
+wire(spray, tint, P.MP_BASE_COLOR)
+wire(spray, custom(spray, "return lerp(C * 0.4, C * 0.05, saturate(M));", {"C": color, "M": mud}, y=300),
+     P.MP_EMISSIVE_COLOR)
+wire(spray, custom(spray, "return lerp(0.92, 0.35, saturate(M));", {"M": mud}, u.CustomMaterialOutputType.CMOT_FLOAT1, y=450),
+     P.MP_ROUGHNESS)
 assets.save_loaded_asset(spray, False)
 
 meshes = {
