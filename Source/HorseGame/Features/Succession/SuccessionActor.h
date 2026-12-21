@@ -35,6 +35,16 @@ HORSEGAME_API FStart FromCommandLine(const TCHAR* CommandLine);
 // The ledger a fresh world starts with: the seasons and the scenario's spells and disturbances.
 HORSEGAME_API succession::Ledger StartLedger(const FStart& Start, uint64 Seed, const genfield::Layout& Layout);
 HORSEGAME_API succession::Settings SettingsFor(bool bRoute);
+
+// Sibling seam (#38 warm regions): adjusts the settings every plan grows from, after the route. Set
+// it on every peer before the first plan, for example from your feature's Initialize, and clear it
+// in Deinitialize. It must be a pure function of the field, identical on every peer.
+HORSEGAME_API std::function<void(succession::Settings&, const genfield::Field&)>& SettingsHook();
+
+// Sibling seam (#38): families whose living trees a sibling draws itself. Succession still grows
+// them, keeps their ids, stages and collision, and draws their dead stages; it only skips their
+// living tree instances. Empty by default.
+HORSEGAME_API std::vector<std::string>& ClaimedFamilies();
 } // namespace SuccessionArt
 
 USTRUCT()

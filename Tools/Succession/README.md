@@ -75,7 +75,9 @@ if (!ASuccession::Find(GetWorld())->Disturb(Fire, Why))
     UE_LOG(LogTemp, Warning, TEXT("%s"), *Why);
 ```
 
-`Settings::habitat` lets #38 supply a real warmth. It must be a pure function of position and identical on every peer. Read the results through `ASuccession::Lives()`: each `PatchLife` has trees, cover, logs, shelter, render batches and drift emitters. `Batch::asBiome()` returns a batch in BiomeRecipes' format for MeadowCover (#64) and WoodlandCover (#66).
+`Settings::habitat` lets #38 supply a real warmth. In the game, set `SuccessionArt::SettingsHook()` on every peer to adjust the settings each plan grows from (it receives the field), and add names to `SuccessionArt::ClaimedFamilies()` to draw those families' living trees yourself: Succession still grows them, keeps their ids, stages and collision, and draws their dead stages. Clear both when your feature goes away.
+
+`Settings::habitat` must be a pure function of position and identical on every peer. Read the results through `ASuccession::Lives()`: each `PatchLife` has trees, cover, logs, shelter, render batches and drift emitters. `Batch::asBiome()` returns a batch in BiomeRecipes' format for MeadowCover (#64) and WoodlandCover (#66).
 
 ## Budget
 
