@@ -73,8 +73,8 @@ The jump-reliability probe sends four separate ordinary presses, then two more
 under a test ceiling. Each sampled press must yield one owner jump request and
 exactly one authoritative takeoff and landing. It next samples a fresh edge
 while falling outside coyote time, observes the owner's buffered input
-consumption through `JumpInputConsumed` either on the ground or during a valid
-coyote window, and checks exactly two server takeoffs and landings occurred
+consumption through `JumpInputConsumed` on the ground in the baseline case,
+and checks exactly two server takeoffs and landings occurred
 for the starter and buffered presses together. A separate fresh press follows
 after a quiet 1.2-second window; a fresh press within the 0.1-second retry
 window remains untested.
@@ -91,6 +91,10 @@ correction can produce one outside the replay flag.
 
 `-JumpReliabilityCorrections` requests forced corrections, enables Unreal's
 correction logging and requires a remote owner to observe a pending correction.
+In that scenario a buffered request consumed through coyote grace is recorded
+as a separate outcome, not evidence of grounded buffer consumption. Corrections
+must not create new grace merely by changing the client's movement mode; grace
+already present in a discarded prediction timeline remains an open edge case.
 The probe reports when an unacknowledged jump move was present at that point;
 it cannot prove that particular move was replayed. A listen host cannot receive
 an owner correction. `JumpInputConsumed` observes the actor's local call to

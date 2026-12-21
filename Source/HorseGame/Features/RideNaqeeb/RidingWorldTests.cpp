@@ -282,6 +282,43 @@ bool FRidingCoyote::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingCoyoteCorrection, "HorseGame.RideNaqeeb.CoyoteCorrection", RidingFlags)
+bool FRidingCoyoteCorrection::RunTest(const FString&)
+{
+    FRidingWorld Scene;
+    Scene.Reset({0, 0, 1000}, 0);
+    Scene.Move->Activate(true);
+    Scene.Move->Velocity.Z = -1;
+    Scene.Move->SetMovementMode(MOVE_Falling);
+    const uint8 Falling = Scene.Move->PackNetworkMovementMode();
+    Scene.Move->SetMovementMode(MOVE_Walking);
+    const uint8 Walking = Scene.Move->PackNetworkMovementMode();
+    auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
+    auto Correct = [&](float Timestamp, uint8 Mode)
+    {
+        const auto Saved = Data->AllocateNewMove();
+        Saved->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+        Saved->TimeStamp = Timestamp;
+        Data->SavedMoves.Add(Saved);
+        Scene.Move->ClientAdjustPosition_Implementation(Timestamp, Scene.Horse->GetActorLocation(),
+            FVector(0, 0, -50), static_cast<FMovementBaseInterfaceData*>(nullptr), NAME_None,
+            false, false, Mode, TOptional<FRotator>());
+    };
+
+    Correct(1.f, Falling);
+    TestTrue(TEXT("The real correction was applied"), Scene.Move->IsFalling() && Data->bUpdatePosition);
+    TestFalse(TEXT("An adjustment into falling does not invent ledge grace"), Scene.Move->CanUseCoyoteJump());
+    Scene.Move->CoyoteTimeLeft = .04f;
+    Correct(2.f, Falling);
+    TestEqual(TEXT("A correction that stays falling preserves existing grace"), Scene.Move->CoyoteTimeLeft, .04f);
+    Correct(3.f, Walking);
+    TestFalse(TEXT("A corrected landing clears grace"), Scene.Move->CanUseCoyoteJump());
+    Scene.Move->Velocity.Z = -1;
+    Scene.Move->SetMovementMode(MOVE_Falling);
+    TestTrue(TEXT("A later physical walk-off still grants grace"), Scene.Move->CanUseCoyoteJump());
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingGround, "HorseGame.RideNaqeeb.Ground", RidingFlags)
 bool FRidingGround::RunTest(const FString&)
 {

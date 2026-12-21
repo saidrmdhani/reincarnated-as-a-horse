@@ -152,9 +152,20 @@ bool URidingMovement::ClientUpdatePositionAfterServerUpdate()
     return Replayed;
 }
 
+void URidingMovement::ClientAdjustPosition_Implementation(float TimeStamp, FVector NewLoc, FVector NewVel,
+    FMovementBaseInterfaceData* NewBase, FName NewBaseBoneName, bool bHasBase,
+    bool bBaseRelativePosition, uint8 ServerMovementMode, TOptional<FRotator> OptionalRotation)
+{
+    // The engine applies the server's mode before marking saved-move replay.
+    // That mode change is not itself a physical departure from a ledge.
+    TGuardValue<bool> Guard(bApplyingClientAdjustment, true);
+    Super::ClientAdjustPosition_Implementation(TimeStamp, NewLoc, NewVel, NewBase, NewBaseBoneName,
+                                               bHasBase, bBaseRelativePosition, ServerMovementMode, OptionalRotation);
+}
+
 void URidingMovement::OnMovementModeChanged(EMovementMode Previous, uint8 PreviousCustom)
 {
-    const bool WalkedOff = (Previous == MOVE_Walking || Previous == MOVE_NavWalking) &&
+    const bool WalkedOff = !bApplyingClientAdjustment && (Previous == MOVE_Walking || Previous == MOVE_NavWalking) &&
         IsFalling() && CharacterOwner && !CharacterOwner->bPressedJump && Velocity.Z <= 0.f;
     CoyoteTimeLeft = WalkedOff ? CoyoteWindow : 0.f;
     if (!IsFalling())

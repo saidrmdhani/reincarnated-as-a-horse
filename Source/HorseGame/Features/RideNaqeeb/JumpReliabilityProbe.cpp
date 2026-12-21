@@ -93,7 +93,11 @@ void UJumpReliabilityProbe::InputConsumed(bool bBuffered, bool bCoyote)
     const bool CoyoteValid = bCoyote && Move->CanUseCoyoteJump();
     if (Stage == 1 && !bBuffered && !bCoyote && Grounded)
         bOwnerJumpRequest = true;
-    if (Stage == 5 && bBufferedEdge && bBuffered && (Grounded || CoyoteValid))
+    // The baseline must demonstrate a grounded buffer. In the separate
+    // correction scenario, record coyote consumption as a distinct outcome:
+    // the adjustment itself may have changed the movement mode.
+    const bool CorrectionCase = FParse::Param(FCommandLine::Get(), TEXT("JumpReliabilityCorrections"));
+    if (Stage == 5 && bBufferedEdge && bBuffered && (Grounded || (CorrectionCase && CoyoteValid)))
     {
         bBufferedRequest = true;
         bBufferedConsumedCoyote = CoyoteValid;
@@ -379,8 +383,7 @@ void UJumpReliabilityProbe::Drive(AHorseRunner& Self, float Delta)
         // The remote owner has the higher test ceiling. Queue on its way down;
         // the authority/listen host has only a short airborne interval, so use
         // the first available falling frame after the starter edge instead.
-        const bool Ready = Self.HasAuthority() || !DivergentCeiling()
-            || (Move->Velocity.Z < -25 && Self.GetActorLocation().Z < BufferedGroundZ + 10);
+        const bool Ready = Self.HasAuthority() || !DivergentCeiling() || Move->Velocity.Z <= 0;
         if (bStarterReleased && Move->IsFalling() && Ready)
         {
             Key(IE_Pressed);
