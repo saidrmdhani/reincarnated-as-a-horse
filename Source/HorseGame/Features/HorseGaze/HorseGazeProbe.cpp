@@ -50,8 +50,10 @@ FVector2D HorseGazeMouseToward(const UHorseGaze& Gaze, horsegaze::Aim Want)
 }
 
 constexpr float HorseGazeRightYaw = 60;
-constexpr float HorseGazeReleaseAt = 8.5f;
-constexpr float HorseGazeEndAt = 10.5f;
+// The look starts late enough that the other client has placed this horse, even after a slow boot.
+constexpr float HorseGazeLookAt = 2.5f;
+constexpr float HorseGazeReleaseAt = 9.5f;
+constexpr float HorseGazeEndAt = 11.5f;
 } // namespace
 
 void UHorseGazeProbeFeature::OnWorldBeginPlay(UWorld& World)
@@ -83,20 +85,20 @@ void UHorseGazeProbe::Drive(AHorseRunner& Self, float DeltaTime)
         Clock += DeltaTime;
 
     // Walk, trot, canter, gallop and a jump on a straight course while the look is held.
-    if (Clock >= 2.5f && Clock < 4)
+    if (Clock >= 3.5f && Clock < 5)
         Self.RequestGait(EHorseGait::Trot);
-    else if (Clock >= 4 && Clock < 5.5f)
+    else if (Clock >= 5 && Clock < 6.5f)
         Self.RequestGait(EHorseGait::Canter);
-    else if (Clock >= 5.5f)
+    else if (Clock >= 6.5f)
         Self.RequestGait(EHorseGait::Gallop);
-    if (Clock < 9)
+    if (Clock < 10)
         Self.AddMovementInput(FVector::ForwardVector);
-    if (Clock >= 7 && Clock < 7.1f)
+    if (Clock >= 8 && Clock < 8.1f)
         Self.Jump();
     else
         Self.StopJumping();
 
-    if (Clock >= 1 && Clock < HorseGazeReleaseAt)
+    if (Clock >= HorseGazeLookAt && Clock < HorseGazeReleaseAt)
         Gaze->Scripted = FHorseGazeInput{true, HorseGazeMouseToward(*Gaze, {HorseGazeRightYaw, 0})};
     else if (Clock >= HorseGazeReleaseAt && Clock < HorseGazeEndAt)
         Gaze->Scripted = FHorseGazeInput{false, FVector2D::ZeroVector};
@@ -184,7 +186,7 @@ void UHorseGazeProbe::Watch(AHorseRunner& Peer, float DeltaTime)
         else
             Fail(Seen);
     }
-    else if (Elapsed > 16)
+    else if (Elapsed > 18)
         Fail(TEXT("incomplete: ") + Seen);
 }
 
@@ -218,7 +220,7 @@ void UHorseGazeRefusalProbe::Drive(AHorseRunner& Self, float DeltaTime)
     case 0: // An impossible look straight from the network, past the end of the arc.
         if (Clock >= .5f)
         {
-            Gaze->ServerAim(170, -90);
+            Gaze->ServerAim(170, -90, 0);
             ++Step;
         }
         break;
@@ -226,7 +228,7 @@ void UHorseGazeRefusalProbe::Drive(AHorseRunner& Self, float DeltaTime)
         if (Clock >= 1.5f)
         {
             Clamped = HorseGazeText(Got);
-            Gaze->ServerAim(NAN, 0);
+            Gaze->ServerAim(NAN, 0, 0);
             ++Step;
         }
         break;
@@ -244,7 +246,6 @@ void UHorseGazeRefusalProbe::Drive(AHorseRunner& Self, float DeltaTime)
             Swept = HorseGazeText(Got);
             // A menu opens while the button is still held, as the Trail Menu shows the cursor.
             PC->SetShowMouseCursor(true);
-            bMenuOpen = true;
             ++Step;
         }
         break;
@@ -256,7 +257,6 @@ void UHorseGazeRefusalProbe::Drive(AHorseRunner& Self, float DeltaTime)
             const bool bHome = Got == horsegaze::Aim{} && FMath::Abs(Gaze->Shown().yaw) < 3;
             Gaze->Scripted.Reset();
             PC->SetShowMouseCursor(false);
-            bMenuOpen = false;
             ++Step;
             const FString Seen = FString::Printf(TEXT("clamped %s, refused %s, swept %s, menu %s, heading drift %.1f"), *Clamped, *Refused, *Swept, *Menu, Drift);
             if (Clamped == TEXT("(70, -30)") && Refused == TEXT("1 'not a direction' then (70, -30)") && Swept == TEXT("(70, 20)") && bHome && Drift <= 2)

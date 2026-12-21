@@ -60,7 +60,6 @@ private:
     bool bStarted = false;
     float Heading = 0, Drift = 0;
     FString Clamped, Swept, Refused, Menu;
-    bool bMenuOpen = false;
 
     // Watcher
     float MostTurn = 0, MostAccepted = 0;

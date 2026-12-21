@@ -13,7 +13,8 @@ The feature is on by default in every map, including the Entry arena.
 
 ## Rules
 
-- The rider sends the look in whole degrees, at most 15 times a second, and only when it changes. The server clamps every request to the arc and replicates the result to every peer, including the rider.
+- The rider sends the look in whole degrees, at most 15 times a second, and only when its own look changes. Each request carries a number that the server echoes, so the rider knows when the server has caught up. The server clamps every request to the arc and replicates the result to every peer, including the rider. It drops requests beyond 30 a second.
+- A server hold that arrives while the button is down becomes the rider's starting point. The rider does not send its old look back over it.
 - The server refuses a look that is not a direction (not-a-number or infinite) and tells the rider why.
 - A look is cosmetic. It only turns the `Neck`, `Poll`, `Head`, `Ear_L` and `Ear_R` bones on top of the gait through `UNaqeebMesh::SetTurns`, so it never changes speed, heading, jumps or collision. The gaze adds to Spin jump's head spin and to other slices' turns.
 
@@ -55,5 +56,7 @@ MeadowReview stages the sombrero's look-back by turning the body. It can switch 
 
 - **HorseGazeProbe.** Every horse arrives holding a glance 45 degrees left. Each rider then looks 60 degrees right through the same path as the mouse, rides through all four gaits and a jump, and lets go. Each client checks its own server-accepted look, its straight heading and the release. The other client checks that it saw the held glance on arrival, the drawn head bone turned right in every gait and in the air, an unchanged heading and the head back home.
 - **HorseGazeRefusalProbe.** Each rider asks the server for a look of 170 degrees and then for a look that is not a direction, sweeps the mouse far past the arc and opens a menu while still holding the button. The server must clamp the first request to (70, -30), refuse the second with a reason and stop the sweep at (70, 20). The menu must send the look home without turning the horse. The other client must never see the server look or the drawn head leave the arc.
+
+Both probes drive the look through the same per-frame path as the mouse, with scripted button and mouse values. They do not press the real right mouse button or move a real mouse, and they do not switch windows. The menu check uses the same shown cursor that the Trail Menu and Rebirth Office set. Check the real mouse, a window switch mid-turn and the Escape menu by hand. The heading checks confirm that the horse kept its course. The gaze never touches movement, so they guard against future changes.
 
 The probes cannot judge readability. Check by eye from the chase camera at normal play size, bare-headed and under the sombrero and crown, and after releasing the button mid-turn.

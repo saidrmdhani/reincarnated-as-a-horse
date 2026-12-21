@@ -53,6 +53,9 @@ void UHorseGaze::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
 void UHorseGaze::BeginPlay()
 {
     Super::BeginPlay();
+    // A dedicated server only answers requests and holds; it draws nothing.
+    if (GetNetMode() == NM_DedicatedServer)
+        SetComponentTickEnabled(false);
     if (GetOwner()->HasAuthority())
         if (const auto* Feature = GetWorld()->GetSubsystem<UHorseGazeFeature>(); Feature && Feature->ArrivalHold)
             Hold(float(Feature->ArrivalHold->yaw), float(Feature->ArrivalHold->pitch));
@@ -71,9 +74,10 @@ void UHorseGaze::Hold(float YawDegrees, float PitchDegrees)
         return;
     if (Refusal(YawDegrees, PitchDegrees))
         return;
-    const FHorseGazeAim Next = FHorseGazeAim::From({YawDegrees, PitchDegrees});
+    FHorseGazeAim Next = FHorseGazeAim::From({YawDegrees, PitchDegrees});
     if (Next == Aim)
         return;
+    Next.Seq = Aim.Seq;
     Aim = Next;
     GetOwner()->ForceNetUpdate();
 }
@@ -89,19 +93,30 @@ void UHorseGaze::HoldToward(const FVector& WorldPoint)
     Hold(float(Want.yaw), float(Want.pitch));
 }
 
-void UHorseGaze::ServerAim_Implementation(float Yaw, float Pitch)
+void UHorseGaze::ServerAim_Implementation(float Yaw, float Pitch, uint8 Seq)
 {
     auto* Horse = GetOwner();
+    // A rider sends at most 15 a second. Drop a flood rather than answer it.
+    const double Now = GetWorld()->GetTimeSeconds();
+    Budget = FMath::Min(ServerBudget, Budget + float(Now - BudgetTime) * ServerBudget);
+    BudgetTime = Now;
+    if (Budget < 1)
+    {
+        UE_LOG(LogTemp, Verbose, TEXT("HorseGaze dropped a request from %s: too many looks"), *Horse->GetName());
+        return;
+    }
+    Budget -= 1;
     if (const TCHAR* Reason = Refusal(Yaw, Pitch))
     {
         UE_LOG(LogTemp, Display, TEXT("HorseGaze refused %s: %s"), *Horse->GetName(), Reason);
         ClientRefused(Reason);
         return;
     }
-    const FHorseGazeAim Next = FHorseGazeAim::From({Yaw, Pitch});
+    FHorseGazeAim Next = FHorseGazeAim::From({Yaw, Pitch});
     if (FMath::Abs(Yaw - Next.Yaw) > 1 || FMath::Abs(Pitch - Next.Pitch) > 1)
         UE_LOG(LogTemp, Display, TEXT("HorseGaze clamped %s from (%.0f, %.0f) to (%d, %d)"), *Horse->GetName(), Yaw, Pitch, int32(Next.Yaw), int32(Next.Pitch));
-    if (Next != Aim)
+    Next.Seq = Seq;
+    if (Next != Aim || Next.Seq != Aim.Seq)
     {
         Aim = Next;
         Horse->ForceNetUpdate();
@@ -112,20 +127,20 @@ void UHorseGaze::ClientRefused_Implementation(const FString& Reason)
 {
     LastRefusal = Reason;
     ++Refusals;
-    Sent.Reset();
+    bWaiting = false;
     UE_LOG(LogTemp, Display, TEXT("HorseGaze server refused the look: %s"), *Reason);
 }
 
 void UHorseGaze::OnRep_Aim()
 {
-    if (Sent && *Sent == Aim)
-        Sent.Reset();
+    if (bWaiting && Aim.Seq == SentSeq)
+        bWaiting = false;
 }
 
 horsegaze::Aim UHorseGaze::Target() const
 {
     // The rider shows its own look at once while it holds the button or waits for the server.
-    return bHeld || bOwned || Sent ? horsegaze::clampAim(Intent) : Aim.ToAim();
+    return bHeld || bOwned || bWaiting ? horsegaze::clampAim(Intent) : Aim.ToAim();
 }
 
 void UHorseGaze::TickComponent(float Delta, ELevelTick Type, FActorComponentTickFunction* Tick)
@@ -141,6 +156,12 @@ void UHorseGaze::TickComponent(float Delta, ELevelTick Type, FActorComponentTick
 void UHorseGaze::Steer(AHorseRunner& Horse, float Delta)
 {
     auto* PC = Cast<APlayerController>(Horse.GetController());
+    // Read the mouse after the controller has processed this frame's input.
+    if (PC && InputSource != PC)
+    {
+        InputSource = PC;
+        AddTickPrerequisiteActor(PC);
+    }
     FHorseGazeInput Input;
     if (Scripted)
         Input = *Scripted;
@@ -158,11 +179,26 @@ void UHorseGaze::Steer(AHorseRunner& Horse, float Delta)
     if (!PC || PC->bShowMouseCursor)
         Input.bHold = false;
 
+    SendWait = FMath::Max(0.f, SendWait - Delta);
+    SentAge += Delta;
+    // Reliable requests are answered or refused; this only guards against a lost connection.
+    if (bWaiting && SentAge > HorseGazeAckSeconds)
+        bWaiting = false;
+
     if (Input.bHold)
     {
-        // Pick up a look the server is holding instead of snapping to straight ahead.
         if (!bHeld)
+        {
+            // Pick up a look the server is holding instead of snapping to straight ahead.
             Intent = Target();
+            LastSent = FHorseGazeAim::From(Intent);
+        }
+        else if (!bWaiting && Aim != LastSent)
+        {
+            // The server held a new look while the button was down. Carry on from it.
+            Intent = Aim.ToAim();
+            LastSent = Aim;
+        }
         bOwned = true;
         Intent = horsegaze::steer(Intent, Input.Mouse.X, Input.Mouse.Y);
     }
@@ -170,26 +206,23 @@ void UHorseGaze::Steer(AHorseRunner& Horse, float Delta)
         Intent = {};
     bHeld = Input.bHold;
 
-    // Send whole degrees, at most SendInterval apart; the latest change always goes. A rider who
-    // never touches the look leaves a server hold alone.
-    SendWait = FMath::Max(0.f, SendWait - Delta);
-    SentAge += Delta;
-    if (Sent && SentAge > HorseGazeAckSeconds)
-        Sent.Reset();
+    // Send whole degrees, at most SendInterval apart, only when the rider's own look changed. The
+    // latest change always goes. A rider who never touches the look leaves a server hold alone.
     const FHorseGazeAim Wanted = FHorseGazeAim::From(Intent);
-    const FHorseGazeAim Known = Sent ? *Sent : Aim;
-    if (bOwned && Wanted != Known && SendWait <= 0)
+    if (bOwned && Wanted != LastSent && SendWait <= 0)
     {
-        Sent = Wanted;
+        LastSent = Wanted;
+        SentSeq = uint8(SentSeq + 1);
+        bWaiting = true;
         SentAge = 0;
         SendWait = SendInterval;
-        ServerAim(Wanted.Yaw, Wanted.Pitch);
+        ServerAim(Wanted.Yaw, Wanted.Pitch, SentSeq);
         // A listen server's own horse has its answer already.
-        if (Sent && *Sent == Aim)
-            Sent.Reset();
+        if (Horse.HasAuthority() && Aim.Seq == SentSeq)
+            bWaiting = false;
     }
-    // Released, and the server has or will have straight ahead.
-    if (!bHeld && Wanted == (Sent ? *Sent : Aim))
+    // Released, and straight ahead has been sent.
+    if (!bHeld && Wanted == LastSent)
         bOwned = false;
 }
 
@@ -200,7 +233,8 @@ void UHorseGaze::Pose(AHorseRunner& Horse, float Delta)
     {
         // A horse that reaches a late joiner already looking somewhere shows it at once.
         Follow.snap(Want);
-        Arrival = Want;
+        // What this peer actually shows on its first frame: the held look, not an ease toward it.
+        Arrival = Follow.shown();
         bPlaced = true;
     }
     else

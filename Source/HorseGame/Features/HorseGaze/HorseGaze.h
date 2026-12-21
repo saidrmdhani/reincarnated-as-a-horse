@@ -36,6 +36,11 @@ struct FHorseGazeAim
     UPROPERTY()
     int8 Pitch = 0;
 
+    // The rider's last request the server has answered, so the rider knows when it caught up.
+    UPROPERTY()
+    uint8 Seq = 0;
+
+    // Compares the look only.
     bool operator==(const FHorseGazeAim& Other) const { return Yaw == Other.Yaw && Pitch == Other.Pitch; }
     bool operator!=(const FHorseGazeAim& Other) const { return !(*this == Other); }
     horsegaze::Aim ToAim() const { return {double(Yaw), double(Pitch)}; }
@@ -90,8 +95,9 @@ public:
     // Scripted to drive the same path. A menu, a shown cursor or lost focus always lets go.
     TOptional<FHorseGazeInput> Scripted;
 
+    // Seq numbers the rider's requests; the server echoes the last one it answered.
     UFUNCTION(Server, Reliable)
-    void ServerAim(float Yaw, float Pitch);
+    void ServerAim(float Yaw, float Pitch, uint8 Seq);
 
     // Set on the rider for the server's last refusal.
     FString LastRefusal;
@@ -99,6 +105,8 @@ public:
 
     // Fewest seconds between the rider's updates to the server.
     static constexpr float SendInterval = 1.f / 15;
+    // Requests a second the server answers before it starts dropping them.
+    static constexpr float ServerBudget = 30;
 
 private:
     UFUNCTION(Client, Reliable)
@@ -124,11 +132,18 @@ private:
 
     // Rider only.
     horsegaze::Aim Intent;  // where the rider is looking right now
-    TOptional<FHorseGazeAim> Sent; // last request not yet acknowledged
+    FHorseGazeAim LastSent; // the rider's own look as last sent, or picked up from a server hold
+    uint8 SentSeq = 0;
+    bool bWaiting = false;  // the server has not answered SentSeq yet
     float SendWait = 0;
     float SentAge = 0;
     bool bHeld = false;
     bool bOwned = false; // the rider's look, not a server hold, until a release reaches the server
+    TWeakObjectPtr<AActor> InputSource;
+
+    // Server only.
+    float Budget = ServerBudget;
+    double BudgetTime = 0;
 
     bool bPlaced = false;
     horsegaze::Aim Arrival;
