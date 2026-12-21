@@ -43,16 +43,6 @@ void UClimateDirector::Capture()
 {
     bCaptured = true;
     UWorld* World = GetWorld();
-    for (TActorIterator<ADirectionalLight> It(World); It; ++It)
-    {
-        auto* Light = Cast<UDirectionalLightComponent>(It->GetLightComponent());
-        if (Light && (!Sun.IsValid() || Light->IsUsedAsAtmosphereSunLight()))
-            Sun = Light;
-    }
-    for (TActorIterator<ASkyLight> It(World); It && !Sky.IsValid(); ++It)
-        Sky = It->GetLightComponent();
-    for (TActorIterator<AExponentialHeightFog> It(World); It && !Fog.IsValid(); ++It)
-        Fog = It->GetComponent();
     for (TActorIterator<APostProcessVolume> It(World); It; ++It)
         if (It->bUnbound && It->bEnabled)
         {
@@ -60,37 +50,7 @@ void UClimateDirector::Capture()
             Authored.bPost = true;
             break;
         }
-    if (auto* L = Sun.Get())
-    {
-        Authored.SunRotation = L->GetComponentRotation();
-        Authored.SunIntensity = L->Intensity;
-        Authored.SunColor = L->GetLightColor();
-        Authored.BloomScale = L->BloomScale;
-        if (L->Mobility != EComponentMobility::Movable)
-            L->SetMobility(EComponentMobility::Movable);
-        if (Feature && Feature->CloudShade)
-        {
-            // Broad cloud shade drifts over the valley. Fades out at the edge of the shadow range.
-            L->SetLightFunctionMaterial(Feature->CloudShade);
-            L->SetLightFunctionFadeDistance(40000);
-            L->DisabledBrightness = 1;
-        }
-        // Screen-space contact shadows ground hooves, posts and pebbles without a shadow-map cost.
-        L->ContactShadowLength = 0.04f;
-        L->ContactShadowLengthInWS = false;
-        L->MarkRenderStateDirty();
-    }
-    if (auto* S = Sky.Get())
-    {
-        Authored.SkyIntensity = S->Intensity;
-        Authored.SkyColor = S->GetLightColor();
-    }
-    if (auto* F = Fog.Get())
-    {
-        Authored.FogDensity = F->FogDensity;
-        Authored.FogFalloff = F->FogHeightFalloff;
-        Authored.FogColor = F->FogInscatteringLuminance;
-    }
+    Adopt(0);
 
     Grade = NewObject<UPostProcessComponent>(GetOwner(), TEXT("WeatherGrade"));
     Grade->bUnbound = true;
@@ -129,6 +89,75 @@ void UClimateDirector::Capture()
         Dome->SetWorldScale3D(FVector(40));
         Dome->SetVisibility(false);
         Dome->RegisterComponent();
+    }
+}
+
+void UClimateDirector::Adopt(float Dt)
+{
+    UWorld* World = GetWorld();
+    Age += Dt;
+    Rescan -= Dt;
+    const bool bLost = !Sun.IsValid() || !Sun->IsVisible() || !Sky.IsValid() || !Fog.IsValid();
+    if (bLost || (Rescan <= 0 && Age < 20))
+    {
+        Rescan = 1;
+        UDirectionalLightComponent* Best = nullptr;
+        for (TActorIterator<AActor> It(World); It; ++It)
+        {
+            TInlineComponentArray<UDirectionalLightComponent*> Lights(*It);
+            for (auto* Light : Lights)
+                if (Light->IsVisible() && Light->bAffectsWorld && (!Best || Light->IsUsedAsAtmosphereSunLight()))
+                    Best = Light;
+        }
+        if (Best && Best != Sun.Get())
+        {
+            Sun = Best;
+            Written.SunIntensity = -1; // adopt everything from the new sun
+            Authored.BloomScale = Best->BloomScale;
+            if (Best->Mobility != EComponentMobility::Movable)
+                Best->SetMobility(EComponentMobility::Movable);
+            if (Feature && Feature->CloudShade)
+            {
+                // Broad cloud shade drifts over the valley. Fades out at the edge of the shadow range.
+                Best->SetLightFunctionMaterial(Feature->CloudShade);
+                Best->SetLightFunctionFadeDistance(40000);
+                Best->DisabledBrightness = 1;
+            }
+            // Screen-space contact shadows ground hooves, posts and pebbles without a shadow-map cost.
+            Best->ContactShadowLength = 0.04f;
+            Best->ContactShadowLengthInWS = false;
+            Best->MarkRenderStateDirty();
+        }
+        for (TActorIterator<ASkyLight> It(World); It && !Sky.IsValid(); ++It)
+            Sky = It->GetLightComponent(), Written.SkyIntensity = -1;
+        for (TActorIterator<AExponentialHeightFog> It(World); It && !Fog.IsValid(); ++It)
+            Fog = It->GetComponent(), Written.FogDensity = -1;
+    }
+    // Anything another feature wrote since our last write becomes the new authored value.
+    if (auto* L = Sun.Get())
+    {
+        if (Written.SunIntensity < 0 || !L->GetComponentRotation().Equals(Written.SunRotation, 0.01f))
+            Authored.SunRotation = L->GetComponentRotation();
+        if (Written.SunIntensity < 0 || !FMath::IsNearlyEqual(L->Intensity, Written.SunIntensity, 1e-3f))
+            Authored.SunIntensity = L->Intensity;
+        if (Written.SunIntensity < 0 || !L->GetLightColor().Equals(Written.SunColor, 1e-3f))
+            Authored.SunColor = L->GetLightColor();
+    }
+    if (auto* S = Sky.Get())
+    {
+        if (Written.SkyIntensity < 0 || !FMath::IsNearlyEqual(S->Intensity, Written.SkyIntensity, 1e-3f))
+            Authored.SkyIntensity = S->Intensity;
+        if (Written.SkyIntensity < 0 || !S->GetLightColor().Equals(Written.SkyColor, 1e-3f))
+            Authored.SkyColor = S->GetLightColor();
+    }
+    if (auto* F = Fog.Get())
+    {
+        if (Written.FogDensity < 0 || !FMath::IsNearlyEqual(F->FogDensity, Written.FogDensity, 1e-6f))
+            Authored.FogDensity = F->FogDensity;
+        if (Written.FogDensity < 0 || !FMath::IsNearlyEqual(F->FogHeightFalloff, Written.FogFalloff, 1e-6f))
+            Authored.FogFalloff = F->FogHeightFalloff;
+        if (Written.FogDensity < 0 || !F->FogInscatteringLuminance.Equals(Written.FogColor, 1e-4f))
+            Authored.FogColor = F->FogInscatteringLuminance;
     }
 }
 
@@ -183,6 +212,7 @@ void UClimateDirector::TickComponent(float DeltaTime, ELevelTick TickType, FActo
             Params->SetVectorParameterValue(TEXT("Sun"), FLinearColor(Toward.X, Toward.Y, Toward.Z, Showing.Daylight));
             Params->SetVectorParameterValue(TEXT("Debug"), FLinearColor(float(CVarDebug.GetValueOnGameThread()), 0, 0, 0));
         }
+    Adopt(DeltaTime);
     Light(Cue, Time, DeltaTime);
     Fall(DeltaTime);
 }
@@ -192,7 +222,8 @@ void UClimateDirector::Light(const FWeatherCue& Cue, double Time, float Dt)
     const auto& A = Showing.Air;
     const float Hour = Cue.HourAt(Time);
     // Thick cloud takes most of the direct sun but leaves the edges of shadows readable.
-    const float Veil = FMath::Pow(A.Cloud, 1.6f);
+    // Measured from fair weather (cloud 0.1), so a clear sky reproduces the authored light exactly.
+    const float Veil = FMath::Pow(FMath::Clamp((A.Cloud - 0.1f) / 0.9f, 0.f, 1.f), 1.6f);
     const float Direct = FMath::Lerp(1.f, 0.07f, Veil) * (1 - 0.5f * A.Storm) * (1 - 0.35f * A.Mist);
     float Night = 0;
     if (auto* L = Sun.Get())
@@ -227,6 +258,9 @@ void UClimateDirector::Light(const FWeatherCue& Cue, double Time, float Dt)
         L->SetIntensity(Intensity * Direct);
         L->SetLightColor(Mix(Color, Overcast, Veil * 0.85f));
         L->BloomScale = Authored.BloomScale * (1 - Veil);
+        Written.SunRotation = L->GetComponentRotation();
+        Written.SunIntensity = L->Intensity;
+        Written.SunColor = L->GetLightColor();
     }
     // Open sky fills the shade: cooler and brighter under cloud, a flash lights everything at once.
     if (auto* S = Sky.Get())
@@ -234,6 +268,8 @@ void UClimateDirector::Light(const FWeatherCue& Cue, double Time, float Dt)
         const float Day = Hour < 0 ? 1 : FMath::Lerp(0.18f, 1.f, Showing.Daylight);
         S->SetIntensity(Authored.SkyIntensity * Day * (1 + 0.55f * Veil - 0.25f * A.Storm) * (1 + 3.5f * Showing.Flash));
         S->SetLightColor(Mix(Mix(Authored.SkyColor, FLinearColor(0.86f, 0.9f, 1.f), Veil), Moon, Night * 0.6f));
+        Written.SkyIntensity = S->Intensity;
+        Written.SkyColor = S->GetLightColor();
     }
     if (auto* F = Fog.Get())
     {
@@ -242,6 +278,9 @@ void UClimateDirector::Light(const FWeatherCue& Cue, double Time, float Dt)
         F->SetFogHeightFalloff(Authored.FogFalloff * (1 + 1.5f * A.Mist));
         const FLinearColor Grey = Mix(Authored.FogColor, FLinearColor(0.42f, 0.47f, 0.55f), Veil * 0.8f);
         F->SetFogInscatteringColor(Mix(Grey, FLinearColor(0.07f, 0.09f, 0.16f), Night) * (1 + 2.5f * Showing.Flash));
+        Written.FogDensity = F->FogDensity;
+        Written.FogFalloff = F->FogHeightFalloff;
+        Written.FogColor = F->FogInscatteringLuminance;
     }
     if (Grade)
     {
@@ -253,12 +292,14 @@ void UClimateDirector::Light(const FWeatherCue& Cue, double Time, float Dt)
         P.ColorSaturation = Scale(Sat, 1 - 0.22f * Veil - 0.12f * Night);
         P.bOverride_AutoExposureBias = true;
         // Let the storm darken the valley, but never crush the shade.
-        P.AutoExposureBias = (Authored.bPost && B.bOverride_AutoExposureBias ? B.AutoExposureBias : 0) - 0.85f * Veil - 0.35f * A.Storm - 0.6f * Night;
+        P.AutoExposureBias = (Authored.bPost && B.bOverride_AutoExposureBias ? B.AutoExposureBias : 0) - 0.85f * Veil - 0.35f * A.Storm - 1.5f * Night;
         P.bOverride_WhiteTemp = true;
         P.WhiteTemp = (Authored.bPost && B.bOverride_WhiteTemp ? B.WhiteTemp : 6500) + 700 * Veil + 900 * Night;
         P.bOverride_BloomIntensity = true;
         P.BloomIntensity = (Authored.bPost && B.bOverride_BloomIntensity ? B.BloomIntensity : 0.675f) * (1 - 0.6f * Veil);
         Grade->Settings = P;
+        // Fair weather at the level's own hour leaves the authored grade alone.
+        Grade->BlendWeight = FMath::Clamp(Veil * 3 + Night + A.Storm + A.Mist, 0.f, 1.f);
     }
 }
 

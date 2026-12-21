@@ -85,8 +85,9 @@ def rebuild(path, dry_rough, dry_spec):
     sh.wire(mat, wear, P.MP_SPECULAR, "Spec")
     if edit.get_material_property_input_node(mat, P.MP_EMISSIVE_COLOR) is not None:
         # Keep the copper in shadow beneath the pines, now from the weathered colour.
-        fill = sh.node(mat, u.MaterialExpressionMultiply, -200, 200, const_b=0.18)
-        edit.connect_material_expressions(wear, "", fill, "A")
+        # Fades with daylight so a coat never glows in the dark.
+        fill = sh.custom(mat, "return C * 0.18 * lerp(0.12, 1.0, Sun.w);",
+                         {"C": wear, "Sun": sh.collection(mat, "Sun", -700, 400)}, x=-200, y=200)
         sh.wire(mat, fill, P.MP_EMISSIVE_COLOR)
     mat.set_editor_property("used_with_skeletal_mesh", True)
     try:

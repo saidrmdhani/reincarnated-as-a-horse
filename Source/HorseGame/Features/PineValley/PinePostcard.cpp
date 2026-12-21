@@ -90,10 +90,23 @@ void UPineGuide::TickComponent(float DeltaTime, ELevelTick TickType, FActorCompo
     int32 Gait = 3;
     if (bStream)
     {
-        // Leave the fenced approach before the bridge, drop into the channel and wade upstream.
+        // Leave the fenced approach before the bridge, walk along the bank to a lane between the
+        // boulders, step down into the channel and wade upstream. A blocked lane tries the next.
         const bool bIn = PineValley::InStream(At) && At.Z < 60;
-        Target = At.X < -1000 ? FVector(-850, 0, 0) : bIn ? FVector(-420, At.Y + 900, 0) : FVector(-420, 700, 0);
-        Gait = bIn ? 1 : At.X < -1000 ? 2 : 1;
+        if (FVector::Dist2D(At, LastAt) > 20)
+            LastAt = At, Stuck = 0;
+        else if ((Stuck += DeltaTime) > 1.5f && !bIn && At.X > -1100)
+            Lane += 1, Stuck = 0;
+        const float LaneY = 500 + 260 * Lane;
+        if (bIn)
+            Target = FVector(-420, At.Y + 900, 0);
+        else if (At.X < -1100)
+            Target = FVector(-950, 0, 0); // out of the fenced approach first
+        else
+            Target = FMath::Abs(At.Y - LaneY) > 80 ? FVector(-950, LaneY, 0) : FVector(-420, LaneY, 0);
+        Gait = 1;
+        if (FMath::Fmod(T, 2.f) < DeltaTime)
+            UE_LOG(LogTemp, Display, TEXT("PineStream at %s in=%d lane=%d"), *At.ToCompactString(), bIn, Lane);
         if (bCapture && bIn && T >= NextShot && Shots < 5)
         {
             FScreenshotRequest::RequestScreenshot(TEXT("PineStream"), false, true);

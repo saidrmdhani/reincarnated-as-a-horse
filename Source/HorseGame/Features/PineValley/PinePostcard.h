@@ -40,5 +40,8 @@ private:
     int32 Shots = 0;
     int32 Requested = -1;
     TWeakObjectPtr<class ACameraActor> Camera;
+    FVector LastAt = FVector::ZeroVector;
+    float Stuck = 0;
+    int32 Lane = 0;
     void Shoot(AHorseRunner& Horse, float T);
 };

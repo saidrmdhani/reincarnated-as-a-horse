@@ -118,7 +118,7 @@ void UHoofSpray::Footfall(const AHorseRunner& Horse, const FVector& Hoof, uint8 
     {
         const FVector Drift(Random.FRandRange(-25, 25), Random.FRandRange(-25, 25), Random.FRandRange(18, 45));
         Emit(Puff, Hoof + FVector(Random.FRandRange(-15, 15), Random.FRandRange(-15, 15), 3), Drift - Velocity * 0.1f,
-             Random.FRandRange(0.8f, 1.15f), Random.FRandRange(0.5f, 1.0f));
+             Random.FRandRange(0.6f, 0.9f), Random.FRandRange(0.3f, 0.6f));
     }
 }
 
@@ -217,7 +217,11 @@ void UHoofSpray::TickComponent(float DeltaTime, ELevelTick TickType, FActorCompo
                 Scale *= 1.5f * FMath::Sin(UE_PI * FMath::Pow(T, 0.6f));
             }
             else
+            {
+                // Rings spread and drift downstream with the current before they fade at the banks.
+                Bit.Location.Y += 110 * Dt;
                 Scale = FVector(Bit.Size * (0.3f + 1.5f * FMath::Sqrt(T)), Bit.Size * (0.3f + 1.5f * FMath::Sqrt(T)), 1);
+            }
             if (Bit.Age >= Bit.Life)
             {
                 Bit.Life = 0;

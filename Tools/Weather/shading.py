@@ -298,7 +298,7 @@ float3 sky = lerp(float3(.030, .046, .085), float3(.055, .060, .070), saturate(N
 sky = lerp(sky, float3(.07, .076, .085), Air.x * 0.8);
 sky = lerp(float3(.008, .012, .03), sky, day);
 float ao = 1 - Contact * 0.45;
-float glow = A * lerp(9.0, 5.0, day);
+float glow = A * lerp(6.5, 5.0, day);
 return B * (sky * ao + Air2.w * 0.6) + C * glow;
 """
 

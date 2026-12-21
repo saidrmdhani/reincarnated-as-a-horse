@@ -32,6 +32,9 @@ public:
 
 private:
     void Capture();
+    // Finds the level's sun, sky and fog again if they change (another feature may spawn its own sun
+    // late), and adopts any value something else wrote since our last write as the new authored one.
+    void Adopt(float Dt);
     void Light(const FWeatherCue& Cue, double Time, float Dt);
     void Fall(float Dt);
 
@@ -56,6 +59,14 @@ private:
     TObjectPtr<UStaticMeshComponent> Snow;
     UPROPERTY()
     TObjectPtr<UStaticMeshComponent> Dome;
+
+    struct FWritten
+    {
+        FRotator SunRotation;
+        float SunIntensity = -1, SkyIntensity = -1, FogDensity = -1, FogFalloff = -1;
+        FLinearColor SunColor, SkyColor, FogColor;
+    } Written;
+    float Rescan = 0, Age = 0;
 
     int32 Serial = -1;
     bool bCaptured = false;
