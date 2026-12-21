@@ -19,7 +19,7 @@ MAP=/Game/Features/PineValley/PineTrail ./Tools/server.sh run -Weather=Storm -We
 | --- | --- | --- |
 | Rules | `Source/HorseGame/Features/Weather/WeatherModel.*` | Pure, tested. Channels move in order (wind and cloud before rain; rain stops before cloud breaks). Ground wetness, puddles, snow and drips integrate with their own rates and are rebuilt from the cue for late joiners. |
 | State | `WeatherState.*` | `AWeatherState` replicates `FWeatherCue` (from, to, start, blend, hour, day length). `UWeatherRemote` carries console requests to the server. |
-| Director | `ClimateDirector.*` | Writes `/Game/Features/Weather/Climate`, scales the level's sun, sky light, fog and grade, puts drifting cloud shade on the sun (light function), fades in the overcast dome and moves the rain and snow lattice with the eye. |
+| Director | `ClimateDirector.*` | Writes `/Game/Features/Weather/Climate`, scales the level's sun, sky light, fog and grade, puts drifting cloud shade on the sun (light function), fades in the overcast dome and moves the rain and snow lattice with the eye. Under cloud it greys a level's tinted sky and removes the sun's glow from the fog, and snowfall gets a brighter, cleaner white grade. |
 | Horses and ground | `HorseWeathering.*` | Watches the real hoof bones of every horse. Leaves dust, mud or snow prints that fade by themselves, and writes legs wet, body wet, mud, dust and snow into each horse's custom primitive data (slots 0-4). Levels describe their ground with `Weather::SetSurfaceClassifier`. |
 | Sound | `Soundscape.*` | Hoofbeats per surface and speed, wind and rain beds, thunder after each flash, `AddWater` for creeks. |
 
