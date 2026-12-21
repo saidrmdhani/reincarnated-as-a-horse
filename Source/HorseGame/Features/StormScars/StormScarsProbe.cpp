@@ -361,14 +361,26 @@ void UStormScarsProbe::DriveGrowth(AHorseRunner& Self, const AStormScars& Scars,
         bFirst = Mine->GetPlayerId() < Theirs->GetPlayerId();
         bStarted = true;
         StartSeason = Surface->CurrentLedger().season;
-        CoverBefore = CoverInBurn(*Surface, Ox + 3500, Oy + 500);
+        // The gale takes the forest (patch 1); the fire is centred on the living tree farthest from
+        // it, wherever the field grows trees.
+        double Far = -1;
+        for (const succession::PatchLife& Patch : Surface->Lives())
+            for (const succession::Tree& Tree : Patch.trees)
+            {
+                const double D = FVector2D::Distance(FVector2D(Tree.x, Tree.y), FVector2D(Ox + 1500, Oy + 500));
+                if (succession::living(Tree.stage) && D > Far)
+                    Far = D, FireX = Tree.x, FireY = Tree.y;
+            }
+        if (Far < 1900)
+            return Fail(TEXT("no living tree well away from the gale to burn"));
+        CoverBefore = CoverInBurn(*Surface, FireX, FireY);
         if (CoverBefore < 20)
-            return Fail(FString::Printf(TEXT("only %d cover plants where the fire will burn; the scrub patch moved"), CoverBefore));
+            return Fail(FString::Printf(TEXT("only %d cover plants around the tree the fire will burn"), CoverBefore));
         Index = 0;
         SetStage(10);
         return;
     }
-    // The fire in the scrub (patch 3), the gale in the forest (patch 1); then two seasons, then 24.
+    // The fire at that tree, the gale in the forest (patch 1); then two seasons, then 24.
     const uint32 Advance[] = {4, 2, 24};
     if (Index >= 3)
         return;
@@ -383,7 +395,7 @@ void UStormScarsProbe::DriveGrowth(AHorseRunner& Self, const AStormScars& Scars,
             return;
         if (Index == 0)
         {
-            Rider->ServerTestEvent(uint8(stormscars::Hazard::Fire), 0, 1, FVector2D(Ox + 3500, Oy + 500), 700, 0);
+            Rider->ServerTestEvent(uint8(stormscars::Hazard::Fire), 0, 1, FVector2D(FireX, FireY), 700, 0);
             Rider->ServerTestEvent(uint8(stormscars::Hazard::Gale), 0, 1, FVector2D(Ox + 1500, Oy + 500), 1200, 90);
         }
         Rider->ServerTestAdvance(int32(Advance[Index]));
@@ -404,7 +416,7 @@ void UStormScarsProbe::DriveGrowth(AHorseRunner& Self, const AStormScars& Scars,
     int32 Burns = 0, Throws = 0;
     for (const succession::Disturbance& D : Life.disturbances)
     {
-        Burns += D.kind == succession::Disturb::Burn && std::abs(D.x - (Ox + 3500)) < 1 && std::abs(D.radius - 700) < 1;
+        Burns += D.kind == succession::Disturb::Burn && std::abs(D.x - FireX) < 1 && std::abs(D.radius - 700) < 1;
         Throws += D.kind == succession::Disturb::Windthrow && std::abs(D.x - (Ox + 1500)) < 1;
     }
     if (Burns != 1 || Throws != 1)
@@ -416,7 +428,7 @@ void UStormScarsProbe::DriveGrowth(AHorseRunner& Self, const AStormScars& Scars,
             Charred += Tree.cause == succession::Cause::Burn || Tree.stage == succession::Stage::Resprout;
             Thrown += Tree.cause == succession::Cause::Windthrow;
         }
-    const int32 Cover = CoverInBurn(*Surface, Ox + 3500, Oy + 500);
+    const int32 Cover = CoverInBurn(*Surface, FireX, FireY);
     if (Index == 0 && Cover >= CoverBefore)
         return Fail(FString::Printf(TEXT("the fire burned no ground cover on this client (%d plants before, %d after)"), CoverBefore, Cover));
     if (Index == 1 && (Charred == 0 || Thrown == 0))

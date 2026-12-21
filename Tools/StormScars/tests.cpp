@@ -374,9 +374,17 @@ void fireBurnsTheLivingSurface()
     succession::Ledger base;
     base.seed = 73, base.season = 8;
     succession::Grower unburnt(f, succession::stock(), succession::route(), base);
-    // The scrub (patch 3) burns; the forest (patch 1) takes a gale.
-    const stormscars::Event fire = stormscars::makeEvent(Hazard::Fire, f.layout.originX + 3500, f.layout.originY + 500, 700, 0, 1);
-    const stormscars::Event gale = stormscars::makeEvent(Hazard::Gale, f.layout.originX + 1500, f.layout.originY + 500, 1200, 90, 1);
+    // The forest (patch 1) takes a gale; the fire is centred on the living tree farthest from it,
+    // wherever the field grows trees.
+    const double gx = f.layout.originX + 1500, gy = f.layout.originY + 500;
+    double fx = 0, fy = 0, far_ = -1;
+    for (int64_t x = 0; x < 6; ++x)
+        for (const succession::Tree& tr : unburnt.grow({x, 0}).trees)
+            if (succession::living(tr.stage) && genfield::dm::hypot(tr.x - gx, tr.y - gy) > far_)
+                far_ = genfield::dm::hypot(tr.x - gx, tr.y - gy), fx = tr.x, fy = tr.y;
+    expect(far_ > 1900, "a living tree well away from the gale to burn");
+    const stormscars::Event fire = stormscars::makeEvent(Hazard::Fire, fx, fy, 700, 0, 1);
+    const stormscars::Event gale = stormscars::makeEvent(Hazard::Gale, gx, gy, 1200, 90, 1);
     succession::Ledger hit = base;
     for (const stormscars::Event& e : {fire, gale})
         for (const stormscars::Vegetation& v : stormscars::vegetation(e))
@@ -402,8 +410,9 @@ void fireBurnsTheLivingSurface()
     // Ground cover where the fire burned: gone after the fire, back 24 seasons on.
     auto coverInBurn = [&](succession::Grower& g) {
         size_t n = 0;
-        for (const succession::Cover& c : g.grow({3, 0}).cover)
-            n += std::hypot(c.x - fire.cx(), c.y - fire.cy()) < 600;
+        for (int64_t x = 0; x < 6; ++x)
+            for (const succession::Cover& c : g.grow({x, 0}).cover)
+                n += genfield::dm::hypot(c.x - fire.cx(), c.y - fire.cy()) < 600;
         return n;
     };
     const size_t before = coverInBurn(unburnt), justAfter = coverInBurn(burnt);

@@ -77,6 +77,7 @@ private:
     TArray<FString> Notes;
     FVector BlowdownAt = FVector::ZeroVector; // Where the gale's timber lay, to find it gone later.
     uint32 StartSeason = 0;
+    double FireX = 0, FireY = 0; // Growth: where the fire burns.
     int32 CoverBefore = 0; // Growth: cover plants where the fire burns, before it.
     static int32 CoverInBurn(const class ASuccession& Surface, double X, double Y);
 };
