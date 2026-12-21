@@ -21,6 +21,16 @@ HORSEGAME_API stream::Built BuiltFrom(const AGenerationField& Field, const strea
 HORSEGAME_API uint64 SolidDigest(const banks::BankStones& Stones);
 } // namespace StreamBanksArt
 
+USTRUCT()
+struct FStreamBankTile
+{
+    GENERATED_BODY()
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UShapeComponent>> Solids;
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UInstancedStaticMeshComponent>> Batches;
+};
+
 // The stream's bank stones. The server spawns it and replicates only the pebble switch, once. Every
 // peer, the dedicated server included, plans the same stones from the field and the stream once both
 // are built, and builds the solid ones as named, net-addressable static shapes. Rendering peers also
@@ -47,6 +57,13 @@ public:
     FVector LandmarkLocation() const { return Landmark; }
     float LandmarkRadius() const { return LandmarkReach; }
 
+    // Create one local, non-replicated actor per peer. Built.field must have the same layout
+    // and composed ground as the streamer. Planning finishes during this call.
+    static AStreamBanks* CreateStreamed(UWorld& World, const stream::Built& Built, const banks::Preset& Preset);
+    void ApplyStreamedTile(genfield::PatchId Patch);
+    void RetireStreamedTile(genfield::PatchId Patch);
+    const banks::BankStones& StreamedStones() const { return StreamedPlan; }
+
 private:
     void Build(const AGenerationField& Field, const stream::Ground& Stream);
     void SpawnCover(const stream::Built& Built, const banks::Preset& Preset, const banks::BankStones& Stones);
@@ -60,6 +77,12 @@ private:
     TArray<TObjectPtr<UShapeComponent>> Solids;
     UPROPERTY(Transient)
     TArray<TObjectPtr<UInstancedStaticMeshComponent>> Batches;
+
+    UPROPERTY(Transient)
+    TMap<FIntPoint, FStreamBankTile> StreamedTiles;
+
+    banks::BankStones StreamedPlan;
+    bool bStreamed = false;
 
     bool bBuilt = false;
     bool bHasLandmark = false;

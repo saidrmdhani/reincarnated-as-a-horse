@@ -12,7 +12,10 @@ void UPineCorridorFeature::Initialize(FSubsystemCollectionBase& Collection)
 {
     Super::Initialize(Collection);
     // The stream must carve the field before the biome plans on it.
-    Collection.InitializeDependency<UStreamFordFeature>();
+    FString List;
+    FParse::Value(FCommandLine::Get(), TEXT("PastureFeatures="), List, false);
+    if (!IsListed(List, TEXT("GlobeEntry")))
+        Collection.InitializeDependency<UStreamFordFeature>();
     const corridor::Design Design;
     BiomeRecipesArt::RegisterPreset(PineCorridorArt::FirsIndex, corridor::firs(Design));
     BiomeRecipesArt::RegisterPreset(PineCorridorArt::MixedIndex, corridor::mixed(Design));
@@ -25,6 +28,8 @@ void UPineCorridorFeature::OnWorldBeginPlay(UWorld& World)
         return;
     FString List;
     FParse::Value(FCommandLine::Get(), TEXT("PastureFeatures="), List, false);
+    if (IsListed(List, TEXT("GlobeEntry")))
+        return; // GlobeEntry owns the regional ground and streamed tile dressing.
     // StreamBanks waits for the same stream and owns the combined spawn.
     if (IsListed(List, TEXT("StreamBanks")))
         return;
