@@ -246,7 +246,7 @@ void UPaddockExpressionComponent::PlayCall(float Strength)
     Wave->Duration = float(whinny::seconds(Strength));
     const APlayerState* Rider = CastChecked<AHorseRunner>(GetOwner())->GetPlayerState();
     const double Tuning = Rider ? .89 + .067 * (Rider->GetPlayerId() & 3) : 1.;
-    const auto Samples = whinny::voice(Strength, Tuning);
+    const auto Samples = whinny::voice(Strength, Tuning, Releases);
     Wave->QueueAudio(reinterpret_cast<const uint8*>(Samples.data()), int32(Samples.size() * sizeof(int16)));
     Voice->SetSound(Wave);
     Voice->SetVolumeMultiplier(Volume * Volume * (.52f + .48f * Strength));

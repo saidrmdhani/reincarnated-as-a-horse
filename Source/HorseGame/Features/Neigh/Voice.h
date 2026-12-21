@@ -70,11 +70,11 @@ inline std::vector<int16_t> play(const std::vector<int16_t>& source, double pitc
 }
 } // namespace detail
 
-inline std::vector<int16_t> whinny(double strength, double pitch, double seconds, uint32_t seed = 7)
+inline std::vector<int16_t> whinny(double strength, double pitch, double seconds, uint32_t take = 0)
 {
     const auto& bank = detail::calls();
     const auto& takes = strength > 0 ? bank.whinnies : bank.snorts;
-    return detail::play(takes[(seed ^ (seed >> 1)) & 1], pitch, seconds, 1.);
+    return detail::play(takes[take & 1], pitch, seconds, 1.);
 }
 
 inline std::vector<int16_t> inhale(double seconds)

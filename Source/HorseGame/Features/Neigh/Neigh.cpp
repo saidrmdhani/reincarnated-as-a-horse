@@ -514,7 +514,8 @@ void UNeighCall::VoiceCall(const FNeighRelease& Showing)
         return;
     // Resample the selected recording off the game thread.
     const double Strength = Showing.Strength, Pitch = Showing.Pitch, Length = Showing.Length;
-    const uint32 Seed = 7u + Showing.Serial + 131u * Showing.Nonce;
+    // The nonce is available during prediction and on the remote peers.
+    const uint32 Seed = Showing.Nonce ? Showing.Nonce : Showing.Serial;
     TWeakObjectPtr<UNeighCall> Weak(this);
     Async(EAsyncExecution::ThreadPool, [Weak, Ticket, Strength, Pitch, Length, Seed] {
         std::vector<int16_t> Pcm = neigh::whinny(Strength, Pitch, Length, Seed);

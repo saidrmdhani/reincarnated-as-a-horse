@@ -131,8 +131,8 @@ static void voice()
     // Audible through the middle and silent at the ends.
     CHECK(rms(full, full.size() / 4, full.size() / 2) > .1);
     CHECK(tap.front() == 0 && tap.back() == 0);
-    CHECK(whinny(1, 1, length(1), 13) != full);
-    for (uint32_t seed : {7u, 13u})
+    CHECK(whinny(1, 1, length(1), 1) != full);
+    for (uint32_t seed : {0u, 1u})
         for (double strength : {0., .5, 1.})
         {
             const auto call = whinny(strength, .89, length(strength), seed);
