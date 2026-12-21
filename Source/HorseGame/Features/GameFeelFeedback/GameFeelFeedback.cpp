@@ -72,10 +72,12 @@ void UGameFeelFeedback::MovementChanged(ACharacter* Character, EMovementMode Pre
     const auto* Movement = Horse->GetCharacterMovement();
     if (Previous == MOVE_Falling && Movement->IsMovingOnGround())
     {
-        const float Impact = Landing.Land(FPlatformTime::Seconds());
+        const float Impact = Landing.Land(FPlatformTime::Seconds(), Character->bClientUpdating);
         if (Impact > 0)
             Pulse(.16f + .29f * Impact, .08f + .05f * Impact);
     }
+    else if (Character->bClientUpdating)
+        return;
     else if (Previous != MOVE_Falling && Movement->IsFalling())
         Landing.ResetAir();
     else if (!Movement->IsFalling())

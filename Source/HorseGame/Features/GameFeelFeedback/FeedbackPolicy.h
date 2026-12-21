@@ -31,11 +31,13 @@ struct FLanding
         AirSeconds += FMath::Clamp(Delta, 0.f, .1f);
         FallSpeed = FMath::Max(FallSpeed, -VerticalSpeed);
     }
-    float Land(double Now)
+    float Land(double Now, bool bReplaying = false)
     {
         const float Speed = FallSpeed, Duration = AirSeconds;
         ResetAir();
-        if (!FMath::IsFinite(Now) || Duration < .1f || Speed < 150.f || Now - LastLanding < .3)
+        // Replayed movement is historical, not another physical impact. Drop
+        // its accumulated samples without restarting the real-landing cooldown.
+        if (bReplaying || !FMath::IsFinite(Now) || Duration < .1f || Speed < 150.f || Now - LastLanding < .3)
             return 0;
         LastLanding = Now;
         return FMath::Clamp((Speed - 150.f) / 650.f, .2f, 1.f);

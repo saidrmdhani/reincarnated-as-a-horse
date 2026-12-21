@@ -29,6 +29,20 @@ bool FFeedbackLanding::RunTest(const FString&)
     Landing.Observe(.1f, -900);
     Landing.ResetAir();
     TestEqual(TEXT("Lost input clears the pending landing"), Landing.Land(5), 0.f);
+
+    Landing.Observe(.1f, -500);
+    Landing.Observe(.1f, -500);
+    TestEqual(TEXT("A replayed landing does not create a second impact"), Landing.Land(6, true), 0.f);
+    TestEqual(TEXT("A replayed landing clears stale airborne samples"), Landing.Land(6.1), 0.f);
+    Landing.Observe(.1f, -500);
+    Landing.Observe(.1f, -500);
+    TestTrue(TEXT("A later physical landing still produces feedback"), Landing.Land(6.2) > 0.f);
+    Landing.Observe(.1f, -500);
+    Landing.Observe(.1f, -500);
+    TestEqual(TEXT("A replay does not create an impact during cooldown"), Landing.Land(6.4, true), 0.f);
+    Landing.Observe(.1f, -500);
+    Landing.Observe(.1f, -500);
+    TestTrue(TEXT("A replay does not extend the real-landing cooldown"), Landing.Land(6.51) > 0.f);
     return true;
 }
 #endif
