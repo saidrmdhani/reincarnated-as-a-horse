@@ -17,9 +17,9 @@ constexpr float Table[][FAir::Num] = {
     /* Snow     */ {0.80f, 0.00f, 0.60f, 0.40f, 0.40f, 0.10f, 0.00f, 1.00f},
     /* Blizzard */ {1.00f, 0.00f, 1.00f, 1.00f, 0.75f, 0.00f, 0.00f, 1.00f},
 };
-const TCHAR* Names[] = {TEXT("Clear"), TEXT("Cloudy"), TEXT("Overcast"), TEXT("Drizzle"), TEXT("Rain"),
+const TCHAR* PresetNames[] = {TEXT("Clear"), TEXT("Cloudy"), TEXT("Overcast"), TEXT("Drizzle"), TEXT("Rain"),
                         TEXT("Storm"), TEXT("Mist"),   TEXT("After"),    TEXT("Snow"),    TEXT("Blizzard")};
-static_assert(UE_ARRAY_COUNT(Table) == int32(EPreset::Count) && UE_ARRAY_COUNT(Names) == int32(EPreset::Count));
+static_assert(UE_ARRAY_COUNT(Table) == int32(EPreset::Count) && UE_ARRAY_COUNT(PresetNames) == int32(EPreset::Count));
 
 // Window of the transition, as fractions of the blend, in which each channel moves.
 // Arriving weather: cloud and wind lead, precipitation follows. Departing weather: the reverse.
@@ -55,13 +55,13 @@ FAir Target(EPreset Preset)
 
 const TCHAR* Name(EPreset Preset)
 {
-    return Names[FMath::Clamp(int32(Preset), 0, int32(EPreset::Count) - 1)];
+    return PresetNames[FMath::Clamp(int32(Preset), 0, int32(EPreset::Count) - 1)];
 }
 
 bool Parse(const FString& Text, EPreset& Out)
 {
     for (int32 I = 0; I < int32(EPreset::Count); ++I)
-        if (Text.Equals(Names[I], ESearchCase::IgnoreCase))
+        if (Text.Equals(PresetNames[I], ESearchCase::IgnoreCase))
         {
             Out = EPreset(I);
             return true;
