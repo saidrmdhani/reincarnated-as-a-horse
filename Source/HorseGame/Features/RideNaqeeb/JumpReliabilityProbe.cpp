@@ -76,6 +76,8 @@ void UJumpReliabilityProbe::BeginPlay()
     Horse->MovementModeChangedDelegate.AddDynamic(this, &UJumpReliabilityProbe::MovementChanged);
     Horse->JumpInputPressed.AddUObject(this, &UJumpReliabilityProbe::InputEdge);
     Horse->JumpInputConsumed.AddUObject(this, &UJumpReliabilityProbe::InputConsumed);
+    if (Horse->HasAuthority())
+        CastChecked<URidingMovement>(Horse->GetCharacterMovement())->ServerMoveObserved.AddUObject(this, &UJumpReliabilityProbe::AuthorityMove);
     // Sample after the actor handles input, but before movement consumes it or
     // replays a received correction. This is only a test fixture dependency.
     AddTickPrerequisiteActor(Horse);
@@ -86,13 +88,36 @@ void UJumpReliabilityProbe::InputConsumed(bool bBuffered, bool bCoyote)
 {
     ++LocalConsumptions;
     auto* Horse = CastChecked<AHorseRunner>(GetOwner());
-    const bool Grounded = Horse->GetCharacterMovement()->IsMovingOnGround();
+    const auto* Move = CastChecked<URidingMovement>(Horse->GetCharacterMovement());
+    const bool Grounded = Move->IsMovingOnGround();
+    const bool CoyoteValid = bCoyote && Move->CanUseCoyoteJump();
     if (Stage == 1 && !bBuffered && !bCoyote && Grounded)
         bOwnerJumpRequest = true;
-    if (Stage == 5 && bBufferedEdge && bBuffered && !bCoyote && Grounded)
+    if (Stage == 5 && bBufferedEdge && bBuffered && (Grounded || CoyoteValid))
+    {
         bBufferedRequest = true;
-    UE_LOG(LogTemp, Display, TEXT("JumpReliability consumed %d stage %d buffered %d coyote %d grounded %d replay %d"),
-           LocalConsumptions, Stage, int(bBuffered), int(bCoyote), int(Grounded), int(Horse->bClientUpdating));
+        bBufferedConsumedCoyote = CoyoteValid;
+    }
+    UE_LOG(LogTemp, Display, TEXT("JumpReliability consumed %d stage %d buffered %d coyote %d valid %d grounded %d replay %d"),
+           LocalConsumptions, Stage, int(bBuffered), int(bCoyote), int(CoyoteValid), int(Grounded), int(Horse->bClientUpdating));
+    if (FParse::Param(FCommandLine::Get(), TEXT("JumpReliabilityMoves")) && !Horse->HasAuthority() && Move->HasPredictionData_Client())
+        if (const auto* Data = Move->GetPredictionData_Client_Character())
+            UE_LOG(LogTemp, Display, TEXT("JumpReliability owner consumed at client timestamp %.6f; saved moves %d"),
+                   Data->CurrentTimeStamp, Data->SavedMoves.Num());
+}
+
+void UJumpReliabilityProbe::AuthorityMove(float TimeStamp, uint8 Flags)
+{
+    if (!FParse::Param(FCommandLine::Get(), TEXT("JumpReliabilityMoves")))
+        return;
+    const auto* Horse = CastChecked<AHorseRunner>(GetOwner());
+    const auto* Move = CastChecked<URidingMovement>(Horse->GetCharacterMovement());
+    // The movement component emits this after decoding flags and before
+    // CheckJumpInput, including moves without a jump flag for context.
+    UE_LOG(LogTemp, Display, TEXT("JumpReliability decoded %s timestamp %.6f flags 0x%02x jump %d mode %d Z %.2f Vz %.2f pressed %d wasJumping %d count %d coyote %.3f"),
+           *Horse->GetName(), TimeStamp, uint32(Flags), int(!!(Flags & FSavedMove_Character::FLAG_JumpPressed)),
+           int(Move->MovementMode), Horse->GetActorLocation().Z, Move->Velocity.Z, int(Horse->bPressedJump),
+           int(Horse->bWasJumping), Horse->JumpCurrentCount, Move->CoyoteTimeLeft);
 }
 
 void UJumpReliabilityProbe::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -214,12 +239,13 @@ FString UJumpReliabilityProbe::State(AHorseRunner& Horse) const
 {
     return FString::Printf(TEXT("round %d stage %d age %.3f edge %d/%d consumed %d/%d local takeoff %d/%d land %d/%d "
                                 "server takeoff %d/%d land %d/%d air %.3f/%.3f replay transitions %d "
-                                "corrections %d jump moves pending %d buffered edge %d inactive before request %d owner request %d "
+                                "corrections %d jump moves pending %d buffered edge %d inactive before request %d owner request %d consumed coyote %d "
                                 "mode %d ceiling %d server trace %d owner gap %.2f expected %.2f"),
         Round, Stage, StageTime, LocalEdges, BaseEdges, LocalConsumptions, BaseConsumptions,
         LocalTakeoffs, BaseLocalTakeoffs, LocalLandings, BaseLocalLandings,
         ServerTakeoffs, BaseServerTakeoffs, ServerLandings, BaseServerLandings, LocalAirTime, ServerAirTime,
         ReplayTransitions, CorrectionsObserved, CorrectionsWithJumpMove, int(bBufferedEdge), int(bBufferedJumpInactive), int(bBufferedRequest),
+        int(bBufferedConsumedCoyote),
         int(Horse.GetCharacterMovement()->MovementMode), int(IsValid(Ceiling)),
         int(bServerCeilingVerified), FixtureClearance(Horse), DivergentCeiling() && !Horse.HasAuthority() ? 15.f : 2.f);
 }
@@ -338,7 +364,7 @@ void UJumpReliabilityProbe::Drive(AHorseRunner& Self, float Delta)
         BaseServerTakeoffs = ServerTakeoffs;
         BaseServerLandings = ServerLandings;
         BufferedGroundZ = Self.GetActorLocation().Z;
-        bStarterReleased = bBufferedEdge = bBufferedRequest = bBufferedJumpInactive = false;
+        bStarterReleased = bBufferedEdge = bBufferedRequest = bBufferedJumpInactive = bBufferedConsumedCoyote = false;
         Key(IE_Pressed);
         StageTime = 0;
         Stage = 4;

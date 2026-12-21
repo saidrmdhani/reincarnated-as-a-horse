@@ -72,8 +72,9 @@ cancel a queued jump. It runs on dedicated and listen servers.
 The jump-reliability probe sends four separate ordinary presses, then two more
 under a test ceiling. Each sampled press must yield one owner jump request and
 exactly one authoritative takeoff and landing. It next samples a fresh edge
-while falling outside coyote time, observes the owner's grounded buffered input
-consumption through `JumpInputConsumed`, and checks exactly two server takeoffs and landings occurred
+while falling outside coyote time, observes the owner's buffered input
+consumption through `JumpInputConsumed` either on the ground or during a valid
+coyote window, and checks exactly two server takeoffs and landings occurred
 for the starter and buffered presses together. A separate fresh press follows
 after a quiet 1.2-second window; a fresh press within the 0.1-second retry
 window remains untested.
@@ -94,8 +95,11 @@ The probe reports when an unacknowledged jump move was present at that point;
 it cannot prove that particular move was replayed. A listen host cannot receive
 an owner correction. `JumpInputConsumed` observes the actor's local call to
 `Jump()`, not whether movement accepted that request or whether a later server
-takeoff was caused by it. Random packet loss does not prove a particular jump
-packet was dropped.
+takeoff was caused by it. `-JumpReliabilityMoves` logs each decoded remote move
+on the authority, including timestamps, flags and jump state immediately before
+the engine checks jump input, as well as the owner's timestamp at consumption.
+This records a move sequence rather than assuming a missing jump was packet
+loss. The local listen host does not send remote movement RPCs.
 
 Correction replay uses each saved move's gait, steering and facing, then
 restores the current controls before the next move. The ledge probe checks that

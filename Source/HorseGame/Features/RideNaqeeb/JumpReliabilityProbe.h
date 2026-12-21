@@ -39,6 +39,7 @@ private:
     void MovementChanged(ACharacter* Character, EMovementMode Previous, uint8 PreviousCustom);
     void InputEdge();
     void InputConsumed(bool bBuffered, bool bCoyote);
+    void AuthorityMove(float TimeStamp, uint8 Flags);
     UFUNCTION(Server, Reliable)
     void ServerArmCeiling();
 
@@ -57,6 +58,7 @@ private:
     double ServerTakeoffTime = 0;
     bool bLocalFlight = false, bServerFlight = false, bReleased = false;
     bool bOwnerJumpRequest = false, bBufferedEdge = false, bBufferedRequest = false, bBufferedJumpInactive = false;
+    bool bBufferedConsumedCoyote = false;
     bool bStarterReleased = false, bBufferedDone = false;
     float BufferedGroundZ = 0;
     bool HasClearanceFixture(AHorseRunner& Horse) const;
