@@ -17,6 +17,8 @@ class UCoyoteProbe : public UPastureProbe
 {
     GENERATED_BODY()
 public:
+    virtual void BeginPlay() override;
+    virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 protected:
@@ -27,11 +29,12 @@ private:
     void ServerRestart();
     UFUNCTION(Server, Reliable)
     void ServerCheckExpired();
+    void ObservedSpinReplay(uint8 RequestId);
     UPROPERTY(Replicated)
     bool bServerRejected = false;
     int32 Stage = -1;
     float AirTime = 0.f, AfterJump = 0.f;
-    bool bLocalJumped = false, bPeerJumped = false, bPeerSpin = false, bLocalSpin = false;
+    bool bLocalJumped = false, bPeerJumped = false, bPeerSpin = false, bLocalSpin = false, bSpinReplayed = false;
 };
 
 UCLASS()

@@ -32,7 +32,7 @@ private:
     float GroundZ = 0;
     float Clock = 0; // seconds since this rider started driving
     int32 Step = 0;
-    bool bInJump = false;
+    bool bInJump = false, bHaveGround = false;
 };
 
 UCLASS()

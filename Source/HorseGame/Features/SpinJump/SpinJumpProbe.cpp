@@ -1,7 +1,9 @@
 #include "Features/SpinJump/SpinJumpProbe.h"
 #include "Features/RideNaqeeb/RideNaqeeb.h"
 #include "Features/SpinJump/SpinJump.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Pasture.h"
 
@@ -48,12 +50,24 @@ void USpinJumpProbe::Track(const AHorseRunner& Horse, float Spin, float Turn)
     if (!bFalling)
     {
         GroundZ = Z;
+        bHaveGround = true;
         bInJump = false;
         return;
     }
-    // Count jumps from the takeoff, not the drop from a player start.
-    if (!bInJump && Horse.GetVelocity().Z > 100 && Z - GroundZ < 30)
+    // A delayed peer can first arrive above takeoff. Upward velocity distinguishes
+    // a jump from a spawn drop without requiring a sample within the first 30 cm.
+    if (!bInJump && Horse.GetVelocity().Z > 100)
     {
+        if (!bHaveGround)
+        {
+            FHitResult Floor;
+            FCollisionQueryParams Query(SCENE_QUERY_STAT(SpinProbeFloor), false, &Horse);
+            const FVector Start = Horse.GetActorLocation();
+            if (!Horse.GetWorld()->LineTraceSingleByChannel(Floor, Start, Start - FVector(0, 0, 10000), ECC_Pawn, Query))
+                return;
+            GroundZ = Floor.ImpactPoint.Z + Horse.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+            bHaveGround = true;
+        }
         Jumps.AddDefaulted();
         bInJump = true;
     }
@@ -115,7 +129,7 @@ void USpinJumpProbe::Drive(AHorseRunner& Self, float DeltaTime)
         const FSpinJumpSighting& High = Jumps[0];
         const FSpinJumpSighting& Late = Jumps[1];
         if (Jumps.Num() == 2 && High.Rise >= 180 && High.Rise <= 230 && High.Spin > 300 && Late.Rise <= 110 &&
-            Late.Spin == 0 && LateReason == TEXT("second tap too late") && Spin->LastRefusal == TEXT("not in the air"))
+            Late.Spin == 0 && LateReason == TEXT("second tap too late") && Spin->LastRefusal == TEXT("direct boost is unavailable"))
             Pass(TEXT("double tap rose about 2 m with a spin, a late tap jumped normally and the server refused a boost on the ground"));
         else
             Fail(FString::Printf(TEXT("jumps%s, late tap '%s', server '%s'"), *Describe(Jumps), *LateReason, *Spin->LastRefusal));

@@ -5,6 +5,8 @@
 #include "EngineUtils.h"
 #include "Foundation/RidingMovement.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/GameStateBase.h"
+#include "HAL/IConsoleManager.h"
 #include "InputKeyEventArgs.h"
 #include "Net/UnrealNetwork.h"
 #include "Pasture.h"
@@ -35,7 +37,12 @@ void UCoyoteProbeFeature::OnWorldBeginPlay(UWorld& World)
 {
     Super::OnWorldBeginPlay(World);
     if (World.GetNetMode() != NM_Client)
+    {
         World.SpawnActor<ACoyotePlatform>(ACoyotePlatform::StaticClass(), FVector(-400, 0, 1000), FRotator::ZeroRotator);
+        if (FParse::Param(FCommandLine::Get(), TEXT("CoyoteCorrections")))
+            if (auto* Setting = IConsoleManager::Get().FindConsoleVariable(TEXT("p.NetForceClientAdjustmentPercent")))
+                Setting->Set(1.f, ECVF_SetByCode);
+    }
 }
 
 void UCoyoteProbeFeature::HorseReady(AHorseRunner& Horse)
@@ -49,6 +56,34 @@ void UCoyoteProbe::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(UCoyoteProbe, bServerRejected);
+}
+
+void UCoyoteProbe::BeginPlay()
+{
+    Super::BeginPlay();
+    auto* Horse = CastChecked<AHorseRunner>(GetOwner());
+    CastChecked<URidingMovement>(Horse->GetCharacterMovement())->ReplaySpinMove.AddUObject(this, &UCoyoteProbe::ObservedSpinReplay);
+}
+
+void UCoyoteProbe::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+    Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+    if (GetNetMode() != NM_ListenServer)
+        return;
+    auto* Horse = Cast<AHorseRunner>(GetOwner());
+    const auto* State = GetWorld()->GetGameState();
+    if (!Horse || !State || State->PlayerArray.Num() < 2)
+        return;
+    if (Horse->IsLocallyControlled())
+        Drive(*Horse, DeltaTime);
+    else
+        Watch(*Horse, DeltaTime);
+    Elapsed += DeltaTime;
+}
+
+void UCoyoteProbe::ObservedSpinReplay(uint8 RequestId)
+{
+    bSpinReplayed |= RequestId != 0;
 }
 
 void UCoyoteProbe::ServerRestart_Implementation()
@@ -149,17 +184,18 @@ void UCoyoteProbe::Drive(AHorseRunner& Self, float Dt)
             Stage = 5;
         }
     }
-    else if (Stage == 5 && bServerRejected && bPeerJumped && bPeerSpin && bLocalSpin)
+    else if (Stage == 5 && bServerRejected && bPeerJumped && bPeerSpin && bLocalSpin &&
+             (!FParse::Param(FCommandLine::Get(), TEXT("CoyoteCorrections")) || Self.HasAuthority() || bSpinReplayed))
     {
         const auto* Spin = Self.FindComponentByClass<USpinJump>();
         if (Spin && Spin->bServerRefused)
             Pass(TEXT("peer saw a late jump and spin; server rejected expired jump and boost requests"));
     }
     if (Elapsed > 12.f)
-        Fail(FString::Printf(TEXT("stage %d, at %s, velocity %s, mode %d, ignored %d, cursor %d, gait %d, max speed %.1f, max accel %.1f, input %s, last input %s, air %.3f, peer jump %d, spins local %d peer %d, server rejection %d"),
+        Fail(FString::Printf(TEXT("stage %d, at %s, velocity %s, mode %d, ignored %d, cursor %d, gait %d, max speed %.1f, max accel %.1f, input %s, last input %s, air %.3f, peer jump %d, spins local %d peer %d, replay %d, server rejection %d"),
                              Stage, *Self.GetActorLocation().ToString(), *Self.GetVelocity().ToString(), int(Move->MovementMode),
                              int(Self.GetController()->IsMoveInputIgnored()), int(CastChecked<APlayerController>(Self.GetController())->bShowMouseCursor),
                              int(Self.Gait), Move->GetMaxSpeed(), Move->GetMaxAcceleration(), *Self.GetPendingMovementInputVector().ToString(),
                              *Self.GetLastMovementInputVector().ToString(), AirTime,
-                             bPeerJumped, bLocalSpin, bPeerSpin, bServerRejected));
+                             bPeerJumped, bLocalSpin, bPeerSpin, bSpinReplayed, bServerRejected));
 }

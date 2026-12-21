@@ -1,6 +1,7 @@
 #include "Features/SpinJump/SpinJump.h"
 #include "Features/RideNaqeeb/RideNaqeeb.h"
 #include "Engine/World.h"
+#include "Foundation/RidingMovement.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Net/UnrealNetwork.h"
@@ -30,11 +31,57 @@ void USpinJump::BeginPlay()
     TakeoffZ = Horse->GetActorLocation().Z;
     Horse->MovementModeChangedDelegate.AddDynamic(this, &USpinJump::MovementChanged);
     Horse->CoyoteJumped.AddUObject(this, &USpinJump::CoyoteTakeoff);
+    auto* Move = CastChecked<URidingMovement>(Horse->GetCharacterMovement());
+    Move->ServerSpinMove.AddUObject(this, &USpinJump::ServerMoveBoost);
+    Move->ReplaySpinMove.AddUObject(this, &USpinJump::ReplayMoveBoost);
+    Move->BeforeControlledMove.AddUObject(this, &USpinJump::ProcessPendingTap);
+    Move->CaptureSpinPrediction.BindUObject(this, &USpinJump::SavePrediction);
+    Move->RestoreSpinPrediction.BindUObject(this, &USpinJump::RestorePrediction);
+}
+
+void USpinJump::SavePrediction(FRidingSpinPrediction& State) const
+{
+    State.PressTime = PressTime;
+    State.TakeoffTime = TakeoffTime;
+    State.TakeoffZ = TakeoffZ;
+    State.bBoosted = bBoosted;
+    State.bJumpTakeoff = bJumpTakeoff;
+    State.bValid = true;
+}
+
+void USpinJump::RestorePrediction(const FRidingSpinPrediction& State)
+{
+    PressTime = State.PressTime;
+    TakeoffTime = State.TakeoffTime;
+    TakeoffZ = State.TakeoffZ;
+    bBoosted = State.bBoosted;
+    bJumpTakeoff = State.bJumpTakeoff;
+}
+
+void USpinJump::ProcessPendingTap()
+{
+    if (bTapPending)
+    {
+        bTapPending = false;
+        PressSpace();
+    }
+}
+
+double USpinJump::TakeoffClock() const
+{
+    const auto* Horse = CastChecked<AHorseRunner>(GetOwner());
+    const auto* Move = CastChecked<URidingMovement>(Horse->GetCharacterMovement());
+    if (Horse->HasAuthority() && !Horse->IsLocallyControlled() && Move->HasPredictionData_Server())
+        return Move->GetPredictionData_Server_Character()->ServerAccumulatedClientTimeStamp;
+    return GetWorld()->GetTimeSeconds();
 }
 
 void USpinJump::CoyoteTakeoff()
 {
+    if (CastChecked<AHorseRunner>(GetOwner())->bClientUpdating)
+        return;
     TakeoffTime = PressTime = GetWorld()->GetTimeSeconds();
+    TakeoffMoveTime = TakeoffClock();
     TakeoffZ = GetOwner()->GetActorLocation().Z;
     bBoosted = false;
     bJumpTakeoff = true;
@@ -42,6 +89,8 @@ void USpinJump::CoyoteTakeoff()
 
 void USpinJump::MovementChanged(ACharacter* Character, EMovementMode PrevMovementMode, uint8 PreviousCustomMode)
 {
+    if (Character->bClientUpdating)
+        return;
     if (!Character->GetCharacterMovement()->IsFalling())
     {
         bBoosted = false;
@@ -51,6 +100,7 @@ void USpinJump::MovementChanged(ACharacter* Character, EMovementMode PrevMovemen
     {
         // The jump's velocity is set but the capsule has not moved yet.
         TakeoffTime = GetWorld()->GetTimeSeconds();
+        TakeoffMoveTime = TakeoffClock();
         TakeoffZ = Character->GetActorLocation().Z;
         // A buffered press was sampled in the previous jump. Arm the second
         // tap on actual takeoff, including when there was no grounded key poll.
@@ -72,6 +122,8 @@ const TCHAR* USpinJump::Refusal(bool bFalling, bool bAlreadyBoosted, float Age, 
         return TEXT("not in the air");
     if (bAlreadyBoosted)
         return TEXT("already boosted this jump");
+    if (!FMath::IsFinite(Age) || Age < 0)
+        return TEXT("invalid takeoff time");
     if (Age > Window)
         return TEXT("second tap too late");
     if (ZVelocity <= 0)
@@ -86,13 +138,6 @@ float USpinJump::BoostSpeed(float Rise, float Gravity)
     return FMath::Sqrt(2 * FMath::Max(1.f, Gravity) * FMath::Max(0.f, ApexHeight - Rise));
 }
 
-float USpinJump::ServerValidationVelocity(float ZVelocity, float Gravity)
-{
-    // A reliable boost request can arrive after the ordinary jump's apex.
-    // Allow the same bounded latency already used for the server time window.
-    return ZVelocity + FMath::Max(0.f, Gravity) * ServerSlackSeconds;
-}
-
 float USpinJump::SpinAngle(float Fraction)
 {
     return 360 * FMath::SmoothStep(0.f, 1.f, Fraction);
@@ -103,9 +148,10 @@ void USpinJump::TickComponent(float Delta, ELevelTick Type, FActorComponentTickF
     Super::TickComponent(Delta, Type, Tick);
     auto* Horse = CastChecked<AHorseRunner>(GetOwner());
     // Read Space exactly where the foundation does, so every jump tap is seen.
+    bTapPending = false;
     if (Horse->IsLocallyControlled())
         if (auto* PC = Cast<APlayerController>(Horse->GetController()); PC && PC->WasInputKeyJustPressed(EKeys::SpaceBar))
-            PressSpace();
+            bTapPending = !PC->bShowMouseCursor && !PC->IsMoveInputIgnored();
 
     if (GetNetMode() == NM_DedicatedServer)
         return;
@@ -138,25 +184,48 @@ void USpinJump::PressSpace()
         return;
     }
     PressTime = -1;
-    Boost(*Horse);
+    bServerRefused = false;
     if (!Horse->HasAuthority())
-        ServerHighJump();
+    {
+        LocalRequest = CastChecked<URidingMovement>(Horse->GetCharacterMovement())->QueueSpinMove();
+        if (RevokedRequest == LocalRequest)
+            RevokedRequest = 0;
+    }
+    Boost(*Horse);
 }
 
 void USpinJump::ServerHighJump_Implementation()
 {
+    // Boosts use the validated movement stream, never an unordered request.
+    ClientRefused(TEXT("direct boost is unavailable"), 0);
+}
+
+void USpinJump::ServerMoveBoost(uint8 RequestId)
+{
     auto* Horse = CastChecked<AHorseRunner>(GetOwner());
+    if (!Horse->HasAuthority() || RequestId == LastServerRequest)
+        return;
+    LastServerRequest = RequestId;
     const FVector Velocity = Horse->GetVelocity();
-    const float Age = GetWorld()->GetTimeSeconds() - TakeoffTime;
-    const float ValidationZ = ServerValidationVelocity(Velocity.Z, -Horse->GetCharacterMovement()->GetGravityZ());
+    const float Age = TakeoffClock() - TakeoffMoveTime;
     if (const TCHAR* Reason = Refusal(Horse->GetCharacterMovement()->IsFalling() && bJumpTakeoff, bBoosted, Age,
-                                      DoubleTapSeconds + ServerSlackSeconds, ValidationZ, Velocity.Size2D()))
+                                      DoubleTapSeconds + ServerSlackSeconds, Velocity.Z, Velocity.Size2D()))
     {
         UE_LOG(LogTemp, Display, TEXT("SpinJump refused %s: %s"), *Horse->GetName(), Reason);
-        ClientRefused(Reason);
+        ClientRefused(Reason, RequestId);
         return;
     }
     Boost(*Horse);
+}
+
+void USpinJump::ReplayMoveBoost(uint8 RequestId)
+{
+    auto* Horse = CastChecked<AHorseRunner>(GetOwner());
+    if (!RequestId || RequestId == RevokedRequest || !Horse->GetCharacterMovement()->IsFalling())
+        return;
+    const float Rise = Horse->GetActorLocation().Z - TakeoffZ;
+    Horse->LaunchCharacter(FVector(0, 0, BoostSpeed(Rise, -Horse->GetCharacterMovement()->GetGravityZ())), false, true);
+    bBoosted = true;
 }
 
 void USpinJump::Boost(AHorseRunner& Horse)
@@ -175,8 +244,12 @@ void USpinJump::Boost(AHorseRunner& Horse)
     UE_LOG(LogTemp, Display, TEXT("SpinJump %s high jump from %.0f cm"), *Horse.GetName(), Rise);
 }
 
-void USpinJump::ClientRefused_Implementation(const FString& Reason)
+void USpinJump::ClientRefused_Implementation(const FString& Reason, uint8 RequestId)
 {
+    if (RequestId && RequestId != LocalRequest)
+        return;
+    if (RequestId)
+        RevokedRequest = RequestId;
     // The server's movement correction undoes the predicted height.
     LastRefusal = Reason;
     bServerRefused = true;
