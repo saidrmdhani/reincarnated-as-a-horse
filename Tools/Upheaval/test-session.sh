@@ -14,8 +14,9 @@ features=GenerationField,Watercourse,Upheaval,UpheavalProbe
 args=(-FieldPatches=4x4 -UpheavalScript=Showcase -UpheavalRate=0.25 -UpheavalPersist)
 dir=$(mktemp -d build/upheaval-session-XXXXXX)
 echo "$dir"
-# A journal left by an earlier run would start the history part-way.
-rm -f Saved/Upheaval/Upheaval-v*-Showcase-*-4x4.txt Saved/Upheaval/Upheaval-v*-Showcase-*-4x4.txt.tmp
+# Keep the restart fixture separate from player journals and other test runs.
+user="$PWD/$dir/user"
+mkdir -p "$user/Saved"
 pids=()
 stop(){ kill "${pids[@]}" 2>/dev/null || true; wait || true; pids=(); }
 trap stop EXIT
@@ -28,7 +29,7 @@ waitlog(){
     echo "no '$2' in $dir/$1" >&2; tail -20 "$dir/$1" >&2; exit 1
 }
 host(){
-    ./Tools/server.sh run -PastureFeatures=$features "${args[@]}" -DisablePython -NoAssetRegistryCacheWrite >"$dir/$1" 2>&1 &
+    ./Tools/server.sh run -UserDir="$user/" -PastureFeatures=$features "${args[@]}" -DisablePython -NoAssetRegistryCacheWrite >"$dir/$1" 2>&1 &
     pids+=($!)
     waitlog "$1" "listening on port $PORT"
 }
@@ -53,7 +54,7 @@ passed late
 grep -a 'PastureProbe PASS' "$dir/one" "$dir/two" "$dir/late"
 before=$(built host)
 echo "before reload: $before"
-ls Saved/Upheaval/Upheaval-v*-Showcase-*-4x4.txt
+ls "$user"/Saved/Upheaval/Upheaval-v*-Showcase-*-4x4.txt
 stop
 
 # Reload: the server restarts from its journal with no live peers.
@@ -70,5 +71,5 @@ after=$(built reloaded)
 echo "after reload:  $after"
 # Catches a reload that rebuilds different land, or replays the history in another order.
 [ -n "$before" ] && [ "$before" = "$after" ] || { echo "the reloaded server built '$after', before it was '$before'" >&2; exit 1; }
-! grep -a 'Upheaval desync' "$dir"/*
+if grep -a "Upheaval desync" "$dir"/{host,one,two,late,reloaded,fresh,fresh2}; then exit 1; fi
 echo "upheaval session passed"
