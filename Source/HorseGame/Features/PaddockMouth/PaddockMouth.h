@@ -39,6 +39,7 @@ public:
 
 private:
     friend class UPaddockMouthFeature;
+    friend class FPaddockGripSelectionTest;
     UPROPERTY(Replicated)
     TObjectPtr<AActor> Target;
     UPROPERTY(Replicated)

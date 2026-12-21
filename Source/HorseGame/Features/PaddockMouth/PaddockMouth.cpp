@@ -136,20 +136,19 @@ void UPaddockMouth::FindGrip(AHorseRunner& Horse)
 {
     const FVector At = Horse.GetActorLocation(), Forward = Horse.GetActorForwardVector();
     const FVector Muzzle = Paddock::Mouth(At, Forward);
-    double Best = TNumericLimits<double>::Max();
-    AActor* Candidate = nullptr;
-    int32 Grip = INDEX_NONE;
-    FVector Point = FVector::ZeroVector;
+    struct FCandidate
+    {
+        AActor* Actor;
+        int32 Grip;
+        FVector Point;
+        double Score;
+    };
+    TArray<FCandidate, TInlineAllocator<16>> Candidates;
     auto Consider = [&](AActor* Actor, int32 Index, FVector Location)
     {
         const double Score = FVector::DistSquared(Muzzle, Location);
-        if (Paddock::Reachable(Location - At, Forward) && Score < Best)
-        {
-            Best = Score;
-            Candidate = Actor;
-            Point = Location;
-            Grip = Index;
-        }
+        if (Paddock::Reachable(Location - At, Forward))
+            Candidates.Add({Actor, Index, Location, Score});
     };
     for (TActorIterator<APaddockToy> It(GetWorld()); It; ++It)
         for (int32 I = 0; I < It->GripCount(); ++I)
@@ -158,25 +157,46 @@ void UPaddockMouth::FindGrip(AHorseRunner& Horse)
         if (*It != &Horse)
             if (auto* Body = It->FindComponentByClass<UPaddockFlop>(); Body && Body->IsOffered())
                 Consider(*It, 0, It->GetActorLocation() - 132 * It->GetActorForwardVector());
-    if (!Candidate)
+    if (Candidates.IsEmpty())
         return Notice(TEXT("Bring your nose closer to a grip."));
-    FCollisionQueryParams Query(SCENE_QUERY_STAT(PaddockBite), false, &Horse);
-    Query.AddIgnoredActor(Candidate);
-    if (GetWorld()->SweepTestByChannel(At, Point, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(6), Query))
-        return Notice(TEXT("Something is in the way."));
-    if (auto* Toy = Cast<APaddockToy>(Candidate))
+    // Keep the existing nearest-grip preference and rejection ordering, but do
+    // not let one blocked or occupied grip hide another usable one nearby.
+    Candidates.StableSort([](const FCandidate& A, const FCandidate& B) { return A.Score < B.Score; });
+    const TCHAR* FirstRefusal = nullptr;
+    for (const FCandidate& Candidate : Candidates)
     {
-        if (!Toy->TakeGrip(Grip, &Horse))
-            return Notice(TEXT("That grip is taken."));
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(PaddockBite), false, &Horse);
+        Query.AddIgnoredActor(Candidate.Actor);
+        if (GetWorld()->SweepTestByChannel(At, Candidate.Point, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(6), Query))
+        {
+            if (!FirstRefusal)
+                FirstRefusal = TEXT("Something is in the way.");
+            continue;
+        }
+        if (auto* Toy = Cast<APaddockToy>(Candidate.Actor))
+        {
+            if (!Toy->TakeGrip(Candidate.Grip, &Horse))
+            {
+                if (!FirstRefusal)
+                    FirstRefusal = TEXT("That grip is taken.");
+                continue;
+            }
+        }
+        else
+        {
+            auto* Body = Candidate.Actor->FindComponentByClass<UPaddockFlop>();
+            if (!Body || !Body->TryTow(&Horse))
+            {
+                if (!FirstRefusal)
+                    FirstRefusal = TEXT("That tail is unavailable.");
+                continue;
+            }
+        }
+        Target = Candidate.Actor;
+        Slot = Candidate.Grip;
+        return;
     }
-    else
-    {
-        auto* Body = Candidate->FindComponentByClass<UPaddockFlop>();
-        if (!Body || !Body->TryTow(&Horse))
-            return Notice(TEXT("That tail is unavailable."));
-    }
-    Target = Candidate;
-    Slot = Grip;
+    Notice(FirstRefusal ? FirstRefusal : TEXT("Bring your nose closer to a grip."));
 }
 
 void UPaddockMouth::Drive(AHorseRunner& Horse)

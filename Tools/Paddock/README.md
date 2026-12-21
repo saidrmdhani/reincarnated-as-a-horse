@@ -32,7 +32,9 @@ The bottom face button remains jump and D-pad up/down change gait when View /
 Share is not held.
 
 The server checks a bite against the horse's body, the clear path to the grip
-and current ownership. The front cart grip pulls and the side grip brakes.
+and current ownership. It prefers the nearest usable grip; if a closer grip is
+blocked or already held, another clear, unclaimed grip within reach can be taken.
+The front cart grip pulls and the side grip brakes.
 A second bite press drops the held target even if the grip has not yet reached
 the rider over the network. Release and self-rescue take priority over a bite
 pressed in the same frame.
@@ -66,6 +68,10 @@ next day. Review for identifying details before reporting the decision.
 
 [Field and network runner](../PaddockField/README.md) · [Expressions](../PaddockExpression/README.md) ·
 [Recovery](../PaddockFlop/README.md) · [Toys](../PaddockToys/README.md)
+
+`HorseGame.Paddock.Mouth.GripSelection` exercises nearest-grip preference,
+occupied and blocked alternatives, preserved claims and refusal messages in a
+small collision world. Include the normal multiplayer Paddock checks below.
 
 Run `./Tools/Paddock/check.sh` on the integrated commit. The stress fixture
 stages a loaded cart near the plank and four riders at the controls. Only that
