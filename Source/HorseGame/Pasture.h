@@ -74,6 +74,8 @@ public:
 
     DECLARE_MULTICAST_DELEGATE(FCoyoteJumped);
     FCoyoteJumped CoyoteJumped;
+    // The local jump edge is sampled once for both ordinary and spin jumps.
+    FSimpleMulticastDelegate JumpInputPressed;
 
     UPROPERTY(ReplicatedUsing=ApplyGait, BlueprintReadOnly)
     EHorseGait Gait = EHorseGait::Walk;

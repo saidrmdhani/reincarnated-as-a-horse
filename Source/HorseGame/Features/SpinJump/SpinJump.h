@@ -20,7 +20,7 @@ public:
     virtual void HorseReady(AHorseRunner& Horse) override;
 };
 
-// Double-tap Space: the first tap jumps as usual, and a second tap soon after takeoff lifts the
+// Double-tap Space or the controller's bottom button: the first tap jumps as usual, and a second tap soon after takeoff lifts the
 // jump to about 2 m while the horse's head spins once. The rider predicts the boost, the server
 // checks it, and every peer sees the spin.
 UCLASS()
@@ -77,6 +77,7 @@ private:
     void CoyoteTakeoff();
     void ServerMoveBoost(uint8 RequestId);
     void ReplayMoveBoost(uint8 RequestId);
+    void QueueTap();
     void ProcessPendingTap();
     void SavePrediction(FRidingSpinPrediction& State) const;
     void RestorePrediction(const FRidingSpinPrediction& State);

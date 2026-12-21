@@ -154,20 +154,49 @@ void AHorseRunner::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     auto* PC = Cast<APlayerController>(Controller);
     if (!PC || !PC->IsLocalController())
+    {
+        JumpBuffer = {};
+        bReleaseBufferedJump = false;
+        ForgivenJumpRepeat = 0;
         return;
+    }
     const FKey Keys[] = {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four};
     // Event indices preserve the actual input order when taps share a frame.
-    struct FGaitPress { uint32 Order; EHorseGait Value; };
-    TArray<FGaitPress, TInlineAllocator<4>> Presses;
+    struct FGaitPress { uint32 Order; int32 Value; bool bRelative; };
+    TArray<FGaitPress, TInlineAllocator<6>> Presses;
     if (PC->PlayerInput)
+    {
         for (int32 I = 0; I < UE_ARRAY_COUNT(Keys); ++I)
             if (const auto* Key = PC->PlayerInput->GetKeyState(Keys[I]))
                 for (uint32 Order : Key->EventCounts[IE_Pressed])
-                    Presses.Add({Order, static_cast<EHorseGait>(I)});
+                    Presses.Add({Order, I, false});
+        for (const auto& Pair : {TPair<FKey, int32>(EKeys::Gamepad_DPad_Up, 1), TPair<FKey, int32>(EKeys::Gamepad_DPad_Down, -1)})
+            if (const auto* Key = PC->PlayerInput->GetKeyState(Pair.Key))
+                for (uint32 Order : Key->EventCounts[IE_Pressed])
+                    Presses.Add({Order, Pair.Value, true});
+    }
     Presses.Sort([](const FGaitPress& A, const FGaitPress& B) { return A.Order < B.Order; });
     auto& Input = RidingInput;
-    const bool Active = !PC->bShowMouseCursor && !PC->IsMoveInputIgnored();
-    const bool Mouse = !FRidingInput::Classic();
+    const bool Active = FRidingInput::Active(PC);
+    const auto Down = [&](FKey K) { return Active && PC->IsInputKeyDown(K); };
+    const auto Pressed = [&](FKey K) { return Active && PC->WasInputKeyJustPressed(K); };
+    const auto Raw = [&](FKey K) { return Active && PC->PlayerInput ? PC->PlayerInput->GetRawKeyValue(K) : 0.f; };
+    const float DeadZone = FRidingInput::StickDeadZone();
+    const FVector2D MoveStick = FRidingInput::Stick({Raw(EKeys::Gamepad_LeftX), Raw(EKeys::Gamepad_LeftY)}, DeadZone);
+    const FVector2D LookStick = FRidingInput::Stick({Raw(EKeys::Gamepad_RightX), Raw(EKeys::Gamepad_RightY)}, DeadZone, 1.5f);
+    float MouseX = 0, MouseY = 0;
+    if (Active)
+        PC->GetInputMouseDelta(MouseX, MouseY);
+    if (!MoveStick.IsNearlyZero() || !LookStick.IsNearlyZero() || Pressed(EKeys::Gamepad_FaceButton_Bottom) ||
+        Pressed(EKeys::Gamepad_DPad_Up) || Pressed(EKeys::Gamepad_DPad_Down) || Pressed(EKeys::Gamepad_RightThumbstick))
+        Input.Gamepad = true;
+    else if (Down(EKeys::W) || Down(EKeys::A) || Down(EKeys::S) || Down(EKeys::D) ||
+             Down(EKeys::LeftShift) || Down(EKeys::RightShift) || Down(EKeys::LeftControl) || Down(EKeys::RightControl) ||
+             Pressed(EKeys::SpaceBar) || Pressed(EKeys::F5) || Pressed(EKeys::One) || Pressed(EKeys::Two) ||
+             Pressed(EKeys::Three) || Pressed(EKeys::Four) || !FMath::IsNearlyZero(MouseX) || !FMath::IsNearlyZero(MouseY) ||
+             (Active && PC->GetInputAnalogKeyState(EKeys::MouseWheelAxis) != 0))
+        Input.Gamepad = false;
+    const bool Mouse = !FRidingInput::Classic() || Input.Gamepad;
     if (Mouse != Input.Mouse)
     {
         Input.Mouse = Mouse;
@@ -175,17 +204,18 @@ void AHorseRunner::Tick(float DeltaSeconds)
         Input.Orbit = 0;
         PC->SetControlRotation(FRotator(0, GetActorRotation().Yaw, 0));
     }
-    const auto Down = [&](FKey K) { return Active && PC->IsInputKeyDown(K); };
     const bool Fast = Mouse && (Down(EKeys::LeftShift) || Down(EKeys::RightShift));
     const bool Slow = Mouse && (Down(EKeys::LeftControl) || Down(EKeys::RightControl));
     if (Active)
         for (const auto& Press : Presses)
         {
+            const int32 Previous = Input.BeforeModifier.IsSet() ? Input.BeforeModifier.GetValue() : int32(Gait);
+            const EHorseGait Requested = EHorseGait(FMath::Clamp(Press.bRelative ? Previous + Press.Value : Press.Value, 0, 3));
             if (Input.BeforeModifier.IsSet())
-                Input.BeforeModifier = uint8(Press.Value);
-            else if (Gait != Press.Value)
+                Input.BeforeModifier = uint8(Requested);
+            else if (Gait != Requested)
             {
-                RequestGait(Press.Value);
+                RequestGait(Requested);
                 GaitSelected.Broadcast(Gait);
             }
         }
@@ -207,17 +237,21 @@ void AHorseRunner::Tick(float DeltaSeconds)
     Movement->Steering = 0;
     if (Mouse && Active)
     {
-        float X = 0, Y = 0;
-        PC->GetInputMouseDelta(X, Y);
         // Holding the right button turns only the head (HorseGaze); like Alt, the mouse never steers then.
         const bool Free = Down(EKeys::LeftAlt) || Down(EKeys::RightAlt) || Down(EKeys::RightMouseButton);
         float Yaw = PC->GetControlRotation().Yaw;
-        Input.Look(Yaw, X * 2.f, Y * 2.f, PC->GetInputAnalogKeyState(EKeys::MouseWheelAxis), Free, DeltaSeconds);
-        if (PC->WasInputKeyJustPressed(EKeys::F5))
+        const float StickRate = 150.f * FRidingInput::StickLookSpeed() * DeltaSeconds;
+        const float X = LookStick.X * StickRate + MouseX * 2.f;
+        const float Y = LookStick.Y * StickRate * (FRidingInput::InvertStickLook() ? -1.f : 1.f) + MouseY * 2.f;
+        Input.Look(Yaw, X, Y, PC->GetInputAnalogKeyState(EKeys::MouseWheelAxis), Free, DeltaSeconds);
+        if (Pressed(EKeys::F5) || Pressed(EKeys::Gamepad_RightThumbstick))
             Input.Cycle();
-        Input.Facing |= Forward || Turn || (!Free && X != 0);
+        Input.Facing |= Forward || Turn || !MoveStick.IsNearlyZero() || (!Free && X != 0);
         PC->SetControlRotation(FRotator(0, Yaw, 0));
-        AddMovementInput(FRidingInput::Direction(Yaw, Forward, Turn));
+        const FVector Direction = !MoveStick.IsNearlyZero()
+            ? FRotator(0, Yaw, 0).RotateVector(FVector(MoveStick.Y, MoveStick.X, 0))
+            : FRidingInput::Direction(Yaw, Forward, Turn);
+        AddMovementInput(Direction);
     }
     else if (!Mouse && Forward > 0)
     {
@@ -237,7 +271,9 @@ void AHorseRunner::Tick(float DeltaSeconds)
         }
     }
     const bool bCoyote = Movement->CanUseCoyoteJump();
-    const bool bJumpPressed = Active && PC->WasInputKeyJustPressed(EKeys::SpaceBar);
+    const bool bJumpPressed = Pressed(EKeys::SpaceBar) || Pressed(EKeys::Gamepad_FaceButton_Bottom);
+    if (bJumpPressed)
+        JumpInputPressed.Broadcast();
     if (JumpBuffer.Consume(bJumpPressed,
                            Movement->IsMovingOnGround() || bCoyote, DeltaSeconds, Active))
     {
