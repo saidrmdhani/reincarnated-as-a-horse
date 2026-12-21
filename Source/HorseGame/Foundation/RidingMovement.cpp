@@ -1,4 +1,5 @@
 #include "Foundation/RidingMovement.h"
+#include "Foundation/HorseWeight.h"
 #include "Pasture.h"
 #include "Engine/World.h"
 #include "Misc/CommandLine.h"
@@ -252,6 +253,44 @@ float URidingMovement::GetMaxAcceleration() const
     return Super::GetMaxAcceleration() * Scale[Gait];
 }
 
+float URidingMovement::Rise(const FVector& Along) const
+{
+    if (!CurrentFloor.IsWalkableFloor())
+        return 0;
+    return horse::climb(float(FVector::DotProduct(CurrentFloor.HitResult.ImpactNormal, Along.GetSafeNormal())));
+}
+
+float URidingMovement::GetMaxSpeed() const
+{
+    const float Level = Super::GetMaxSpeed();
+    return IsMovingOnGround() && !Velocity.IsNearlyZero() ? Level * horse::climbSpeed(Rise(Velocity)) : Level;
+}
+
+void URidingMovement::CalcVelocity(float Dt, float Friction, bool bFluid, float BrakingDeceleration)
+{
+    if (!IsMovingOnGround() || bFluid)
+        return Super::CalcVelocity(Dt, Friction, bFluid, BrakingDeceleration);
+    // The input scales the push once per move. The horse's own limits apply at each substep's speed.
+    const FVector Asked = Acceleration;
+    const float Speed = Velocity.Size();
+    const float Along = Asked.IsNearlyZero() ? 0.f : float(FVector::DotProduct(Asked.GetSafeNormal(), Velocity.GetSafeNormal()));
+    bReinedBack = horse::opposes(Along, Speed);
+    Acceleration = bReinedBack ? FVector::ZeroVector : Asked * horse::push(Speed, Rise(Asked), float(Asked.Size()), Dt);
+    Super::CalcVelocity(Dt, horse::steady(Friction, Dt), bFluid, BrakingDeceleration);
+    Acceleration = Asked;
+    bReinedBack = false;
+}
+
+void URidingMovement::ApplyVelocityBraking(float Dt, float Friction, float BrakingDeceleration)
+{
+    if (!IsMovingOnGround())
+        return Super::ApplyVelocityBraking(Dt, Friction, BrakingDeceleration);
+    if (Velocity.IsZero() || !HasValidData() || HasAnimRootMotion() || Dt < MIN_TICK_TIME)
+        return;
+    const float Speed = Velocity.Size();
+    Velocity *= horse::slowed(Speed, Dt, Rise(Velocity), bReinedBack) / Speed;
+}
+
 FNetworkPredictionData_Client* URidingMovement::GetPredictionData_Client() const
 {
     if (!ClientPredictionData)
@@ -339,7 +378,7 @@ void URidingMovement::StartNewPhysics(float Delta, int32 Iterations)
 
     bOrientRotationToMovement = !FaceController;
     bUseControllerDesiredRotation = FaceController;
-    RotationRate.Yaw = FaceController ? FMath::Lerp(540.f, 245.f, FMath::Min(1.f, float(Velocity.Size2D()) / AHorseRunner::GaitSpeed(EHorseGait::Gallop))) : 270.f;
+    RotationRate.Yaw = FaceController ? horse::swing(float(Velocity.Size2D())) : horse::kTurnRateDeg;
     const FVector Input = Acceleration;
     const int32 Steps = horse::substeps(Delta);
     const float Dt = Delta / Steps;

@@ -38,6 +38,9 @@ public:
                                       const FSavedMove_Character* OldMove) override;
     bool IsApplyingAdjustment() const { return bApplyingClientAdjustment; }
     virtual float GetMaxAcceleration() const override;
+    virtual float GetMaxSpeed() const override;
+    virtual void CalcVelocity(float Dt, float Friction, bool bFluid, float BrakingDeceleration) override;
+    virtual void ApplyVelocityBraking(float Dt, float Friction, float BrakingDeceleration) override;
     virtual void OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode) override;
     virtual bool DoJump(bool bReplayingMoves, float DeltaTime) override;
     virtual void ControlledCharacterMove(const FVector& InputVector, float DeltaSeconds) override;
@@ -89,6 +92,9 @@ public:
                                           FHitResult* Hit, ETeleportType Teleport) override;
 
 private:
+    // The sine of the ground's rise along this direction. Positive climbs.
+    float Rise(const FVector& Along) const;
+    bool bReinedBack = false; // only inside CalcVelocity
     FRidingMoveDataContainer MoveData;
     bool bApplyingClientAdjustment = false;
 };
