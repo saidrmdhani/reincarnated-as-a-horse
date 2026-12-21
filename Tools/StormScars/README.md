@@ -111,6 +111,8 @@ Engine:
   - The world's own flood takes the repaired span.
   - A truncated file is refused.
 
+Add `-StormScarsViews` to a rendered bridge probe client to capture each step in `ValidationCaptures/Local/StormScars`. Keep screenshots off during timed runs.
+
 ## Limits
 
 - **Not placed:** fallen walls and torn roofs (H08, H09). The field has no buildings yet.

@@ -10,7 +10,10 @@
 #include "Features/Succession/SuccessionActor.h"
 #include "Features/Weather/WeatherState.h"
 #include "GameFramework/PlayerState.h"
+#include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
+#include "Misc/Paths.h"
+#include "UnrealClient.h"
 #include "Misc/Parse.h"
 #include "Net/UnrealNetwork.h"
 #include "Pasture.h"
@@ -316,6 +319,13 @@ void UStormScarsProbe::DriveWater(AHorseRunner& Self, const AStormScars& Scars, 
             BlowdownAt = FVector(P->box.x, P->box.y, P->box.z + P->box.hz);
     Notes.Add(FString::Printf(TEXT("%s at hour %u: %s"), UTF8_TO_TCHAR(Step.name), L.hour, *StormScarsProbeName(Scars.TravelNow().summary())));
     UE_LOG(LogTemp, Display, TEXT("StormScarsProbe %s"), *Notes.Last());
+    if (FApp::CanEverRender() && FParse::Param(FCommandLine::Get(), TEXT("StormScarsViews")))
+    {
+        const FString Dir = FPaths::ProjectDir() / TEXT("ValidationCaptures/Local/StormScars");
+        IFileManager::Get().MakeDirectory(*Dir, true);
+        const FString Name = FString::Printf(TEXT("Rider%d-Step%d"), bFirst ? 1 : 2, Index);
+        FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(Dir / Name), false, false);
+    }
     SetStage(uint8(11 + Index));
     ++Index;
     bSent = false;
