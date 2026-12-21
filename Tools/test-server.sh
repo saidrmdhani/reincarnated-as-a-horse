@@ -21,6 +21,13 @@ if [ -n "${EXTRA_ARGS:-}" ]; then
 fi
 # Auto-discovery supplies the feature and probe. Include each probe's documented field fixture.
 case ",$features," in
+    *,StormScarsProbe,*)
+        extra+=(-StormScarsNoSave -StormScarsTestEvents -StormScarsHourSeconds=0)
+        if [[ ",$features," == *,Succession,* ]]; then
+            extra+=(-FieldPatches=6x1 -SuccessionNoSave -StormScarsSeasonHours=1 -StormScarsProbeGrowth)
+        else
+            extra+=(-FieldPatches=3x2 -BridgeSpanNoSave)
+        fi ;;
     *,SuccessionProbe,*) extra+=(-FieldPatches=6x1 -SuccessionNoSave) ;;
     *,WatercourseProbe,*) extra+=(-FieldPatches=4x4) ;;
     *,StrataFaultProbe,*) extra+=(-FieldPatches=3x2 -FieldPreset=Flat -StrataFault) ;;
