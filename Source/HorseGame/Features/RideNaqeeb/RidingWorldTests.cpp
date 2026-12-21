@@ -13,6 +13,8 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/WorldSettings.h"
 #include "Misc/AutomationTest.h"
+#include "Serialization/BitReader.h"
+#include "Serialization/BitWriter.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 namespace
@@ -101,6 +103,52 @@ bool FRidingAcceleration::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingSpinMove, "HorseGame.RideNaqeeb.SpinMove", RidingFlags)
+bool FRidingSpinMove::RunTest(const FString&)
+{
+    FRidingWorld Scene;
+    auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
+    const uint8 Request = Scene.Move->QueueSpinMove();
+    const auto Saved = Data->AllocateNewMove();
+    Saved->SetMoveFor(Scene.Horse, .04f, FVector::ForwardVector, *Data);
+    const auto Repeated = Data->AllocateNewMove();
+    Repeated->SetMoveFor(Scene.Horse, .04f, FVector::ForwardVector, *Data);
+    TestFalse(TEXT("Spin requests are not merged with another movement"), Saved->CanCombineWith(Repeated, Scene.Horse, .2f));
+    TestTrue(TEXT("Spin movement is retransmitted when unacknowledged"), Saved->IsImportantMove(Repeated));
+
+    int32 Replays = 0;
+    uint8 ReplayId = 0;
+    Scene.Move->ReplaySpinMove.AddLambda([&](uint8 Id) { ++Replays; ReplayId = Id; });
+    Saved->PrepMoveFor(Scene.Horse);
+    Repeated->PrepMoveFor(Scene.Horse);
+    TestTrue(TEXT("Only the initiating move replays the spin"), Replays == 1 && ReplayId == Request);
+
+    FRidingNetworkMove Payload;
+    Payload.ClientFillNetworkMoveData(*Saved.Get(), FCharacterNetworkMoveData::ENetworkMoveType::NewMove);
+    FBitWriter Writer(4096, true);
+    TestTrue(TEXT("Spin movement serializes"), Payload.Serialize(*Scene.Move, Writer, nullptr, FCharacterNetworkMoveData::ENetworkMoveType::NewMove));
+    FBitReader Reader(Writer.GetData(), Writer.GetNumBits());
+    FRidingNetworkMove Read;
+    TestTrue(TEXT("Spin movement deserializes"), Read.Serialize(*Scene.Move, Reader, nullptr, FCharacterNetworkMoveData::ENetworkMoveType::NewMove));
+    TestEqual(TEXT("Spin identifier survives transmission"), Read.SpinRequest, Request);
+    FRidingNetworkMove WithoutSpin = Payload;
+    WithoutSpin.SpinRequest = 0;
+    FBitWriter EmptyWriter(4096, true);
+    TestTrue(TEXT("Movement without a spin serializes"), WithoutSpin.Serialize(*Scene.Move, EmptyWriter, nullptr, FCharacterNetworkMoveData::ENetworkMoveType::NewMove));
+    TestEqual(TEXT("A spin adds one identifier byte"), Writer.GetNumBits() - EmptyWriter.GetNumBits(), int64(8));
+    FBitReader EmptyReader(EmptyWriter.GetData(), EmptyWriter.GetNumBits());
+    TestTrue(TEXT("Movement without a spin deserializes"), Read.Serialize(*Scene.Move, EmptyReader, nullptr, FCharacterNetworkMoveData::ENetworkMoveType::NewMove));
+    TestEqual(TEXT("A reused payload clears its old identifier"), Read.SpinRequest, uint8(0));
+
+    const auto Last = Data->AllocateNewMove();
+    Last->SetMoveFor(Scene.Horse, .2f, FVector::ForwardVector, *Data);
+    const auto Idle = Data->AllocateNewMove();
+    Idle->SetMoveFor(Scene.Horse, .01f, FVector::ForwardVector, *Data);
+    Payload.ClientFillNetworkMoveData(*Idle.Get(), FCharacterNetworkMoveData::ENetworkMoveType::NewMove);
+    TestEqual(TEXT("Redundant requests expire"), Payload.SpinRequest, uint8(0));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingCoyote, "HorseGame.RideNaqeeb.CoyoteJump", RidingFlags)
 bool FRidingCoyote::RunTest(const FString&)
 {
@@ -131,6 +179,11 @@ bool FRidingCoyote::RunTest(const FString&)
     TestTrue(TEXT("Late jump launches upwards"), Scene.Move->Velocity.Z > 0);
     TestEqual(TEXT("Late takeoff notifies spin jump"), Takeoffs, 1);
     TestFalse(TEXT("Late jump consumes grace"), Scene.Move->CanUseCoyoteJump());
+    const auto JumpMove = Data->AllocateNewMove();
+    JumpMove->SetMoveFor(Scene.Horse, .01f, FVector::ForwardVector, *Data);
+    JumpMove->PrepMoveFor(Scene.Horse);
+    TestTrue(TEXT("The jump move retains pre-takeoff grace for correction replay"), Scene.Move->CanUseCoyoteJump());
+    Scene.Move->CoyoteTimeLeft = 0;
     Scene.Horse->StopJumping();
     Scene.Horse->Jump();
     Scene.Horse->CheckJumpInput(.01f);

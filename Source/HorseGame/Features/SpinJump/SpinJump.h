@@ -9,6 +9,7 @@
 class ACharacter;
 class AHorseRunner;
 class UNaqeebMesh;
+struct FRidingSpinPrediction;
 
 UCLASS()
 class USpinJumpFeature : public UPastureFeature
@@ -33,8 +34,8 @@ public:
 
     // Seconds after the jump's own tap in which a second tap still counts.
     static constexpr float DoubleTapSeconds = .3f;
-    // The server also allows for the rider's latency.
-    static constexpr float ServerSlackSeconds = .25f;
+    // One repeated movement input can arrive after the original move was lost.
+    static constexpr float ServerSlackSeconds = .12f;
     // Height of the boosted apex above the takeoff floor, in cm. An ordinary jump peaks near 90.
     static constexpr float ApexHeight = 200;
     // A standing horse only hops.
@@ -44,7 +45,6 @@ public:
 
     // Why a boost is refused, or null when it is allowed. Age counts seconds since takeoff.
     static const TCHAR* Refusal(bool bFalling, bool bAlreadyBoosted, float Age, float Window, float ZVelocity, float Speed);
-    static float ServerValidationVelocity(float ZVelocity, float Gravity);
     // Vertical speed that carries the horse from Rise above its takeoff floor to ApexHeight.
     static float BoostSpeed(float Rise, float Gravity);
     // Head angle in degrees at a spin's progress from 0 to 1.
@@ -66,7 +66,7 @@ public:
 
 private:
     UFUNCTION(Client, Reliable)
-    void ClientRefused(const FString& Reason);
+    void ClientRefused(const FString& Reason, uint8 RequestId);
 
     UFUNCTION()
     void OnRep_Spins();
@@ -75,6 +75,12 @@ private:
     UFUNCTION()
     void MovementChanged(ACharacter* Character, EMovementMode PrevMovementMode, uint8 PreviousCustomMode);
     void CoyoteTakeoff();
+    void ServerMoveBoost(uint8 RequestId);
+    void ReplayMoveBoost(uint8 RequestId);
+    void ProcessPendingTap();
+    void SavePrediction(FRidingSpinPrediction& State) const;
+    void RestorePrediction(const FRidingSpinPrediction& State);
+    double TakeoffClock() const;
 
     void Boost(AHorseRunner& Horse);
 
@@ -87,8 +93,11 @@ private:
 
     float PressTime = -1; // when a tap on the ground last started a jump, rider only
     float TakeoffTime = 0;
+    double TakeoffMoveTime = 0;
     float TakeoffZ = 0;
     float Progress = 1; // spin progress; 1 means not spinning
     bool bBoosted = false;
     bool bJumpTakeoff = false;
+    bool bTapPending = false;
+    uint8 LastServerRequest = 0, LocalRequest = 0, RevokedRequest = 0;
 };
