@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: [PORT=18778] [FEATURES=RailFixture,RailJumpProbe] [CSV_FRAMES=5300] ./Tools/perf-check.sh
+# Usage: [PORT=18778] [FEATURES=RailFixture,RailJumpProbe] [CSV_FRAMES=5300] [SERVER_ARGS="-Weather=Storm"] [CLIENT_ARGS="..."] ./Tools/perf-check.sh
 # Runs a reproducible rendered multiplayer gameplay capture and enforces the 80+ FPS floor
 # (every rolling window of 80 consecutive frames <= 1000 ms) over >= 20 seconds of gameplay.
 set -euo pipefail
@@ -28,7 +28,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-./Tools/server.sh run -PastureFeatures="$features" -NoVerifyGC -NoAssetRegistryCacheWrite >"$logs/host" 2>&1 &
+# shellcheck disable=SC2086 # extra flags are word-split on purpose
+./Tools/server.sh run -PastureFeatures="$features" -NoVerifyGC -NoAssetRegistryCacheWrite ${SERVER_ARGS:-} >"$logs/host" 2>&1 &
 host_pid=$!
 pids+=("$host_pid")
 
@@ -42,7 +43,7 @@ kill -0 "$host_pid"
   -RenderOffscreen -windowed -ResX=1920 -ResY=1080 -NoVSync \
   -unattended -nosound -NoAssetRegistryCacheWrite -stdout -FullStdOutLogOutput \
   -ExecCmds="t.MaxFPS $max_fps" \
-  -csvCaptureFrames="$csv_frames" -ExitAfterCsvProfiling >"$logs/rendered" 2>&1 &
+  -csvCaptureFrames="$csv_frames" -ExitAfterCsvProfiling ${CLIENT_ARGS:-} >"$logs/rendered" 2>&1 &
 rendered_pid=$!
 pids+=("$rendered_pid")
 
@@ -58,7 +59,7 @@ grep -aq "Welcomed by server" "$logs/rendered"
 ./Tools/server.sh join "127.0.0.1:$PORT" \
   -PastureFeatures="$features" \
   -nullrhi -nosound -unattended -NoVerifyGC -NoAssetRegistryCacheWrite -stdout -FullStdOutLogOutput \
-  -ExecCmds="t.MaxFPS 60" >"$logs/peer" 2>&1 &
+  -ExecCmds="t.MaxFPS 60" ${CLIENT_ARGS:-} >"$logs/peer" 2>&1 &
 pids+=("$!")
 
 # Wait for rendered client to finish its CSV capture (timeout 180s).
