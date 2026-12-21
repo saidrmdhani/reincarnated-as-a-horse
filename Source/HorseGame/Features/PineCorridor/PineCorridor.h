@@ -107,6 +107,35 @@ inline biome::Recipe recipe(const stream::Ground& g, const Design& d = {})
     return biome::transect(firs(d), mixed(d), d.gapU - d.gapHalfWidth, d.gapU + d.gapHalfWidth, overrides(g, d));
 }
 
+// Add the caller's regional reservations (bank pieces, crossings or landmark sightlines) to the
+// same recipe used by every tile. Coordinates are field-local, like the stream overrides.
+inline biome::Recipe regionalRecipe(const genfield::Field& field, const stream::Ground& g, const std::vector<biome::Override>& reservations,
+                                   const Design& d = {})
+{
+    biome::Recipe r = recipe(g, d);
+    const double du = g.layout().originX - field.layout.originX;
+    const double dv = g.layout().originY - field.layout.originY;
+    r.blendFrom += du, r.blendTo += du;
+    for (woods::Landmark& m : r.from.landmarks)
+        m.u += du;
+    if (r.to)
+        for (woods::Landmark& m : r.to->landmarks)
+            m.u += du;
+    for (biome::Override& o : r.overrides)
+        o.u0 += du, o.u1 += du, o.v0 += dv, o.v1 += dv;
+    r.overrides.insert(r.overrides.end(), reservations.begin(), reservations.end());
+    return r;
+}
+
+// Plan one resident tile on the actual composed field. The caller supplies the same field and
+// complete recipe for each request; neither tile load order nor ground-cover visibility enters
+// placement. The returned batches and bodies belong only to this tile and can be retired with it.
+// This does not carve a new stream: the supplied field must already include the regional ground.
+inline biome::PatchPlan planTile(const genfield::Field& field, const biome::Recipe& r, genfield::PatchId tile)
+{
+    return biome::plan(field, r, tile);
+}
+
 struct Corridor
 {
     std::string error;

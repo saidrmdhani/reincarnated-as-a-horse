@@ -3,6 +3,7 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wconversion"
 #include "Features/PlanetGround/PlanetGround.h"
+#include "Features/GlobeEntry/GlobeEntryFord.h"
 #pragma GCC diagnostic pop
 #include "Features/StreamBanks/StreamBanks.h"
 #include "Features/PineCorridor/PineCorridor.h"
@@ -113,6 +114,51 @@ void corridorSharesTheBanks()
         }
         check(gate == 2 && trees > 2, "the gate and forest survive bank reservations");
     }
+}
+
+void streamedRegionalOwnership()
+{
+    globeentry::Settings settings;
+    const auto snapshot = planetground::simulate(settings.seed, settings.depth, settings.step);
+    const auto region = globeentry::chooseRegion(snapshot, settings);
+    check(region.ok(), "regional fixture chooses a region");
+    if (!region.ok())
+        return;
+    stream::Built built = globeentry::buildFord(region, false, 0);
+    check(built.ok() && bool(built.ground), "regional fixture has a ford");
+    if (!built.ok() || !built.ground)
+        return;
+    // The ford construction layout starts at -2 tiles; the streamed field starts at 0.
+    built.field = globeentry::fieldWithFord(region, built.ground);
+    const auto preset = banks::bankPreset();
+    const auto stones = banks::bankStones(built, preset);
+    check(stones.error.empty(), "regional banks have a visible landmark");
+    std::set<uint64_t> seen;
+    bool negative = false, ownerMatches = true;
+    for (const auto& stone : stones.stones)
+    {
+        ownerMatches &= stone.owner == genfield::patchAt(built.field, stone.x, stone.y);
+        negative |= stone.owner.x < 0 || stone.owner.y < 0;
+        const auto tile = banks::stonesForPatch(stones, stone.owner);
+        bool found = false;
+        for (const auto& item : tile)
+            found |= item.id == stone.id;
+        ownerMatches &= found;
+        seen.insert(stone.id);
+    }
+    check(ownerMatches && seen.size() == stones.stones.size(), "regional tiles own every bank stone once using the streamed origin");
+    check(negative, "regional bank tiles include negative coordinates");
+    auto off = preset;
+    off.pebbles = false;
+    const auto noPebbles = banks::bankStones(built, off);
+    std::set<uint64_t> solids, solidsWithout;
+    for (const auto& s : stones.stones)
+        if (s.collision == rocks::Collision::Solid)
+            solids.insert(s.id);
+    for (const auto& s : noPebbles.stones)
+        if (s.collision == rocks::Collision::Solid)
+            solidsWithout.insert(s.id);
+    check(solids == solidsWithout, "regional pebble toggle leaves bank solids unchanged");
 }
 
 void ordersAgree()
@@ -324,6 +370,30 @@ void invalidRejected()
     check(!banks::bankStones(broken, banks::bankPreset()).error.empty(), "a refused stream yields an error, not stones");
 }
 
+void landmarkKeepOuts()
+{
+    const auto b = streamOf();
+    auto p = banks::bankPreset();
+    const auto baseline = banks::bankStones(b, p);
+    check(baseline.landmark.has_value(), "baseline has a landmark for keep-out check");
+    if (!baseline.landmark)
+        return;
+    p.keepOuts.push_back({baseline.landmark->x, baseline.landmark->y, 260});
+    const auto moved = banks::bankStones(b, p);
+    check(!moved.landmark || !biome::detail::overlaps(banks::detail::footprintOf(*moved.landmark),
+                                                      {false, p.keepOuts[0].x, p.keepOuts[0].y, p.keepOuts[0].radius, 0, 0, 0}, p.clearance),
+          "the landmark moves or the bank plan refuses rather than occupying the keep-out");
+    for (const auto& stone : moved.stones)
+        if (stone.collision == rocks::Collision::Solid)
+            check(!biome::detail::overlaps(banks::detail::footprintOf(stone),
+                                          {false, p.keepOuts[0].x, p.keepOuts[0].y, p.keepOuts[0].radius, 0, 0, 0}, p.clearance),
+                  "bank solid clears the navigation keep-out");
+    const auto recipe = banks::reserveBanks(corridor::recipe(*b.ground), b.field.layout, p, moved);
+    const auto it = std::find_if(recipe.overrides.begin(), recipe.overrides.end(), [](const auto& k) { return k.name == "BankKeepOut"; });
+    check(it != recipe.overrides.end() && it->u0 == p.keepOuts[0].x - b.field.layout.originX && it->v0 == p.keepOuts[0].y - b.field.layout.originY,
+          "cover keep-out uses field-local coordinates");
+}
+
 void printCounts()
 {
     const stream::Built b = streamOf();
@@ -346,6 +416,7 @@ void printCounts()
 int main()
 {
     corridorSharesTheBanks();
+    streamedRegionalOwnership();
     ordersAgree();
     slabsFollowTheBank();
     ledgesFitTheSlope();
@@ -355,6 +426,7 @@ int main()
     landmarkInSight();
     crossingGravelIsDecorative();
     invalidRejected();
+    landmarkKeepOuts();
     printCounts();
     if (failures)
     {

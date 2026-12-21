@@ -20,8 +20,8 @@ HORSEGAME_API void Spawn(UWorld& World, const biome::Recipe& Recipe);
 // clearances replicate. Use it instead of BiomeRecipes, MeadowCover, RockCover and WoodlandCover.
 //
 // Opt-in on every process: -PastureFeatures=GenerationField,StreamFord,PineCorridor -FieldPatches=3x2
-// Planet ground is not supported yet: the region entry of #27 decides where a corridor goes.
-// With StreamBanks, the bank planner supplies the reserved corridor recipe.
+// GlobeEntry uses the streamed tile adapter instead of spawning this fixture. With StreamBanks,
+// the bank planner supplies the reserved corridor recipe.
 UCLASS()
 class UPineCorridorFeature : public UPastureFeature
 {

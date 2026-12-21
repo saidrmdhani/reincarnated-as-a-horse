@@ -5,6 +5,10 @@
 #include "EngineUtils.h"
 #include "Features/GlobeEntry/GlobeEntryFord.h"
 #include "Features/GroundStreaming/GroundStreamingActor.h"
+#include "Features/PineCorridor/PineCorridorTiles.h"
+#include "Features/StreamBanks/StreamBanksActor.h"
+#include "Features/RegionalNavigation/RegionalNavigation.h"
+#include "Features/RegionalRide/DrainageWater.h"
 #include "Features/StreamFord/StreamFordActor.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -30,6 +34,8 @@ GlobeEntryArt::FRequest GlobeEntryArt::FromCommandLine(const TCHAR* CommandLine)
     FParse::Value(CommandLine, TEXT("GlobeRadiusKm="), RadiusKm);
     FParse::Value(CommandLine, TEXT("GlobeRelief="), Relief);
     Request.bFord = FParse::Param(CommandLine, TEXT("GlobeFord"));
+    Request.bDrainageReplay = FParse::Param(CommandLine, TEXT("DrainageReplay"));
+    Request.bDrainageBefore = FParse::Param(CommandLine, TEXT("DrainageBefore"));
     const StreamFordArt::FRequest FordOptions = StreamFordArt::FromCommandLine(CommandLine);
     Request.bFordClosed = FordOptions.bClosed;
     Request.Flood = FordOptions.Flood;
@@ -115,6 +121,9 @@ void AGlobeEntryRegion::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
     DOREPLIFETIME_CONDITION(AGlobeEntryRegion, Flood, COND_InitialOnly);
     DOREPLIFETIME_CONDITION(AGlobeEntryRegion, FordShift, COND_InitialOnly);
     DOREPLIFETIME_CONDITION(AGlobeEntryRegion, FordDigest, COND_InitialOnly);
+    DOREPLIFETIME_CONDITION(AGlobeEntryRegion, bDrainageReplay, COND_InitialOnly);
+    DOREPLIFETIME_CONDITION(AGlobeEntryRegion, bDrainageBefore, COND_InitialOnly);
+    DOREPLIFETIME_CONDITION(AGlobeEntryRegion, DrainageDigest, COND_InitialOnly);
 }
 
 AGlobeEntryRegion* AGlobeEntryRegion::Find(const UWorld* World)
@@ -145,23 +154,44 @@ void AGlobeEntryRegion::Configure(const GlobeEntryArt::FRequest& Request)
     RadiusMetres = S.scale.radiusMetres;
     Relief = S.scale.reliefScale;
     bFord = Request.bFord;
+    bDrainageReplay = Request.bDrainageReplay;
+    bDrainageBefore = Request.bDrainageBefore;
+    if (bDrainageReplay)
+    {
+        Seed = 73; Depth = 4; Step = bDrainageBefore ? 874 : 875;
+        bFord = false; // This separate watershed does not use the art valley's ford.
+    }
     bFordClosed = Request.bFordClosed;
     Flood = Request.Flood;
     FordShift = Request.FordShift;
     // The server simulates here, before the actor first replicates, because the region and the
     // digests go out in the initial bunch. That happens once at startup.
     const double Start = FPlatformTime::Seconds();
-    Simulated.Snap = planetground::simulate(Seed, Depth, Step);
     const globeentry::Settings Mine = MakeSettings();
-    if (Request.Cell != INDEX_NONE)
+    if (bDrainageReplay)
     {
-        Simulated.Region = globeentry::regionAt(Simulated.Snap, Mine, Request.Cell, Request.Edge);
-        if (!Simulated.Region.ok())
-            UE_LOG(LogTemp, Warning, TEXT("GlobeEntry refused -GlobeRegion=%d,%d: %s. Choosing a region instead."), Request.Cell, Request.Edge,
-                   UTF8_TO_TCHAR(Simulated.Region.error.c_str()));
+        const auto Before = planetground::simulate(73, 4, 874);
+        auto Next = std::make_shared<planet::World>(*Before.world);
+        Next->tick();
+        const planetground::Snapshot After{Next, 73, planetground::kSimulationVersion, Next->step};
+        Simulated.Snap = bDrainageBefore ? Before : After;
+        auto Scene = std::make_shared<regionalride::DrainageScene>(regionalride::buildDrainageScene(Before, After, Mine, bDrainageBefore));
+        if (Scene->ok()) { Simulated.Region = Scene->region; DrainageDigest = Scene->digest; Simulated.Drainage = std::move(Scene); }
+        else Simulated.Region.error = Scene->error;
     }
-    if (Request.Cell == INDEX_NONE || !Simulated.Region.ok())
-        Simulated.Region = globeentry::chooseRegion(Simulated.Snap, Mine);
+    else
+    {
+        Simulated.Snap = planetground::simulate(Seed, Depth, Step);
+        if (Request.Cell != INDEX_NONE)
+        {
+            Simulated.Region = globeentry::regionAt(Simulated.Snap, Mine, Request.Cell, Request.Edge);
+            if (!Simulated.Region.ok())
+                UE_LOG(LogTemp, Warning, TEXT("GlobeEntry refused -GlobeRegion=%d,%d: %s. Choosing a region instead."), Request.Cell, Request.Edge,
+                       UTF8_TO_TCHAR(Simulated.Region.error.c_str()));
+        }
+        if (Request.Cell == INDEX_NONE || !Simulated.Region.ok())
+            Simulated.Region = globeentry::chooseRegion(Simulated.Snap, Mine);
+    }
     WorldDigest = uint64(planetground::digest(Simulated.Snap));
     if (Simulated.Region.ok())
     {
@@ -215,11 +245,24 @@ void AGlobeEntryRegion::BeginPlay()
     const globeentry::Settings S = MakeSettings();
     const int32 C = Cell, E = Edge;
     const bool bBuildFord = bFord, bClosed = bFordClosed;
+    const bool bReplay = bDrainageReplay, bBefore = bDrainageBefore;
     const float WaterRise = Flood, Shift = FordShift;
     Simulation = UE::Tasks::Launch(
         UE_SOURCE_LOCATION,
-        [S, C, E, bBuildFord, bClosed, WaterRise, Shift] {
+        [S, C, E, bBuildFord, bClosed, WaterRise, Shift, bReplay, bBefore] {
             FPrepared Out;
+            if (bReplay)
+            {
+                const auto Before = planetground::simulate(73, 4, 874);
+                auto Next = std::make_shared<planet::World>(*Before.world);
+                Next->tick();
+                const planetground::Snapshot After{Next, 73, planetground::kSimulationVersion, Next->step};
+                Out.Snap = bBefore ? Before : After;
+                auto Scene = std::make_shared<regionalride::DrainageScene>(regionalride::buildDrainageScene(Before, After, S, bBefore));
+                if (Scene->ok()) { Out.Region = Scene->region; Out.Drainage = std::move(Scene); }
+                else Out.Region.error = Scene->error;
+                return Out;
+            }
             Out.Snap = planetground::simulate(S.seed, S.depth, S.step);
             Out.Region = globeentry::regionAt(Out.Snap, S, C, E);
             if (bBuildFord && Out.Region.ok())
@@ -272,6 +315,8 @@ void AGlobeEntryRegion::Finish(FPrepared Prepared, double Seconds)
                MyWorld, MyRegion, WorldDigest, RegionDigest);
         return Feature->Refuse(TEXT("desync"));
     }
+    if (bDrainageReplay && (!Prepared.Drainage || Prepared.Drainage->digest != DrainageDigest))
+        return Feature->Refuse(TEXT("drainage replay desync"));
     const auto& Carved = Prepared.Ford.ground;
     if (bFord && (!Carved || FordDigest == 0))
         return Feature->Refuse(FString::Printf(TEXT("ford unavailable: %s"), UTF8_TO_TCHAR(Prepared.Ford.error.c_str())));
@@ -289,12 +334,17 @@ void AGlobeEntryRegion::Finish(FPrepared Prepared, double Seconds)
         }
     }
     const globeentry::Region& R = Prepared.Region;
-    UE_LOG(LogTemp, Display,
+    if (bDrainageReplay)
+        UE_LOG(LogTemp, Display, TEXT("Drainage replay step %d: source 384, %s, %d old reaches, %d active reaches; digest %016llx"),
+               Step, bDrainageBefore ? TEXT("before quake") : TEXT("after quake"),
+               int32(Prepared.Drainage->ground->Abandoned.size()), int32(Prepared.Drainage->ground->Active.size()),
+               static_cast<unsigned long long>(DrainageDigest));
+    else UE_LOG(LogTemp, Display,
            TEXT("GlobeEntry region: cell %d (%.0f m, %.1f C, rain %.3f, %d upstream cells, drains to %d) on the edge from face %d to face %d; ")
                TEXT("starts (%.0f, %.0f, %.0f) and (%.0f, %.0f, %.0f); route x %.0f to %.0f"),
            R.cell, R.elevation, R.temperature, R.rain, R.area, R.down, R.faces.a, R.faces.b, R.starts[0].x, R.starts[0].y, R.starts[0].z,
            R.starts[1].x, R.starts[1].y, R.starts[1].z, R.routeFrom, R.routeTo);
-    Feature->Install(MoveTemp(Prepared.Region), Carved);
+    Feature->Install(MoveTemp(Prepared.Region), Carved, MoveTemp(Prepared.Drainage));
 }
 
 void AGlobeEntryRegion::UpdateFar()
@@ -464,6 +514,16 @@ void UGlobeEntryFeature::Initialize(FSubsystemCollectionBase& Collection)
         return;
     }
     FGroundStreamingSource Source;
+    FString FeatureList;
+    FParse::Value(FCommandLine::Get(), TEXT("PastureFeatures="), FeatureList, false);
+    const bool bDressing = IsListed(FeatureList, TEXT("PineCorridor")) || IsListed(FeatureList, TEXT("StreamBanks"));
+    bWantsDressing = bDressing;
+    Source.ApplyTile = [this](streaming::TileKey Key, const genfield::Field& Field) { ApplyDressing(Key, Field); };
+    Source.RetireTile = [this](streaming::TileKey Key) { RetireDressing(Key); };
+    if (bDressing)
+    {
+        Source.SuppressBoulders = [this]() { return Ford != nullptr; };
+    }
     Source.Field = [this](genfield::Field& Out) {
         if (!IsReady())
             return false;
@@ -488,7 +548,74 @@ void UGlobeEntryFeature::Deinitialize()
 {
     if (UGroundStreamingFeature* Streaming = GetWorld() ? GetWorld()->GetSubsystem<UGroundStreamingFeature>() : nullptr)
         Streaming->SetSource(FGroundStreamingSource());
+    if (CorridorTiles) CorridorTiles->Destroy();
+    if (BankTiles) BankTiles->Destroy();
+    if (DrainageWater) DrainageWater->Destroy();
     Super::Deinitialize();
+}
+
+void UGlobeEntryFeature::ApplyDressing(streaming::TileKey Key, const genfield::Field& Field)
+{
+    if (Drainage)
+    {
+        if (GetWorld()->GetNetMode() != NM_DedicatedServer)
+        {
+            if (!DrainageWater) DrainageWater = GetWorld()->SpawnActor<ADrainageWater>();
+            if (DrainageWater) DrainageWater->Apply(*Drainage->ground, Field, {Key.x, Key.y});
+        }
+        return;
+    }
+    if (!bWantsDressing) return;
+    if (!bDressingAttempted)
+    {
+        bDressingAttempted = true;
+        if (!Ford || !GetWorld())
+        {
+            UE_LOG(LogTemp, Warning, TEXT("Regional dressing needs -GlobeFord; no corridor or banks were built"));
+            return;
+        }
+        FString List;
+        FParse::Value(FCommandLine::Get(), TEXT("PastureFeatures="), List, false);
+        const auto Navigation = IsListed(List, TEXT("RegionalNavigation")) ? regionalnavigation::plan(Region, Ford.get()) : regionalnavigation::Plan{};
+        std::vector<biome::Override> Extra = regionalnavigation::reservations(Navigation, Field.layout);
+        banks::Preset Preset = banks::bankPreset();
+        Preset.pebbles = StreamBanksArt::PebblesFromCommandLine(FCommandLine::Get());
+        if (Navigation.valid)
+        {
+            Preset.keepOuts.push_back({Navigation.mill.x, Navigation.mill.y, regionalnavigation::kMillRadius + 100});
+            Preset.keepOuts.push_back({Navigation.board.x, Navigation.board.y, regionalnavigation::kBoardRadius + 80});
+        }
+        if (IsListed(List, TEXT("StreamBanks")))
+        {
+            stream::Built Built;
+            Built.ground = Ford;
+            Built.field = Field;
+            BankTiles = AStreamBanks::CreateStreamed(*GetWorld(), Built, Preset);
+            if (BankTiles)
+            {
+                biome::Recipe Reservations;
+                Reservations.overrides = std::move(Extra);
+                Extra = banks::reserveBanks(std::move(Reservations), Field.layout, Preset, BankTiles->StreamedStones()).overrides;
+            }
+        }
+        if (IsListed(List, TEXT("PineCorridor")))
+        {
+            CorridorTiles = GetWorld()->SpawnActor<APineCorridorTiles>();
+            if (CorridorTiles)
+                CorridorTiles->Configure(corridor::regionalRecipe(Field, *Ford, Extra));
+        }
+    }
+    const genfield::PatchId Patch{Key.x, Key.y};
+    if (BankTiles) BankTiles->ApplyStreamedTile(Patch);
+    if (CorridorTiles) CorridorTiles->Request(Field, Patch);
+}
+
+void UGlobeEntryFeature::RetireDressing(streaming::TileKey Key)
+{
+    const genfield::PatchId Patch{Key.x, Key.y};
+    if (DrainageWater) DrainageWater->Retire(Patch);
+    if (BankTiles) BankTiles->RetireStreamedTile(Patch);
+    if (CorridorTiles) CorridorTiles->Retire(Patch);
 }
 
 void UGlobeEntryFeature::OnWorldBeginPlay(UWorld& World)
@@ -522,11 +649,13 @@ int32 UGlobeEntryFeature::AvailableStart(const AHorseRunner& Arriving) const
     return INDEX_NONE;
 }
 
-void UGlobeEntryFeature::Install(globeentry::Region InRegion, std::shared_ptr<const stream::Ground> InFord)
+void UGlobeEntryFeature::Install(globeentry::Region InRegion, std::shared_ptr<const stream::Ground> InFord,
+                                 std::shared_ptr<const regionalride::DrainageScene> InDrainage)
 {
     Region = MoveTemp(InRegion);
     Ford = MoveTemp(InFord);
-    StreamField = globeentry::fieldWithFord(Region, Ford);
+    Drainage = MoveTemp(InDrainage);
+    StreamField = Drainage ? Drainage->field : globeentry::fieldWithFord(Region, Ford);
     bRefused = false;
 }
 
@@ -534,6 +663,7 @@ void UGlobeEntryFeature::Refuse(const FString& Why)
 {
     Region = {};
     Ford.reset();
+    Drainage.reset();
     StreamField = {};
     Region.error = TCHAR_TO_UTF8(*Why);
     bRefused = true;
