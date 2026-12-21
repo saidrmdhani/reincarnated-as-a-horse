@@ -35,4 +35,4 @@ done
 wait "$host"
 grep -ahE "TrailMenu (notice|exit)" "$logs/host" "$logs/SAMI" "$logs/NOOR" || true
 echo "Screenshots:"
-find "$PWD/Saved/Screenshots" -name '*.png' -newer "$logs/start" | sort
+find "$PWD/ValidationCaptures/Local/TrailMenu" -name '*.png' -newer "$logs/start" | sort

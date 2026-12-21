@@ -4,6 +4,8 @@ After the normal cold build, run `./Tools/TrailMenu/play.sh` from the repository
 
 Use the mouse or Up, Down, Left, Right and Enter. Escape goes back one page, and from the Escape menu resumes riding. Nothing pauses the game.
 
+On a controller, the menu button opens the trail menu. Navigate the menu and Rebirth Office with the D-pad or left stick; use the bottom face button to select and the right face button to go back. In the office, the D-pad also selects a suggested name. Typing a custom name or address still needs a keyboard. Settings includes stick dead zone, look speed and vertical inversion.
+
 ## Shared fields
 
 - **Open a field.** Form H-2 asks for the place (Pine Valley), a field name and room for 2 to 4 horses, host included. OPEN THE GATE reloads the place as a listen server with `?listen?MaxPlayers=N?FieldName=...`. The game session turns away riders past `MaxPlayers`. With online play registered (see below) the backend hosts instead.
@@ -30,7 +32,7 @@ The two-client probe joins a dedicated server, checks the field name and herd, s
 ./Tools/test-server.sh TrailFieldProbe
 ```
 
-Run `./Tools/TrailMenu/review.sh` to capture every page at 1600 x 900 under `Saved/Screenshots`: the title with exit reasons, join, failures, riding over, settings and Form H-2, then a hosted field with two headless guests: the HUD, the host's Escape menu, herd, send home, invite, close, controls, the guest's Escape menu and leave page, a real send-home notice, the Rebirth Office, and the title after closing.
+Run `./Tools/TrailMenu/review.sh` to capture every page at 1600 x 900 under `ValidationCaptures/Local/TrailMenu`: the title with exit reasons, join, failures, riding over, settings and Form H-2, then a hosted field with two headless guests: the HUD, the host's Escape menu, herd, send home, invite, close, controls, the guest's Escape menu and leave page, a real send-home notice, the Rebirth Office, and the title after closing.
 
 To check keyboard input and travel by address, start a fresh loopback server in one terminal and run the probe from another.
 
@@ -40,5 +42,7 @@ PORT=19846 MAP=/Game/Features/PineValley/PineTrail ./Tools/server.sh run
 ```
 
 Expect `TrailMenuJoinProbe PASS` after the client joins, opens Escape, leaves and returns to a title that offers RIDE BACK. Stop the test server after the run.
+
+`python3 Tools/TrailMenu/gamepad-check.py` runs the rendered office, join and leave check with simulated controller navigation, including the back button. Its logs are under `build/trail-gamepad-*`.
 
 Anton is distributed with its SIL Open Font License in Content/Features/TrailMenu. The source checkout loads the TTF directly.

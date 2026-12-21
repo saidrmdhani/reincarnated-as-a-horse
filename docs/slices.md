@@ -56,6 +56,9 @@ Check existing bindings before choosing an input. Coordinate new shared bindings
 | N | Neigh (tap to call, hold to draw a breath) |
 | Esc, Tab, I | Trail menu (menu, herd, invite) |
 | F6 | Playtest HUD (debug menu; F, P and X only while it is open) |
+| Controller left / right sticks | Camera-relative movement / camera look |
+| Controller D-pad up / down, bottom button, right-stick click | Gait / jump and spin / camera view |
+| Controller menu button, D-pad or left stick, bottom / right buttons | Open and navigate trail menu and Rebirth Office |
 
 ## Attach to the game
 

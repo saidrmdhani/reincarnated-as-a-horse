@@ -279,6 +279,9 @@ class STrailMenu final : public SLeafWidget
             Add(TEXT("SHADOWS"), EKind::Field);
             Add(TEXT("REDUCED MOTION"), EKind::Field);
             Add(TEXT("RIDING"), EKind::Field);
+            Add(TEXT("STICK DEAD ZONE"), EKind::Field);
+            Add(TEXT("STICK LOOK SPEED"), EKind::Field);
+            Add(TEXT("INVERT STICK LOOK"), EKind::Field);
             Add(TEXT("BACK"), EKind::Act, true);
             break;
         case EPage::Controls:
@@ -343,6 +346,23 @@ class STrailMenu final : public SLeafWidget
         else if (Id == TEXT("REDUCED MOTION"))
         {
             GConfig->SetBool(TEXT("Riding"), TEXT("ReducedMotion"), !Riding::ReducedMotion(), GGameUserSettingsIni);
+            GConfig->Flush(false, GGameUserSettingsIni);
+        }
+        else if (Id == TEXT("STICK DEAD ZONE"))
+        {
+            GConfig->SetFloat(TEXT("Riding"), TEXT("StickDeadZone"),
+                FMath::Clamp(FRidingInput::StickDeadZone() + Delta * .05f, .05f, .4f), GGameUserSettingsIni);
+            GConfig->Flush(false, GGameUserSettingsIni);
+        }
+        else if (Id == TEXT("STICK LOOK SPEED"))
+        {
+            GConfig->SetFloat(TEXT("Riding"), TEXT("StickLookSpeed"),
+                FMath::Clamp(FRidingInput::StickLookSpeed() + Delta * .25f, .5f, 2.f), GGameUserSettingsIni);
+            GConfig->Flush(false, GGameUserSettingsIni);
+        }
+        else if (Id == TEXT("INVERT STICK LOOK"))
+        {
+            GConfig->SetBool(TEXT("Riding"), TEXT("InvertStickLook"), !FRidingInput::InvertStickLook(), GGameUserSettingsIni);
             GConfig->Flush(false, GGameUserSettingsIni);
         }
         else if (auto* Settings = UGameUserSettings::GetGameUserSettings())
@@ -528,16 +548,18 @@ class STrailMenu final : public SLeafWidget
         const auto Key = Event.GetKey();
         const FString Id = Rows.IsValidIndex(Selected) ? Rows[Selected].Id : FString();
         FString* Text = Id == TEXT("TYPED") ? &Typed : Id == TEXT("FIELD NAME") ? &FieldName : nullptr;
-        if (Key == EKeys::Escape)
+        if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Right)
             Back();
-        else if (Key == EKeys::Up || Key == EKeys::Down)
+        else if (Key == EKeys::Up || Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Up || Key == EKeys::Gamepad_DPad_Down ||
+                 Key == EKeys::Gamepad_LeftStick_Up || Key == EKeys::Gamepad_LeftStick_Down)
         {
             if (Rows.Num())
-                Selected = (Selected + (Key == EKeys::Down ? 1 : Rows.Num() - 1)) % Rows.Num();
+                Selected = (Selected + (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down || Key == EKeys::Gamepad_LeftStick_Down ? 1 : Rows.Num() - 1)) % Rows.Num();
         }
-        else if (Key == EKeys::Left || Key == EKeys::Right)
-            Change(Key == EKeys::Right ? 1 : -1);
-        else if (Key == EKeys::Enter && !Event.IsRepeat())
+        else if (Key == EKeys::Left || Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Right ||
+                 Key == EKeys::Gamepad_LeftStick_Left || Key == EKeys::Gamepad_LeftStick_Right)
+            Change(Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right || Key == EKeys::Gamepad_LeftStick_Right ? 1 : -1);
+        else if ((Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) && !Event.IsRepeat())
             Activate();
         else if (Key == EKeys::Tab && Feature.IsValid() && Feature->InField())
         {
@@ -736,6 +758,12 @@ FString STrailMenu::RowText(const FRow& R) const
         return FRidingInput::Classic() ? TEXT("CLASSIC") : TEXT("MOUSE");
     if (R.Id == TEXT("REDUCED MOTION"))
         return Riding::ReducedMotion() ? TEXT("ON") : TEXT("OFF");
+    if (R.Id == TEXT("STICK DEAD ZONE"))
+        return FString::Printf(TEXT("%.0f%%"), FRidingInput::StickDeadZone() * 100.f);
+    if (R.Id == TEXT("STICK LOOK SPEED"))
+        return FString::Printf(TEXT("%.0f%%"), FRidingInput::StickLookSpeed() * 100.f);
+    if (R.Id == TEXT("INVERT STICK LOOK"))
+        return FRidingInput::InvertStickLook() ? TEXT("ON") : TEXT("OFF");
     if (auto* Settings = UGameUserSettings::GetGameUserSettings())
     {
         if (R.Id == TEXT("VSYNC"))
@@ -971,7 +999,7 @@ int32 STrailMenu::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRec
         break;
     case EPage::Settings:
         Heading(TEXT("SETTINGS"));
-        Keys(TEXT("[ LEFT / RIGHT ]    CHANGE        [ ESC ]    BACK"));
+        Keys(TEXT("[ LEFT / RIGHT OR D-PAD ]    CHANGE        [ ESC / RIGHT BUTTON ]    BACK"));
         break;
     case EPage::Controls:
     {
@@ -989,7 +1017,16 @@ int32 STrailMenu::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRec
         const float Step = Lines.Num() > 6 ? 54 : 63;
         for (int I = 0; I < Lines.Num(); ++I)
             Label(57, 245 + I * Step, 26, Lines[I], I >= 6 ? Lime : FLinearColor::White);
-        Keys(TEXT("[ ESC ]    BACK"));
+        const float PanelX = FMath::Max(740.f, G.GetLocalSize().X / S - 490.f);
+        Box(PanelX, 225, 470, 350, FLinearColor(.001f, .005f, .004f, .8f));
+        Label(PanelX + 20, 245, 24, TEXT("CONTROLLER"), Lime);
+        Label(PanelX + 20, 300, 21, TEXT("LEFT STICK    MOVE"));
+        Label(PanelX + 20, 345, 21, TEXT("RIGHT STICK    LOOK"));
+        Label(PanelX + 20, 390, 21, TEXT("D-PAD UP / DOWN    GAIT"));
+        Label(PanelX + 20, 435, 21, TEXT("BOTTOM BUTTON    JUMP"));
+        Label(PanelX + 20, 480, 21, TEXT("RIGHT STICK CLICK    VIEW"));
+        Label(PanelX + 20, 525, 21, TEXT("MENU BUTTON    MENU"));
+        Keys(TEXT("[ ESC / RIGHT BUTTON ]    BACK"));
         break;
     }
     }
@@ -1228,6 +1265,7 @@ void UTrailMenuFeature::Attach()
     PC->SetInputMode(FInputModeGameOnly());
     GetWorld()->GetTimerManager().ClearTimer(Retry);
     PC->InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &UTrailMenuFeature::Open);
+    PC->InputComponent->BindKey(EKeys::Gamepad_Special_Right, IE_Pressed, this, &UTrailMenuFeature::Open);
     PC->InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &UTrailMenuFeature::OpenHerd);
     PC->InputComponent->BindKey(EKeys::I, IE_Pressed, this, &UTrailMenuFeature::OpenInvite);
     if (InField())
@@ -1616,6 +1654,13 @@ namespace
 {
 void PressKey(FKey K)
 {
+    if (TrailMenu::Flag(TEXT("TrailMenuGamepadProbe")))
+    {
+        if (K == EKeys::Down) K = EKeys::Gamepad_DPad_Down;
+        else if (K == EKeys::Up) K = EKeys::Gamepad_DPad_Up;
+        else if (K == EKeys::Enter) K = EKeys::Gamepad_FaceButton_Bottom;
+        else if (K == EKeys::Escape) K = EKeys::Gamepad_Special_Right;
+    }
     FKeyEvent E(K, FModifierKeysState(), 0, false, 0, 0);
     FSlateApplication::Get().ProcessKeyDownEvent(E);
     FSlateApplication::Get().ProcessKeyUpEvent(E);
@@ -1626,6 +1671,7 @@ void UTrailMenuFeature::RunJoinProbe()
 {
     // A fresh subsystem is created on every travel. Advance only after possession.
     static int Stage = 0;
+    static bool bOfficeChecked = false;
     FTimerHandle Timer;
     GetWorld()->GetTimerManager().SetTimer(
         Timer,
@@ -1639,16 +1685,60 @@ void UTrailMenuFeature::RunJoinProbe()
                     FPlatformMisc::RequestExit(false);
                     return;
                 }
-                if (Stage == 0 && Menu && Menu->IsTitle())
+                if (Stage == 0 && Menu && Menu->IsTitle() && TrailMenu::Flag(TEXT("TrailMenuGamepadProbe")) && !bOfficeChecked)
+                {
+                    if (!Restyle([this](bool) { ShowMenu(); }))
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("TrailMenuJoinProbe FAIL: controller could not open office"));
+                        FPlatformMisc::RequestExit(false);
+                        return;
+                    }
+                    Stage = 10; // Wait for Slate to focus the newly added office.
+                }
+                else if (Stage == 10)
+                {
+                    auto* Styles = GetWorld()->GetSubsystem<UHorseStylesFeature>();
+                    auto Office = Styles ? Styles->GetOffice() : nullptr;
+                    PressKey(EKeys::Down); // Name
+                    PressKey(EKeys::Gamepad_DPad_Right); // Suggested name
+                    const bool Named = Office && !Office->Current().Name.IsEmpty();
+                    PressKey(EKeys::Enter); // Model
+                    const bool PreviousModel = Office && Office->Current().bClassic;
+                    PressKey(EKeys::Gamepad_DPad_Right);
+                    const bool Changed = Office && Office->Current().bClassic != PreviousModel;
+                    PressKey(EKeys::Gamepad_FaceButton_Right); // Cancel without saving
+                    if (!Named || !Changed || !Styles || Styles->GetOffice() || !Menu)
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("TrailMenuJoinProbe FAIL: controller office navigation (name %d, model %d)"), Named, Changed);
+                        FPlatformMisc::RequestExit(false);
+                        return;
+                    }
+                    bOfficeChecked = true;
+                    Stage = 0;
+                }
+                else if (Stage == 0 && Menu && Menu->IsTitle())
                 {
                     // JOIN FRIENDS is the third title row.
                     PressKey(EKeys::Down);
                     PressKey(EKeys::Down);
                     PressKey(EKeys::Enter);
+                    if (TrailMenu::Flag(TEXT("TrailMenuGamepadProbe")))
+                    {
+                        if (!Menu || Menu->GetPage() != TrailMenu::EPage::Join)
+                            return;
+                        PressKey(EKeys::Gamepad_FaceButton_Right);
+                        if (!Menu || !Menu->IsTitle())
+                            return;
+                        PressKey(EKeys::Down);
+                        PressKey(EKeys::Down);
+                        PressKey(EKeys::Enter);
+                    }
                     PressKey(EKeys::Enter); // reject the empty address
                     if (!Menu || !Menu->RejectedAddress())
                         return;
-                    for (TCHAR C : FString(TEXT("127.0.0.1:19846")))
+                    int32 ProbePort = 19846;
+                    FParse::Value(FCommandLine::Get(), TEXT("TrailProbePort="), ProbePort);
+                    for (TCHAR C : FString::Printf(TEXT("127.0.0.1:%d"), ProbePort))
                         FSlateApplication::Get().ProcessKeyCharEvent(FCharacterEvent(C, FModifierKeysState(), 0, false));
                     ++Stage;
                     PressKey(EKeys::Enter);
@@ -1660,7 +1750,9 @@ void UTrailMenuFeature::RunJoinProbe()
                 }
                 else if (Stage == 2 && Menu && !Menu->IsTitle())
                 {
-                    FScreenshotRequest::RequestScreenshot(TEXT("TrailOnline"), true, true);
+                    const FString CaptureDir = FPaths::ProjectDir() / TEXT("ValidationCaptures/Local/TrailMenu");
+                    IFileManager::Get().MakeDirectory(*CaptureDir, true);
+                    FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(CaptureDir / TEXT("TrailOnline")), true, true);
                     ++Stage;
                 }
                 else if (Stage == 3 && Menu)
@@ -1706,7 +1798,12 @@ void UTrailMenuFeature::RunReview()
             this,
             [this]()
             {
-                auto Shot = [](const TCHAR* Name) { FScreenshotRequest::RequestScreenshot(Name, true, true); };
+                auto Shot = [](const TCHAR* Name)
+                {
+                    const FString Dir = FPaths::ProjectDir() / TEXT("ValidationCaptures/Local/TrailMenu");
+                    IFileManager::Get().MakeDirectory(*Dir, true);
+                    FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(Dir / Name), true, true);
+                };
                 auto Page = [this](EPage P)
                 {
                     if (!Menu)

@@ -194,13 +194,15 @@ FReply SRebirthOffice::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
     if (IsStamping())
         return FReply::Handled();
     const FKey Key = Event.GetKey();
-    if (Key == EKeys::Escape)
+    if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Right)
         Cancel();
-    else if (Key == EKeys::Up || Key == EKeys::Down)
-        Select(static_cast<ERow>((Selected + (Key == EKeys::Down ? 1 : Count - 1)) % Count));
-    else if (Key == EKeys::Left || Key == EKeys::Right)
-        Change(Key == EKeys::Right ? 1 : -1);
-    else if (Key == EKeys::Enter && !Event.IsRepeat())
+    else if (Key == EKeys::Up || Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Up || Key == EKeys::Gamepad_DPad_Down ||
+             Key == EKeys::Gamepad_LeftStick_Up || Key == EKeys::Gamepad_LeftStick_Down)
+        Select(static_cast<ERow>((Selected + (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down || Key == EKeys::Gamepad_LeftStick_Down ? 1 : Count - 1)) % Count));
+    else if (Key == EKeys::Left || Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Right ||
+             Key == EKeys::Gamepad_LeftStick_Left || Key == EKeys::Gamepad_LeftStick_Right)
+        Change(Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right || Key == EKeys::Gamepad_LeftStick_Right ? 1 : -1);
+    else if ((Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) && !Event.IsRepeat())
     {
         if (Selected == Surprise)
             SurpriseMe();
@@ -211,6 +213,8 @@ FReply SRebirthOffice::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
         else
             Change(1);
     }
+    else if (Key == EKeys::Gamepad_FaceButton_Top && !Event.IsRepeat())
+        SurpriseMe();
     else if (Selected == Name)
     {
         if (Key == EKeys::BackSpace && !Draft.Name.IsEmpty())
@@ -443,6 +447,8 @@ int32 SRebirthOffice::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlat
     Label(55, 826, 15,
           TEXT("[UP / DOWN]  CHOOSE     [LEFT / RIGHT]  CHANGE     [R]  SURPRISE     [DRAG]  TURN     [ESC]  BACK"),
           Dim);
+    Label(55, 851, 15,
+          TEXT("[D-PAD]  CHOOSE / CHANGE     [BOTTOM]  SELECT     [RIGHT]  BACK     [TOP]  SURPRISE"), Dim);
 
     if (StampTime >= 0)
     {
