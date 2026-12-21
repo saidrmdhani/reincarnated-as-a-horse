@@ -98,6 +98,10 @@ A tourist with a phone strolls beside the Pine Valley trail and ignores horses. 
 
 The feature is opt-in. Pass `-PastureFeatures=Passerby` to the server and every client, or `-PastureFeatures=DateGrove,Passerby` for both. See [Passerby](Tools/Passerby/README.md) for the rules, code and tests.
 
+## Health and happiness
+
+Every horse has a Health and a Happiness meter, and each player sees their own in the bottom-left corner. For now they are display-only. Nothing changes them, and nothing reads them. The feature is on by default. See [Health and happiness](Tools/HorseMeters/README.md) for the rules and tests.
+
 ## Low-poly Naqeeb
 
 Open [Naqeeb-Diorama.blend](Art/Naqeeb-Diorama.blend) in Blender 5.2 and press Space, or [watch the animation check](ValidationCaptures/Animation/Naqeeb-Diorama.mp4). The NLA timeline plays at 30 fps with cuts between actions. The jump follows the gallop once.
