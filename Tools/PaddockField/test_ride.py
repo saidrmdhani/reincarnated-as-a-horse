@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ride import profile_statistics, read_profile
+from ride import Session, profile_statistics, read_profile
 
 
 class ProfileStatisticsTest(unittest.TestCase):
@@ -35,12 +35,50 @@ class ProfileStatisticsTest(unittest.TestCase):
         self.assertEqual(frames, [8, 12])
         self.assertEqual(timings, [{"GameThreadTime": 2}, {"GameThreadTime": 4, "GPUTime": 3}])
 
-    def test_nonfinite_frame_is_rejected(self):
+    def test_rejects_missing_invalid_and_nonpositive_frames(self):
+        for value in ("", "bad", "0", "-1", "nan", "inf", "-inf"):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "capture.csv"
+                path.write_text(f"EVENTS,FrameTime\n,8\n,{value}\n,8\n")
+                with self.assertRaisesRegex(RuntimeError, "FrameTime"):
+                    read_profile(path)
+
+    def test_rejects_incomplete_or_followed_footer(self):
+        for suffix in ("EVENTS,FrameTime\n",
+                       "EVENTS,FrameTime\n[HasHeaderRowAtEnd],\n,8\n"):
+            with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "capture.csv"
+                path.write_text("EVENTS,FrameTime\n,8\n" + suffix)
+                with self.assertRaisesRegex(RuntimeError, "footer"):
+                    read_profile(path)
+
+    def test_event_named_events_is_not_a_footer(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "capture.csv"
-            path.write_text("EVENTS,FrameTime\n,nan\n")
-            with self.assertRaisesRegex(RuntimeError, "non-finite"):
-                read_profile(path)
+            path.write_text("EVENTS,FrameTime\nEVENTS,8\n")
+            frames, _ = read_profile(path)
+            self.assertEqual(frames, [8])
+
+    def test_interior_window_uses_corresponding_thread_timings(self):
+        frames = [1.0] * 80 + [20.0] * 80 + [1.0] * 80
+        timings = ([{"GameThreadTime": 0.0}] * 80 +
+                   [{"GameThreadTime": 17.0}] * 80 +
+                   [{"GameThreadTime": 0.0}] * 80)
+        worst, _, _, means = profile_statistics(frames, timings)
+        self.assertEqual(worst, 1600.0)
+        self.assertEqual(means, {"GameThreadTime": 17.0})
+
+    def test_exact_80_fps_window_passes_and_slower_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "capture.csv"
+            session = Session.__new__(Session)
+            session.text = {"1": f"Writing CSV to file : {path}\n"}
+            session.note = lambda message: None
+            path.write_text("EVENTS,FrameTime\n" + ",12.5\n" * 1600)
+            session.profile()
+            path.write_text("EVENTS,FrameTime\n" + ",12.5\n" * 1599 + ",12.501\n")
+            with self.assertRaisesRegex(RuntimeError, "below 80 FPS"):
+                session.profile()
 
 
 if __name__ == "__main__":

@@ -33,15 +33,27 @@ def read_profile(csv_file):
         if "FrameTime" not in keys:
             raise RuntimeError("CSV has no FrameTime column")
         frames, timings = [], []
+        footer_started = footer_complete = False
         for row in reader:
-            if row.get("EVENTS") in ("EVENTS", "[HasHeaderRowAtEnd]"):
-                break
-            value = row.get(keys["FrameTime"])
-            if not value or float(value) <= 0:
+            event = row.get("EVENTS")
+            # Unreal CSV may append an exact repeat of the header, followed by a
+            # [HasHeaderRowAtEnd] metadata record. Neither is a gameplay frame.
+            repeated_header = all(row.get(key) == key for key in reader.fieldnames)
+            if not footer_started and repeated_header:
+                footer_started = True
                 continue
-            frame = float(value)
-            if not math.isfinite(frame):
-                raise RuntimeError("non-finite FrameTime in CSV")
+            if event == "[HasHeaderRowAtEnd]" and not row.get(keys["FrameTime"]) and not footer_complete:
+                footer_started = footer_complete = True
+                continue
+            if footer_started:
+                raise RuntimeError(f"unexpected CSV row after footer at line {reader.line_num}")
+            value = row.get(keys["FrameTime"])
+            try:
+                frame = float(value)
+            except (TypeError, ValueError):
+                raise RuntimeError(f"missing or invalid FrameTime at CSV line {reader.line_num}") from None
+            if not math.isfinite(frame) or frame <= 0:
+                raise RuntimeError(f"nonpositive or non-finite FrameTime at CSV line {reader.line_num}")
             frames.append(frame)
             sample = {}
             for name in THREAD_TIMINGS:
@@ -53,6 +65,8 @@ def read_profile(csv_file):
                 except (ValueError, TypeError):
                     pass
             timings.append(sample)
+        if footer_started and not footer_complete:
+            raise RuntimeError("incomplete CSV footer")
     return frames, timings
 
 
