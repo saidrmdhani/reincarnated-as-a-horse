@@ -72,6 +72,10 @@ if (C.found) { /* C.centreX/Y, C.tangentX/Y (downstream), C.halfWidth, C.depth, 
 
 `course::Hydrology::rock` is a `course::Substrate { hardness, exposure }`. Today it holds a constant (0.5, 0.3), or values from the planet cell (stone and sediment) through `fromPlanet`. When Strata lands, fill it from Strata's query at the field centre, in `WatercourseArt::HydrologyFor`. The network reads only `hardness` so far: harder rock gives the chute above the falls steeper banks. `exposure` is carried for Strata but not used yet.
 
+### Upheaval (#42): wrapping the network and filtering its flow
+
+A slice that wraps the network's ground in the field registers `UWatercourseFeature::SetUnwrap`, so the network still counts as applied under it, and may edit the flow every peer shows with `SetFlowFilter` (call `Refilter` when its edits change). Upheaval uses them to dry a reach below a landslide's dam. The water state and its digest are unchanged; `ChannelAt`, `WaterAt` and the water actor see the filtered flow.
+
 ### Shared hooks
 
 These come in separate commits, and each module's own tests are unchanged:
