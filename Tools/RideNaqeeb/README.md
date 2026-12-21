@@ -45,3 +45,32 @@ gallop remains selected through its correction scenario.
 
 With `-CoyoteCorrections`, the probe forces server corrections and requires each
 rider to replay a saved spin move successfully.
+
+## Controller checks
+
+The controller probe sends simulated stick and button events to riders on both
+server types. It checks the dead zone, movement, gait, jump and spin, camera
+look and view cycling, menu suppression, and switching between input devices.
+These checks do not replace a test with a physical controller.
+
+```sh
+./Tools/verify.sh --slice HorseGame.RideNaqeeb --probe "GamepadRideProbe" --probe "--listen GamepadRideProbe" --probe "MouseRideProbe" --no-perf
+PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=5 -ini:GameUserSettings:[Riding]:InvertStickLook=True -ExpectInvertedStick" ./Tools/verify.sh --slice HorseGame.RideNaqeeb --probe "GamepadRideProbe" --probe "--listen GamepadRideProbe" --no-perf
+PROBE_FPS=240 EXTRA_ARGS="-ProbeKeyboardJump" ./Tools/verify.sh --slice HorseGame.RideNaqeeb --probe "GamepadRideProbe" --no-perf
+FEATURES="PaddockField,MeadowLight,MeadowBackdrop,GamepadRideProbe" CLIENT_ARGS="-GamepadViews" ./Tools/perf-check.sh
+```
+
+The optional last command captures views under `ValidationCaptures/Local/GamepadRide`.
+Screenshot readback can hitch, so measure gameplay performance separately without
+`-GamepadViews`.
+
+Local controller vibration accompanies landings with a meaningful downward speed.
+The Settings strength applies to the pulse and can be set to zero. Short movement
+correction echoes do not create new pulses, and losing input stops an active pulse.
+These probes check feedback requests on the local rider and absence on peers; they
+do not establish whether a particular physical controller supports vibration.
+
+```sh
+EXTRA_ARGS=-CheckRumble ./Tools/verify.sh --slice HorseGame.GameFeelFeedback --probe 'GamepadRideProbe' --probe '--listen GamepadRideProbe' --no-perf
+EXTRA_ARGS='-ini:GameUserSettings:[Feedback]:Rumble=0 -CheckRumbleOff' ./Tools/verify.sh --slice HorseGame.GameFeelFeedback --probe 'GamepadRideProbe' --probe '--listen GamepadRideProbe' --no-perf
+```

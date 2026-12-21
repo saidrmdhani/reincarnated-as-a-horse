@@ -31,6 +31,7 @@ void USpinJump::BeginPlay()
     TakeoffZ = Horse->GetActorLocation().Z;
     Horse->MovementModeChangedDelegate.AddDynamic(this, &USpinJump::MovementChanged);
     Horse->CoyoteJumped.AddUObject(this, &USpinJump::CoyoteTakeoff);
+    Horse->JumpInputPressed.AddUObject(this, &USpinJump::QueueTap);
     auto* Move = CastChecked<URidingMovement>(Horse->GetCharacterMovement());
     Move->ServerSpinMove.AddUObject(this, &USpinJump::ServerMoveBoost);
     Move->ReplaySpinMove.AddUObject(this, &USpinJump::ReplayMoveBoost);
@@ -65,6 +66,11 @@ void USpinJump::ProcessPendingTap()
         bTapPending = false;
         PressSpace();
     }
+}
+
+void USpinJump::QueueTap()
+{
+    bTapPending = true;
 }
 
 double USpinJump::TakeoffClock() const
@@ -147,11 +153,11 @@ void USpinJump::TickComponent(float Delta, ELevelTick Type, FActorComponentTickF
 {
     Super::TickComponent(Delta, Type, Tick);
     auto* Horse = CastChecked<AHorseRunner>(GetOwner());
-    // Read Space exactly where the foundation does, so every jump tap is seen.
-    bTapPending = false;
+    // The horse samples each edge once. Drop it if controls become unavailable
+    // before the movement component can process it.
     if (Horse->IsLocallyControlled())
-        if (auto* PC = Cast<APlayerController>(Horse->GetController()); PC && PC->WasInputKeyJustPressed(EKeys::SpaceBar))
-            bTapPending = !PC->bShowMouseCursor && !PC->IsMoveInputIgnored();
+        if (!FRidingInput::Active(Cast<APlayerController>(Horse->GetController())) || Horse->GetCharacterMovement()->MovementMode == MOVE_None)
+            bTapPending = false;
 
     if (GetNetMode() == NM_DedicatedServer)
         return;

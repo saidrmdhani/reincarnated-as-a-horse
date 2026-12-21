@@ -153,6 +153,32 @@ void UHorseGaze::TickComponent(float Delta, ELevelTick Type, FActorComponentTick
         Pose(*Horse, Delta);
 }
 
+void UHorseGaze::UpdateIntent(const FHorseGazeInput& Input)
+{
+    if (Input.bHold)
+    {
+        // A quick re-press can arrive before the pending release was sent.
+        // Keep LastSent until the server actually receives a new request.
+        if (!bHeld && !bOwned)
+        {
+            // Pick up a look the server is holding instead of snapping to straight ahead.
+            Intent = Target();
+            LastSent = FHorseGazeAim::From(Intent);
+        }
+        else if (!bWaiting && Aim != LastSent)
+        {
+            // The server held a new look while the button was down. Carry on from it.
+            Intent = Aim.ToAim();
+            LastSent = Aim;
+        }
+        bOwned = true;
+        Intent = horsegaze::steer(Intent, Input.Mouse.X, Input.Mouse.Y);
+    }
+    else
+        Intent = {};
+    bHeld = Input.bHold;
+}
+
 void UHorseGaze::Steer(AHorseRunner& Horse, float Delta)
 {
     auto* PC = Cast<APlayerController>(Horse.GetController());
@@ -185,26 +211,7 @@ void UHorseGaze::Steer(AHorseRunner& Horse, float Delta)
     if (bWaiting && SentAge > HorseGazeAckSeconds)
         bWaiting = false;
 
-    if (Input.bHold)
-    {
-        if (!bHeld)
-        {
-            // Pick up a look the server is holding instead of snapping to straight ahead.
-            Intent = Target();
-            LastSent = FHorseGazeAim::From(Intent);
-        }
-        else if (!bWaiting && Aim != LastSent)
-        {
-            // The server held a new look while the button was down. Carry on from it.
-            Intent = Aim.ToAim();
-            LastSent = Aim;
-        }
-        bOwned = true;
-        Intent = horsegaze::steer(Intent, Input.Mouse.X, Input.Mouse.Y);
-    }
-    else
-        Intent = {};
-    bHeld = Input.bHold;
+    UpdateIntent(Input);
 
     // Send whole degrees, at most SendInterval apart, only when the rider's own look changed. The
     // latest change always goes. A rider who never touches the look leaves a server hold alone.

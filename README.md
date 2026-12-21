@@ -21,6 +21,17 @@ Install Unreal Engine 5.9, Visual Studio Build Tools with the C++ toolchain and 
 
 If Unreal Engine 5.9 has no machine-wide registry entry, set `UE_ROOT` or pass `-EngineRoot` with the path to your trusted installation directory containing `Engine`. The `play` command opens standalone Pine Valley and accepts extra editor flags via `-UnrealArgs`. The multiplayer and verification commands below use Linux.
 
+## Build and play on macOS
+
+Install Unreal Engine 5.9 from the Epic Games Launcher and Xcode, then add Xcode's Metal shader compiler with `xcodebuild -downloadComponent MetalToolchain`. Close the editor before building. From the repository root, run:
+
+```sh
+./Tools/mac.sh build
+./Tools/mac.sh play
+```
+
+Set `UE_ROOT` if Unreal Engine 5.9 is installed outside `/Users/Shared/Epic Games/UE_5.9`. `play` opens standalone Pine Valley. `host`, `join [HOST:PORT]` and `run` work like the `server.sh` commands below. The first launch can stay black for several minutes while macOS checks the engine libraries and Unreal compiles shaders. Run `./Tools/mac.sh progress` in another terminal to follow it. The verification commands below use Linux.
+
 ## Run local multiplayer
 
 Use the Linux Unreal Engine 5.9 installation. Set `UE_ROOT` if the installation is outside `~/.local/opt/UnrealEngine-5.9.0`. From the repository root, build once and start the dedicated server.
@@ -33,6 +44,10 @@ Use the Linux Unreal Engine 5.9 installation. Set `UE_ROOT` if the installation 
 Run `./Tools/server.sh join` in a separate terminal for each player. Move the mouse to turn. W and S move forward and backward, A and D sidestep, and Space jumps. Use 1–4 for walk, trot, canter and gallop. Hold Shift to gallop or Ctrl to walk, then release to return to the selected gait.
 
 Hold Alt to look around without turning. Scroll to zoom and press F5 to cycle through chase, first person and front views. For the original camera and steering, choose Esc → Settings → Riding → Classic. In Classic, hold W to move, A or D to steer while moving, and S to brake.
+
+For riding with a gamepad, use the left stick to move and the right stick to look. D-pad up and down change gait, the bottom face button jumps (tap twice for a spin jump), and clicking the right stick changes view. The menu button opens the trail menu; use the D-pad or left stick to navigate, bottom button to choose and right button to go back. Stick dead zone, look speed and vertical inversion are in Settings. In the Paddock, click the left stick to see the [controller guide](Tools/Paddock/README.md). Other feature controls may still require a keyboard and mouse.
+
+Supported controllers vibrate on landings and successful Paddock kicks. Adjust controller vibration in Settings, including 0% to turn it off.
 
 The server runs through UnrealEditor in headless server mode and binds to loopback on UDP 7777. For a trusted LAN, set `BIND` to the host's LAN IP when starting the server and use `./Tools/server.sh join HOST_IP:7777` from another machine with the same build. Set `PORT` to change the port. Stop the server with Ctrl+C. Sessions are temporary and have no account authentication.
 

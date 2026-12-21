@@ -496,7 +496,7 @@ inline Verdict advance(State& s, const Event& e)
 class Ledger
 {
 public:
-    explicit Ledger(Site site) : site_(site) {}
+    explicit Ledger(Site site) : site_(site), historyHash_(genfield::mix(site.id ^ kVersion)) {}
 
     // Server proposals. Accepted ones are appended with the next sequence number; refused ones
     // change nothing. `tick` is clamped to the last event's, so a restarted clock never reorders.
@@ -508,7 +508,11 @@ public:
     {
         const Verdict v = advance(state_, e);
         if (v == Verdict::Accepted)
+        {
             history_.push_back(e);
+            for (uint64_t value : {e.seq, e.tick, uint64_t(e.action), uint64_t(e.cause), uint64_t(e.actor)})
+                historyHash_ = genfield::mix(historyHash_ ^ value);
+        }
         return v;
     }
 
@@ -533,10 +537,7 @@ public:
     // Site, state and history: equal on every peer that holds the same bridge.
     uint64_t digest() const
     {
-        uint64_t h = genfield::mix(site_.id ^ kVersion);
-        for (const Event& e : history_)
-            for (uint64_t v : {e.seq, e.tick, uint64_t(e.action), uint64_t(e.cause), uint64_t(e.actor)})
-                h = genfield::mix(h ^ v);
+        uint64_t h = historyHash_;
         for (uint64_t v : {uint64_t(state_.phase), uint64_t(state_.generation), state_.debrisSeq})
             h = genfield::mix(h ^ v);
         return h;
@@ -551,6 +552,7 @@ private:
     Site site_;
     State state_;
     std::vector<Event> history_;
+    uint64_t historyHash_;
 };
 
 // Disaster weather on the site for one day: a flood or storm takes a standing span with

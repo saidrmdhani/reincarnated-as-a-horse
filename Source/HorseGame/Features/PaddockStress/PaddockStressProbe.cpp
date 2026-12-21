@@ -1,5 +1,6 @@
 #include "Features/PaddockStress/PaddockStressProbe.h"
 #include "Features/BiomeRecipes/BiomeRecipesActor.h"
+#include "Features/GameFeelFeedback/GameFeelFeedback.h"
 #include "Features/PaddockField/PaddockField.h"
 #include "Features/PaddockExpression/PaddockExpression.h"
 #include "Features/PaddockFlop/PaddockFlop.h"
@@ -11,6 +12,7 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/PlayerController.h"
+#include "InputKeyEventArgs.h"
 #include "Net/UnrealNetwork.h"
 #include "Pasture.h"
 #include "Misc/App.h"
@@ -120,13 +122,35 @@ void UPaddockStressProbe::Drive(AHorseRunner& Self, float Delta)
         CSV_EVENT_GLOBAL(TEXT("PaddockLive"));
     }
     auto Cross = [&](double At) { return Previous < At && Time >= At; };
-    if (Cross(.2))
+    const bool Gamepad = FParse::Param(FCommandLine::Get(), TEXT("PaddockGamepad"));
+    const bool CheckRumble = Gamepad && FParse::Param(FCommandLine::Get(), TEXT("CheckRumble"));
+    auto* PC = CastChecked<APlayerController>(Self.GetController());
+    auto Key = [&](FKey K, EInputEvent E)
+    {
+        PC->InputKey(FInputKeyEventArgs::CreateSimulated(K, E, E == IE_Pressed ? 1 : 0));
+    };
+    auto Hold = [&](FKey K, double From, double Until)
+    {
+        if (Cross(From)) Key(K, IE_Pressed);
+        if (Cross(Until)) Key(K, IE_Released);
+    };
+    auto Tap = [&](FKey K, double At) { Hold(K, At, At + .12); };
+    auto Modified = [&](FKey K, double At)
+    {
+        Hold(EKeys::Gamepad_Special_Left, At - .15, At + .3);
+        Tap(K, At);
+    };
+    if (Gamepad)
+        Hold(Lane % 2 ? EKeys::Gamepad_RightTrigger : EKeys::Gamepad_LeftTrigger, .2, 1.3);
+    else if (Cross(.2))
         Voice->SetGaze(Lane % 2 ? 1 : -1);
-    if (Cross(1.3))
+    if (!Gamepad && Cross(1.3))
         Voice->SetGaze(0);
     if (Lane < 2)
     {
-        if (Cross(.65))
+        if (Gamepad)
+            Tap(EKeys::Gamepad_FaceButton_Left, .65);
+        else if (Cross(.65))
             Grip->Bite();
         bGrip |= Grip->Held() != nullptr;
         if (Time > 1.5 && Time < (Lane ? 3.6 : 6.))
@@ -134,35 +158,70 @@ void UPaddockStressProbe::Drive(AHorseRunner& Self, float Delta)
             Self.RequestGait(EHorseGait::Walk);
             Self.AddMovementInput(FVector::ForwardVector);
         }
-        if (Cross(Lane ? 2. : 5.))
+        if (Gamepad)
+            Hold(EKeys::Gamepad_LeftShoulder, Lane ? 2. : 5., Lane ? 3. : 6.);
+        else if (Cross(Lane ? 2. : 5.))
             Voice->BeginCall();
-        if (Cross(Lane ? 3. : 6.))
+        if (!Gamepad && Cross(Lane ? 3. : 6.))
             Voice->FinishCall();
         if (Time > 6.6 && Time < 8. && Voice->CallsHeard() == 1)
             bDropped |= bGrip && !Grip->Held();
     }
     else
     {
-        if (Lane == 3 && Cross(.6))
-            Body->RequestLaunch();
-        if (Lane == 2 && Cross(1.6))
-            Voice->Kick();
+        if (Lane == 3)
+        {
+            if (Gamepad) Tap(EKeys::Gamepad_DPad_Right, .6);
+            else if (Cross(.6)) Body->RequestLaunch();
+        }
+        if (Lane == 2)
+        {
+            if (CheckRumble)
+            {
+                const auto* Feedback = Self.FindComponentByClass<UGameFeelFeedback>();
+                if (!Feedback)
+                    return Fail(TEXT("local feedback component missing"));
+                if (Time > 1.2 && Time < 1.6 && !bPulseBaseline)
+                {
+                    BeforeKick = Feedback->PulseCount();
+                    bPulseBaseline = true;
+                }
+                if (Time > 1.6 && Time < 3.5 && bPulseBaseline)
+                    bKickPulse |= Feedback->PulseCount() > BeforeKick;
+            }
+            if (Gamepad) Tap(EKeys::Gamepad_FaceButton_Top, 1.6);
+            else if (Cross(1.6)) Voice->Kick();
+        }
         if (Lane == 3 && Body->IsDown() && Self.GetActorLocation().Z > 140)
             bLaunched = true;
-        if (Lane == 3 && Cross(4.1))
-            Body->RequestFlop();
-        if (Lane == 2 && Cross(3.6))
-            Grip->Bite(); // Nothing offered in front.
+        if (Lane == 3)
+        {
+            if (Gamepad) Tap(EKeys::Gamepad_RightShoulder, 4.1);
+            else if (Cross(4.1)) Body->RequestFlop();
+        }
+        if (Lane == 2)
+        {
+            if (Gamepad) Tap(EKeys::Gamepad_FaceButton_Left, 3.6);
+            else if (Cross(3.6)) Grip->Bite(); // Nothing offered in front.
+        }
         if (Lane == 2 && Cross(4.6) && Grip->Held())
             return Fail(TEXT("unoffered grip accepted"));
-        if (Cross(6.1))
+        if (Gamepad)
+            Modified(EKeys::Gamepad_DPad_Left, 6.1);
+        else if (Cross(6.1))
             Grip->Rescue(false);
     }
-    if (Lane == 0 && Cross(7.))
-        Grip->Vote(true);
+    if (Lane == 0)
+    {
+        if (Gamepad) Modified(EKeys::Gamepad_DPad_Up, 7.);
+        else if (Cross(7.)) Grip->Vote(true);
+    }
     bSawVote |= Grip->Voting();
-    if (Lane == 1 && Cross(8.3))
-        Grip->Vote(false);
+    if (Lane == 1)
+    {
+        if (Gamepad) Modified(EKeys::Gamepad_DPad_Down, 8.3);
+        else if (Cross(8.3)) Grip->Vote(false);
+    }
     if (Time > 9 && Time < 11)
         bVeto |= bSawVote && !Grip->Voting() && Grip->Generation() == 1;
     if (Time > 8.8 && Time < 12.4)
@@ -174,12 +233,16 @@ void UPaddockStressProbe::Drive(AHorseRunner& Self, float Delta)
         if (Cross(10.4))
             Self.StopJumping();
     }
-    if (Cross(12.6))
+    if (Gamepad)
+        Tap(EKeys::Gamepad_RightShoulder, 12.6);
+    else if (Cross(12.6))
         Body->RequestFlop();
-    if (Cross(13.3) && Lane == 0)
+    if (Gamepad)
+        Modified(EKeys::Gamepad_DPad_Up, Lane == 0 ? 13.3 : 14.7);
+    else if ((Cross(13.3) && Lane == 0) || (Lane != 0 && Cross(14.7)))
         Grip->Vote(true);
-    if (Lane != 0 && Cross(14.7))
-        Grip->Vote(true);
+    if (Gamepad && FParse::Param(FCommandLine::Get(), TEXT("PaddockViews")))
+        Tap(EKeys::Gamepad_LeftThumbstick, 16.5);
     if (Time > 15.5 && Grip->Generation() == 2 && !Grip->Held() && !Body->IsDown() && !Grip->Voting())
     {
         if (!bUpright)
@@ -192,14 +255,15 @@ void UPaddockStressProbe::Drive(AHorseRunner& Self, float Delta)
     if (FApp::CanEverRender() && FParse::Param(FCommandLine::Get(), TEXT("PaddockViews")) &&
         (Cross(1.4) || Cross(2.4) || Cross(11.7) || Cross(17.8)))
         FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() /
-            TEXT("ValidationCaptures/Local") / FString::Printf(TEXT("Paddock-%d.png"), int32(Time))), false, false);
+            TEXT("ValidationCaptures/Local") / FString::Printf(TEXT("Paddock-%d.png"), int32(Time))), true, true);
     Previous = Time;
     if (Time > 23)
     {
         bDone = true;
         const FString Result = FString::Printf(TEXT("lane=%d grip=%d drop=%d launch=%d veto=%d reset=%d recovered=%d"),
             Lane, bGrip, bDropped, bLaunched, bVeto, bUpright, bRecovered);
-        if (!bVeto || !bRecovered || (Lane < 2 && !bDropped) || (Lane == 3 && !bLaunched))
+        if (!bVeto || !bRecovered || (Lane < 2 && !bDropped) || (Lane == 3 && !bLaunched) ||
+            (CheckRumble && Lane == 2 && !bKickPulse))
             Fail(Result);
         else
             Pass(Result);

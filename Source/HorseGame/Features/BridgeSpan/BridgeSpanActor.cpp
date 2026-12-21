@@ -216,7 +216,11 @@ void ABridgeSpanActor::ServerStart(AGenerationField& Field, const stream::Ground
     Ledger.emplace(Found.site);
     // Restore the saved history before any collision exists, so the first parts placed are the
     // restored ones: never the unbuilt site for a frame, never a span that was lost.
-    const FString Path = SavePath();
+    FString Path = SavePath();
+    // Import a matching seed-only save. Leave it intact for other sites and older builds.
+    const bool bLegacy = !Path.IsEmpty() && Request.File.IsEmpty() && !IFileManager::Get().FileExists(*Path);
+    if (bLegacy)
+        Path = FPaths::ProjectSavedDir() / FString::Printf(TEXT("BridgeSpan-%llu.txt"), static_cast<unsigned long long>(Field.Definition().seed));
     FString Text;
     if (!Path.IsEmpty() && FFileHelper::LoadFileToString(Text, *Path))
     {
@@ -225,14 +229,23 @@ void ABridgeSpanActor::ServerStart(AGenerationField& Field, const stream::Ground
         if (Loaded)
         {
             Ledger = std::move(Loaded);
+            if (bLegacy)
+                SaveLedger();
             UE_LOG(LogTemp, Display, TEXT("BridgeSpan loaded %d events from %s"), HistoryLength(), *Path);
         }
         else
         {
-            // Keep the refused file for inspection instead of overwriting it with the next save.
-            const FString Aside = Path + TEXT(".refused");
-            IFileManager::Get().Move(*Aside, *Path);
-            UE_LOG(LogTemp, Warning, TEXT("BridgeSpan file %s refused (%s); moved to %s, starting unbuilt"), *Path, UTF8_TO_TCHAR(Why.c_str()), *Aside);
+            if (bLegacy)
+            {
+                UE_LOG(LogTemp, Display, TEXT("BridgeSpan skipped legacy %s (%s)"), *Path, UTF8_TO_TCHAR(Why.c_str()));
+            }
+            else
+            {
+                // Keep the refused file for inspection instead of overwriting it with the next save.
+                const FString Aside = Path + TEXT(".refused");
+                IFileManager::Get().Move(*Aside, *Path);
+                UE_LOG(LogTemp, Warning, TEXT("BridgeSpan file %s refused (%s); moved to %s, starting unbuilt"), *Path, UTF8_TO_TCHAR(Why.c_str()), *Aside);
+            }
         }
     }
     else
@@ -327,7 +340,8 @@ FString ABridgeSpanActor::SavePath() const
     if (!Request.File.IsEmpty())
         return Request.File;
     const AGenerationField* Field = AGenerationField::Find(GetWorld());
-    return FPaths::ProjectSavedDir() / FString::Printf(TEXT("BridgeSpan-%llu.txt"), static_cast<unsigned long long>(Field ? Field->Definition().seed : 0));
+    return FPaths::ProjectSavedDir() / FString::Printf(TEXT("BridgeSpan-%llu-%016llx.txt"),
+        static_cast<unsigned long long>(Field ? Field->Definition().seed : 0), static_cast<unsigned long long>(Ledger->site().id));
 }
 
 void ABridgeSpanActor::SaveLedger() const

@@ -318,9 +318,17 @@ void replayIsDeterministic()
     if (replayed)
     {
         bridgespan::Ledger step(x.site);
+        uint64_t prefix = genfield::mix(x.site.id ^ bridgespan::kVersion);
         for (const auto& e : a.history())
         {
             step.append(e);
+            for (uint64_t v : {e.seq, e.tick, uint64_t(e.action), uint64_t(e.cause), uint64_t(e.actor)})
+                prefix = genfield::mix(prefix ^ v);
+            uint64_t expected = prefix;
+            for (uint64_t v : {uint64_t(step.state().phase), uint64_t(step.state().generation), step.state().debrisSeq})
+                expected = genfield::mix(expected ^ v);
+            expect(step.digest() == expected, "incremental digest preserves the wire format");
+            expect(step.append(e) != bridgespan::Verdict::Accepted && step.digest() == expected, "duplicate leaves digest intact");
             const auto parts = bridgespan::parts(x.built.field, x.site, step.state(), 0);
             const bool deck = !ofKind(parts, Kind::Deck).empty(), debris = !ofKind(parts, Kind::Debris).empty();
             if (deck != step.state().standing() || debris != (step.state().phase == bridgespan::Phase::Missing))

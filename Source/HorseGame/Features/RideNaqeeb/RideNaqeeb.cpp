@@ -279,6 +279,7 @@ void UNaqeebMesh::PositionCamera(AHorseRunner& Horse, Riding::FFollow& State, fl
         Boom->SetRelativeRotation(FRotator(-16, 28 + State.YawOffset, 0));
     const FQuat Rotation = Boom->GetComponentQuat();
     FVector Origin = Boom->GetComponentLocation() + Boom->TargetOffset;
+    const FVector Pivot = Origin;
     const FVector Arm = -Rotation.GetForwardVector() * Boom->TargetArmLength;
     // Keep the eye above the poll, independent of head bob and spin tricks.
     // Sweep up from the same safe pivot even under overhanging branches.
@@ -286,6 +287,23 @@ void UNaqeebMesh::PositionCamera(AHorseRunner& Horse, Riding::FFollow& State, fl
     const float LagScale = Input.Mouse ? FMath::Clamp(Input.Distance / 570.f, .4f, 1.f) : 1.f;
     const FVector Ray = Eyes ? Horse.GetActorForwardVector() * 22 + FVector(0, 0, 134)
                              : Arm + State.Offset * LagScale + FVector(0, 0, Dip);
+    if (!Eyes)
+    {
+        // When looking up, the backward arm points toward the ground. Raise
+        // the pivot enough to keep a useful chase distance, but sweep that
+        // lift too so it cannot move through a low ceiling.
+        const float PivotHeight = Horse.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + Boom->TargetOffset.Z;
+        const float Allowance = FMath::Max(0.f, PivotHeight - Boom->ProbeSize - 25.f);
+        const float Wanted = FMath::Clamp(float(-Ray.Z) - Allowance, 0.f, 600.f);
+        State.CameraLift = Wanted > State.CameraLift ? Wanted : Riding::Ease(State.CameraLift, Wanted, 9, Delta);
+        if (State.CameraLift > 0)
+        {
+            FHitResult Up;
+            Horse.GetWorld()->SweepSingleByChannel(Up, Origin, Origin + FVector(0, 0, State.CameraLift), FQuat::Identity,
+                ECC_Camera, FCollisionShape::MakeSphere(Boom->ProbeSize), FCollisionQueryParams(SCENE_QUERY_STAT(RidingCameraLift), true, &Horse));
+            Origin.Z += State.CameraLift * (Up.bBlockingHit ? Up.Time : 1.f);
+        }
+    }
     // A wider sweep anticipates the edge of a trunk or a cabin. Never
     // interpolate through the inner safety sphere, even on a camera cut.
     auto Sweep = [&](float Radius)
@@ -295,7 +313,6 @@ void UNaqeebMesh::PositionCamera(AHorseRunner& Horse, Riding::FFollow& State, fl
             FCollisionShape::MakeSphere(Radius), FCollisionQueryParams(SCENE_QUERY_STAT(RidingCamera), true, &Horse));
         return Hit;
     };
-    const FVector Pivot = Origin;
     FHitResult Safe = Sweep(Boom->ProbeSize);
     // Camera-only scenery can enclose the pivot. Resolve the sphere first,
     // then check the entire displaced path again, including on a cut.

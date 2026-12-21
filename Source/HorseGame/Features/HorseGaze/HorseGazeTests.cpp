@@ -27,6 +27,15 @@ bool FHorseGazeRules::RunTest(const FString& Parameters)
     TestEqual(TEXT("Whole degrees"), int32(FHorseGazeAim::From({12.6, 0}).Yaw), 13);
     TestTrue(TEXT("The arc fits the wire"), horsegaze::kMaxYaw <= 127 && -horsegaze::kMinPitch <= 128);
     TestTrue(TEXT("The rider sends often enough to follow a sweep"), UHorseGaze::SendInterval <= .1f);
+    auto* Gaze = NewObject<UHorseGaze>();
+    Gaze->bHeld = Gaze->bOwned = Gaze->bWaiting = true;
+    Gaze->LastSent = FHorseGazeAim::From({40, 0});
+    Gaze->UpdateIntent({});
+    FHorseGazeInput Press;
+    Press.bHold = true;
+    Gaze->UpdateIntent(Press);
+    TestEqual(TEXT("Re-press preserves the last transmitted yaw"), int32(Gaze->LastSent.Yaw), 40);
+    TestTrue(TEXT("Neutral is still due"), FHorseGazeAim::From(Gaze->Intent) != Gaze->LastSent);
     return true;
 }
 

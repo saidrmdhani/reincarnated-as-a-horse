@@ -564,6 +564,39 @@ bool FRideObstruction::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRideLookUp, "HorseGame.RideNaqeeb.LookUpCamera", RidingFlags)
+bool FRideLookUp::RunTest(const FString&)
+{
+    FRidingWorld S;
+    S.World->GetSubsystem<URideNaqeebFeature>()->HorseReady(*S.Horse);
+    S.Horse->RidingInput.Mouse = true;
+    S.Horse->RidingInput.Pitch = 30;
+    S.Horse->RidingInput.Distance = 570;
+    auto* Boom = S.Horse->GetBoom();
+    Riding::FFollow Follow;
+    for (int32 I = 0; I < 60; ++I)
+    {
+        UNaqeebMesh::PositionCamera(*S.Horse, Follow, 0, 1.f / 60);
+        Boom->TickComponent(1.f / 60, LEVELTICK_All, &Boom->PrimaryComponentTick);
+    }
+    const FVector Eye = Boom->GetSocketLocation(USpringArmComponent::SocketName);
+    AddInfo(FString::Printf(TEXT("Look-up camera %s, lift %.2f, reach %.2f"), *Eye.ToString(), Follow.CameraLift, Follow.Reach));
+    TestTrue(TEXT("Looking up keeps the camera clear of the ground"), Eye.Z > 25);
+    TestTrue(TEXT("Looking up retains space behind the horse"), FVector::Dist2D(Eye, S.Horse->GetActorLocation()) > 250);
+    S.Box({0, 0, 260}, {1000, 1000, 10});
+    for (int32 I = 0; I < 60; ++I)
+    {
+        UNaqeebMesh::PositionCamera(*S.Horse, Follow, 0, 1.f / 60);
+        Boom->TickComponent(1.f / 60, LEVELTICK_All, &Boom->PrimaryComponentTick);
+    }
+    const FVector UnderRoof = Boom->GetSocketLocation(USpringArmComponent::SocketName);
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(LookUpCameraTest), true, S.Horse);
+    TestTrue(TEXT("Pivot lift stays below an overhead obstacle"), UnderRoof.Z < 240);
+    TestFalse(TEXT("Camera remains outside the ground and roof"), S.World->OverlapBlockingTestByChannel(
+        UnderRoof, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(Boom->ProbeSize - 2), Query));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRideLandingWindow, "HorseGame.RideNaqeeb.LandingWindow", RidingFlags)
 bool FRideLandingWindow::RunTest(const FString&)
 {

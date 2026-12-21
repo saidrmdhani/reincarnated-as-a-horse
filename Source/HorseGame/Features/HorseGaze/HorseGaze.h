@@ -115,6 +115,8 @@ private:
     UFUNCTION()
     void OnRep_Aim();
 
+    friend class FHorseGazeRules;
+    void UpdateIntent(const FHorseGazeInput& Input);
     void Steer(AHorseRunner& Horse, float Delta);
     void Pose(AHorseRunner& Horse, float Delta);
 

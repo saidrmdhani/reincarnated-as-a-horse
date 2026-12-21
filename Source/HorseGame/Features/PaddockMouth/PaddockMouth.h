@@ -7,10 +7,12 @@
 
 class STextBlock;
 class SWidget;
+class APlayerController;
 
 namespace Paddock
 {
 bool InputActive(AHorseRunner& Horse);
+bool InterruptPressed(const APlayerController& Player);
 void Release(AHorseRunner& Horse);
 bool Down(AHorseRunner& Horse);
 uint32 Epoch(AHorseRunner& Horse);

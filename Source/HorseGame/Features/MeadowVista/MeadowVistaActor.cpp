@@ -199,7 +199,7 @@ void AMeadowLight::BeginPlay()
         S.bOverride_ColorGammaShadows = true;
         S.ColorGammaShadows = FVector4(1.04f, 1.07f, 1.14f, 1.f);
         World.RemovePostProcessVolume(Volume);
-        World.InsertPostProcessVolume(Volume);
+        World.AddPostProcessVolume(Volume);
     }
 }
 
