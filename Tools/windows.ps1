@@ -10,18 +10,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+if ($Action -eq 'build' -and $UnrealArgs.Count -gt 0) {
+    throw '-UnrealArgs is only supported by the play command.'
+}
+
 if (-not $EngineRoot) {
     $EngineRoot = Get-ItemPropertyValue -LiteralPath 'HKLM:\SOFTWARE\EpicGames\Unreal Engine\5.9' -Name InstalledDirectory -ErrorAction SilentlyContinue
-}
-if (-not $EngineRoot) {
-    $manifestDirectory = Join-Path $env:ProgramData 'Epic/EpicGamesLauncher/Data/Manifests'
-    foreach ($file in (Get-ChildItem -LiteralPath $manifestDirectory -Filter '*.item' -File -ErrorAction SilentlyContinue)) {
-        $manifest = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
-        if ($manifest.AppName -eq 'UE_5.9' -and -not $manifest.bIsIncompleteInstall) {
-            $EngineRoot = $manifest.InstallLocation
-            break
-        }
-    }
 }
 if (-not $EngineRoot) {
     throw 'Unreal Engine 5.9 was not found. Set UE_ROOT or pass -EngineRoot with the directory containing Engine.'

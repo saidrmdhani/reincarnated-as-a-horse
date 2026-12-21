@@ -19,7 +19,7 @@ Install Unreal Engine 5.9, Visual Studio Build Tools with the C++ toolchain and 
 .\Tools\windows.ps1 play
 ```
 
-The script uses the registered Unreal Engine 5.9 installation. For a custom installation, set `UE_ROOT` or pass `-EngineRoot` with the directory containing `Engine`. The `play` command opens standalone Pine Valley. The multiplayer and verification commands below use Linux.
+If Unreal Engine 5.9 has no machine-wide registry entry, set `UE_ROOT` or pass `-EngineRoot` with the path to your trusted installation directory containing `Engine`. The `play` command opens standalone Pine Valley and accepts extra editor flags via `-UnrealArgs`. The multiplayer and verification commands below use Linux.
 
 ## Run local multiplayer
 
