@@ -29,6 +29,9 @@ HORSEGAME_API vista::Wind WindFrom(const TCHAR* CommandLine);
 HORSEGAME_API vista::Place PlaceFrom(const TCHAR* CommandLine);
 // Directional lights that render in this world: visible, registered and lighting the world.
 HORSEGAME_API int32 ActiveSuns(const UWorld* World);
+// Hands the backdrop a snow line (see vista::backdrop's capLine) and rebuilds any backdrop in the
+// world with it. An empty function restores the default caps.
+HORSEGAME_API void SetSnowLine(UWorld* World, std::function<double(double X, double Y, double Height)> Line);
 } // namespace MeadowVistaArt
 
 // The afternoon preset applied on one peer. It drives the map's own sun if it has one (the arena's
@@ -64,6 +67,7 @@ class AMeadowBackdrop : public AActor
 public:
     AMeadowBackdrop();
     virtual void BeginPlay() override;
+    void Rebuild();
 
 private:
     UPROPERTY()

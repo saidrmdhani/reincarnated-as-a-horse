@@ -9,6 +9,8 @@
 // The three parts stand alone: the light needs no farm, the farm no backdrop.
 #include "Features/GenerationField/Field.h"
 
+#include <functional>
+
 // Placement thresholds must round the same on every peer: no FMA contraction (DetMath.h).
 GENFIELD_EXACT_BEGIN
 
@@ -230,7 +232,11 @@ struct Tri
 
 inline constexpr double kRidgeRadius = 7600, kPeakRadius = 12500;
 
-inline std::vector<Tri> backdrop(uint64_t seed = 69, double sunAzimuth = afternoon(16).sunAzimuth)
+// capLine, when given, replaces each peak's random snow line with a share of its height (0.2-0.98)
+// from the peak's position and height, so a sibling such as AlpinePass (#41) can draw the snowline
+// it samples. Without it the backdrop is unchanged.
+inline std::vector<Tri> backdrop(uint64_t seed = 69, double sunAzimuth = afternoon(16).sunAzimuth,
+                                 const std::function<double(double x, double y, double height)>& capLine = {})
 {
     std::vector<Tri> out;
     genfield::Random r{genfield::mix(seed ^ 0x7669737461ull)};
@@ -255,7 +261,9 @@ inline std::vector<Tri> backdrop(uint64_t seed = 69, double sunAzimuth = afterno
         const double dist = kPeakRadius + 2500 * r.uniform(), height = 2600 + 2400 * r.uniform(), base = 2600 + 1400 * r.uniform();
         const double px = dist * genfield::dm::cos(az), py = dist * genfield::dm::sin(az);
         const double peak[3] = {px, py, height};
-        const double line = 0.55 + 0.25 * r.uniform();
+        double line = 0.55 + 0.25 * r.uniform();
+        if (capLine)
+            line = std::clamp(capLine(px, py, height), 0.2, 0.98);
         double foot[7][3], cap[7][3];
         for (int j = 0; j < 7; ++j)
         {
