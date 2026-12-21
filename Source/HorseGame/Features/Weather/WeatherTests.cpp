@@ -3,12 +3,12 @@
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
-using namespace Weather;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWeatherOrder, "HorseGame.Weather.StormArrivesInOrder",
                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 bool FWeatherOrder::RunTest(const FString&)
 {
+    using namespace Weather;
     const FCue In{EPreset::Clear, EPreset::Storm, 100, 60};
     const FAir Early = Air(In, 100 + 20);
     TestTrue(TEXT("Cloud and wind arrive before the first drop"), Early.Cloud > 0.4f && Early.Wind > 0.2f && Early.Rain < 0.05f);
@@ -27,6 +27,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWeatherGround, "HorseGame.Weather.GroundWetsAn
                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 bool FWeatherGround::RunTest(const FString&)
 {
+    using namespace Weather;
     const FCue Rain{EPreset::Clear, EPreset::Rain, 0, 30};
     const FGround Soon = Reconstruct(Rain, 40), Later = Reconstruct(Rain, 240);
     TestTrue(TEXT("Surfaces darken before puddles form"), Soon.Wet > 0.1f && Soon.Puddle < 0.05f);
@@ -48,6 +49,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWeatherSky, "HorseGame.Weather.SunAndLightning
                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 bool FWeatherSky::RunTest(const FString&)
 {
+    using namespace Weather;
     TestTrue(TEXT("Noon is high"), SunAngles(12.75f).X > 50);
     TestTrue(TEXT("Midnight is dark"), SunAngles(0).X < 0);
     TestTrue(TEXT("Golden hour is low"), SunAngles(18).X > 0 && SunAngles(18).X < 20);
@@ -69,6 +71,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWeatherCoat, "HorseGame.Weather.CoatTellsTheSt
                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 bool FWeatherCoat::RunTest(const FString&)
 {
+    using namespace Weather;
     auto Ride = [](FCoat Coat, const FExposure& E, float Seconds) {
         for (float T = 0; T < Seconds; T += 0.1f)
             Wear(Coat, E, 0.1f);

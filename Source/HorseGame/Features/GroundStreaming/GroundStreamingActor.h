@@ -24,8 +24,24 @@ struct FGroundStreamingOptions
     float ApplyBudgetMs = 8;      // -GroundApplyBudgetMs=8: the most one frame's tile applies may take, after warm-up.
     FString EditsFile;            // -GroundEditsFile=path: the server's saved edits; default Saved/GroundStreaming-edits-SEED.txt.
     bool bNoSave = false;         // -GroundNoSave: the server neither loads nor saves edits.
+    int32 PoolLimit = 96;         // -GroundPoolLimit=96: tile component sets kept for reuse before retired ones go.
 
     static FGroundStreamingOptions FromCommandLine(const TCHAR* CommandLine);
+};
+
+// Another feature's ground, streamed by this actor instead of the course (GlobeEntry). Register it
+// with UGroundStreamingFeature::SetSource on every peer from that feature's Initialize.
+struct FGroundStreamingSource
+{
+    // Fills the field to stream on this peer. False while this peer is not ready (still
+    // simulating, say); the actor asks again every frame. Game thread.
+    TFunction<bool(genfield::Field& Out)> Field;
+    // Adjusts this peer's settings, after the course's server or client defaults.
+    TFunction<void(streaming::Config& Config)> Tune;
+    // Positions to keep streamed besides the horses, such as starts no horse has reached yet.
+    TFunction<void(std::vector<streaming::Rider>& Riders)> Anchors;
+
+    bool IsSet() const { return static_cast<bool>(Field); }
 };
 
 namespace GroundStreamingMesh
@@ -136,6 +152,9 @@ private:
     UFUNCTION()
     void OnRep_Edits();
 
+    // Creates the streamer once its field exists: at once for the course, or when the source is
+    // ready. False while waiting.
+    bool StartStream();
     void ApplyReplicatedEdits();
     // Server only. The edit file for the current seed, or empty when saving is off.
     FString EditsPath() const;
@@ -175,13 +194,25 @@ private:
     int32 ActiveBlockers = 0;
     bool bReseeded = false;
     bool bEdited = false;
+    // Set when another feature supplies the ground: no course edit, no reseed.
+    FGroundStreamingSource Source;
+    bool bSourced = false;
+    bool bStartFailed = false;
 };
 
 // Opt-in: -PastureFeatures=GroundStreaming on the server and every client.
 UCLASS()
-class UGroundStreamingFeature : public UPastureFeature
+class HORSEGAME_API UGroundStreamingFeature : public UPastureFeature
 {
     GENERATED_BODY()
 public:
     virtual void OnWorldBeginPlay(UWorld& World) override;
+
+    // Lets one other slice stream its own ground instead of the course. Call it from that slice's
+    // Initialize, after Collection.InitializeDependency<UGroundStreamingFeature>(), on every peer.
+    void SetSource(FGroundStreamingSource InSource) { Source = MoveTemp(InSource); }
+    const FGroundStreamingSource& GetSource() const { return Source; }
+
+private:
+    FGroundStreamingSource Source;
 };
