@@ -14,6 +14,7 @@ FIELDS = ("FrameTime", "Replication/InRate", "Replication/OutRate")
 def report(path, warmup, minimum):
     samples = []
     skipped = 0.0
+    csv.field_size_limit(sys.maxsize)
     with Path(path).open(encoding="utf-8", errors="replace", newline="") as stream:
         reader = csv.DictReader(stream)
         if not reader.fieldnames or any(name not in reader.fieldnames for name in FIELDS):
@@ -34,14 +35,19 @@ def report(path, warmup, minimum):
                 samples.append((seconds - omit, incoming, outgoing))
 
     duration = sum(s[0] for s in samples)
+    if not math.isfinite(duration):
+        raise ValueError("nonfinite aggregate duration")
     if duration < minimum:
         raise ValueError(f"only {duration:.2f} seconds after warmup; require {minimum:.2f}")
     if not any(inc for _, inc, _ in samples) or not any(out for _, _, out in samples):
         raise ValueError("a network rate counter is zero throughout; collection is unverified")
 
     def summary(index):
+        mean = sum((s[0] / duration) * s[index] for s in samples)
+        if not math.isfinite(mean):
+            raise ValueError("nonfinite aggregate network rate")
         return {
-            "mean_bytes_per_second": sum(s[0] * s[index] for s in samples) / duration,
+            "mean_bytes_per_second": mean,
             "max_sampled_bytes_per_second": max(s[index] for s in samples),
         }
 
@@ -62,28 +68,31 @@ def main(argv=None):
     parser.add_argument("--players", type=int, required=True, help="manually verified active player count")
     parser.add_argument("--warmup-seconds", type=float, default=2.0)
     parser.add_argument("--min-seconds", type=positive, default=10.0)
-    parser.add_argument("--download-budget-bps", type=positive, help="maximum sampled bytes/sec")
-    parser.add_argument("--upload-budget-bps", type=positive, help="maximum sampled bytes/sec")
+    parser.add_argument("--download-budget-bytes-per-second", type=positive, help="maximum sampled download rate in bytes per second")
+    parser.add_argument("--upload-budget-bytes-per-second", type=positive, help="maximum sampled upload rate in bytes per second")
+    parser.add_argument("--require-budget", action="store_true", help="reject a report when budgets are not supplied")
     args = parser.parse_args(argv)
     if args.players < 2 or not math.isfinite(args.warmup_seconds) or args.warmup_seconds < 0:
         parser.error("players must be at least 2 and warmup must be finite and nonnegative")
-    if (args.download_budget_bps is None) != (args.upload_budget_bps is None):
+    if (args.download_budget_bytes_per_second is None) != (args.upload_budget_bytes_per_second is None):
         parser.error("specify both download and upload budgets, or neither")
+    if args.require_budget and args.download_budget_bytes_per_second is None:
+        parser.error("--require-budget needs both download and upload budgets")
     try:
         result = report(args.csv, args.warmup_seconds, args.min_seconds)
     except (OSError, csv.Error, ValueError) as exc:
         print(f"network budget: {exc}", file=sys.stderr)
         return 2
     result.update(source=str(args.csv), players_attested=args.players, scope="single client")
-    result["budget"] = "not supplied"
-    if args.download_budget_bps is not None:
+    result["budget"] = "not evaluated: budgets not supplied"
+    if args.download_budget_bytes_per_second is not None:
         result["budget"] = {
-            "download_bytes_per_second": args.download_budget_bps,
-            "upload_bytes_per_second": args.upload_budget_bps,
-            "passed": result["download"]["max_sampled_bytes_per_second"] <= args.download_budget_bps
-                      and result["upload"]["max_sampled_bytes_per_second"] <= args.upload_budget_bps,
+            "download_bytes_per_second": args.download_budget_bytes_per_second,
+            "upload_bytes_per_second": args.upload_budget_bytes_per_second,
+            "passed": result["download"]["max_sampled_bytes_per_second"] <= args.download_budget_bytes_per_second
+                      and result["upload"]["max_sampled_bytes_per_second"] <= args.upload_budget_bytes_per_second,
         }
-    print(json.dumps(result, indent=2))
+    print(json.dumps(result, indent=2, allow_nan=False))
     return 1 if isinstance(result["budget"], dict) and not result["budget"]["passed"] else 0
 
 

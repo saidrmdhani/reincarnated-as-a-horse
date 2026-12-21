@@ -26,14 +26,17 @@ rate counters are unmeasured; zero counters alone do not prove no traffic.
 ```sh
 python3 Tools/NetworkBudget/report.py '/path/to/Profile.csv' --players 4
 python3 Tools/NetworkBudget/report.py '/path/to/Profile.csv' --players 4 \
-  --download-budget-bps 50000 --upload-budget-bps 20000
+  --require-budget --download-budget-bytes-per-second 50000 \
+  --upload-budget-bytes-per-second 20000
 python3 -m unittest discover -s Tools/NetworkBudget -p 'test_*.py'
 ```
 
 The 50,000 / 20,000 byte-per-second thresholds above are **illustrative**, not
 approved targets or measured baselines. Choose budgets from actual player
 connections and representative gameplay, including headroom, then pass them
-explicitly. Without both thresholds there is no budget pass claim. With them,
+explicitly. Flags use bytes per second, not bits per second. Without both
+thresholds there is no budget pass claim; use `--require-budget` for a gate so
+missing thresholds fail instead of producing a measurement-only report. With them,
 exit status 1 means either sampled maximum exceeds its budget; status 2 means
 the capture cannot be evaluated. The report rejects missing, invalid, short and
 zero-only rate data in either direction. `--players` is an operator assertion,
