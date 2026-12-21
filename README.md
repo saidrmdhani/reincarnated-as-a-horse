@@ -51,6 +51,10 @@ One friend hosts a ride and gets a six-character code. Friends type the code and
 
 Run `./Tools/test-unit.sh HorseGame.OnlinePlay` for codes, host options, travel addresses and messages, and `./Tools/test-server.sh --listen OnlinePlay ListenHostProbe` to check that a listen host and a client see each other gallop and jump. The probe runs over IP. A signed-in EOS ride needs two machines and is a manual check.
 
+## Playtest HUD
+
+Press F6 during play to open a read-only debug menu showing performance, network, character, and world and session readings. F6 or Escape closes it and returns riding controls. In the menu, F shows the FPS counter, P shows your ping to the server and X hides both. The counters remain in the top-right corner after the menu closes. See [Playtest HUD](Tools/PlaytestHud/README.md).
+
 ## Editor Hot Reload
 
 With this project open in Unreal Editor, run `./Tools/server.sh reload` after a C++ implementation change. Look for **Reload/Re-instancing Complete** in the editor log. Restart Play In Editor to recreate characters after setup changes. The usual `build` command lets Unreal detect a running editor. For reflected type changes or standalone testing, close the project, run `./Tools/server.sh build-cold`, then restart the server and clients. Standalone sessions do not receive editor patches.
@@ -97,6 +101,14 @@ Double-tap Space while moving. The first tap jumps as usual. A second tap within
 
 Run `./Tools/test-unit.sh HorseGame.SpinJump` for the rules and `./Tools/test-server.sh SpinJumpProbe` for a double tap, a late tap and a refused boost on the ground, seen from both clients.
 
+## Look around
+
+Hold the right mouse button and move the mouse to turn Naqeeb's head up to 70 degrees either side, 20 up or 30 down. The head turns first, the ears follow and the body keeps its course. Like Alt, the held button stops the mouse from steering, and the camera swings with the look. Release to ease home. Opening a menu or switching windows also lets go. Friends, including late joiners, see where you are looking. The HorseGaze feature is on by default. See [the gaze guide](Tools/HorseGaze/README.md) for the rules, the server API and the tests.
+
+## Neigh
+
+Tap N for a short call, or hold it to draw a breath and release a louder one. A tap during a friend's call cuts it short and a held call joins it in harmony. Friends see the breath, the head toss and a ring on the ground, and their own horse's ears turn to the caller, so calls read with the sound off. The Neigh feature is on by default. See [Neigh](Tools/Neigh/README.md) for the rules, the release event for the mouth interaction and the tests.
+
 ## Date grove
 
 Four date palms stand at the far end of the Pine Valley trail, and to the riders' left in the arena. Start the server and every client with `-PastureFeatures=DateGrove`. Walk up to the tray, stand still and press T to eat a date. See [the grove's guide](Tools/DateGrove/README.md) for the rules and tests.
@@ -108,6 +120,10 @@ A tourist with a phone strolls beside the Pine Valley trail and ignores horses. 
 ![A horse kicks a tourist who ignored it, then gets a pat](ValidationCaptures/Passerby/passerby.gif)
 
 The feature is opt-in. Pass `-PastureFeatures=Passerby` to the server and every client, or `-PastureFeatures=DateGrove,Passerby` for both. See [Passerby](Tools/Passerby/README.md) for the rules, code and tests.
+
+## Health and happiness
+
+Every horse has a Health and a Happiness meter, and each player sees their own in the bottom-left corner. For now they are display-only. Nothing changes them, and nothing reads them. The feature is on by default. See [Health and happiness](Tools/HorseMeters/README.md) for the rules and tests.
 
 ## Low-poly Naqeeb
 

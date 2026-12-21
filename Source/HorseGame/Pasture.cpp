@@ -203,7 +203,8 @@ void AHorseRunner::Tick(float DeltaSeconds)
     {
         float X = 0, Y = 0;
         PC->GetInputMouseDelta(X, Y);
-        const bool Free = Down(EKeys::LeftAlt) || Down(EKeys::RightAlt);
+        // Holding the right button turns only the head (HorseGaze); like Alt, the mouse never steers then.
+        const bool Free = Down(EKeys::LeftAlt) || Down(EKeys::RightAlt) || Down(EKeys::RightMouseButton);
         float Yaw = PC->GetControlRotation().Yaw;
         Input.Look(Yaw, X * 2.f, Y * 2.f, PC->GetInputAnalogKeyState(EKeys::MouseWheelAxis), Free, DeltaSeconds);
         if (PC->WasInputKeyJustPressed(EKeys::F5))

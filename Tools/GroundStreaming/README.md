@@ -67,7 +67,9 @@ build/ground-streaming edge                        # triangle counts per detail 
 Tools/GroundStreaming/test-session.sh                          # slow load, test edit, late joiner, solids compared
 ```
 
-Server and client flags: `-GroundSeed=73` (server), `-GroundDetail=0..2`, `-GroundApplyPerFrame=1`, `-GroundSlowLoad=0.4` (seconds added to each build), `-GroundTestEdit` (server), `-GroundReseedAfter=30` (server), `-GroundEditsFile=path` (server) and `-GroundNoSave` (server).
+Server and client flags: `-GroundSeed=73` (server), `-GroundDetail=0..2`, `-GroundApplyPerFrame=1`, `-GroundSlowLoad=0.4` (seconds added to each build), `-GroundTestEdit` (server), `-GroundReseedAfter=30` (server), `-GroundEditsFile=path` (server), `-GroundNoSave` (server) and `-GroundPoolLimit=96` (tile component sets kept before retired ones are destroyed).
+
+Another feature can stream its own ground through this actor instead of the course: `UGroundStreamingFeature::SetSource` takes the field, a settings tweak and extra positions to keep streamed. [Globe entry](../GlobeEntry/README.md) uses it.
 
 Default `build/ground-streaming` summary:
 
