@@ -22,10 +22,17 @@ The probe drives the ordinary controls on two clients. Both see the offers, canc
 The rapid-toggle probe presses the mapped flop key twice before the first posture
 can return to the remote owner, samples both authoritative transitions, checks
 a slower flop visible to the peer, and rejects a queued flop after self-rescue.
-It fails if the stale-view precondition is not met on a remote client. The listen
-host checks ordinary rapid toggles; its remote peer also checks the stale cases.
-The unit test exercises the same external recovery operation used by the bounds
-guard, without running a bounds-timer multiplayer scenario.
+On the remote owner it temporarily changes only the local test copy of the mouth
+round to exercise both split-update orders: stale posture is rejected, and a fresh
+posture request works with an old round. It fails if the stale-view precondition
+is not met. The listen host checks ordinary rapid toggles; its remote peer also
+checks the stale cases and the standing fallback: the probe raises a down rider
+above floor-search range on the server, then sends two rapid standing inputs and
+checks that the actual fallback relocation invalidates the second input. Both
+riders also go out of bounds on the server and wait for the real bounds timer;
+each observes the peer standing after recovery. The remote owner temporarily
+restores its own stale posture snapshot to test a delayed input after that rescue.
+The raised-rider fixture does not replace a visual test of a blocked footprint.
 
 Also repeat the two rapid probes with `PROBE_FPS=30` and
 `EXTRA_ARGS="-PktLag=80 -PktLoss=5"`, without `-FlopRequireStale`; whether the

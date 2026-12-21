@@ -34,7 +34,7 @@ bool FPaddockFlopRecovery::RunTest(const FString& Parameters)
     const uint32 First = Body->Pose.Recovery;
     const auto Toggle = [Body](uint32 Generation, bool bSawDown)
     {
-        Body->ServerToggleFlop_Implementation(0, Generation, bSawDown);
+        Body->ServerToggleFlop_Implementation(Generation, bSawDown);
     };
 
     Toggle(First, false);
@@ -57,19 +57,14 @@ bool FPaddockFlopRecovery::RunTest(const FString& Parameters)
     Toggle(First, true);
     TestFalse(TEXT("A stale standing request cannot collapse after recovery"), Body->IsDown());
     Toggle(First, false);
-    Body->ServerPose_Implementation(EPaddockPosture::Tail, 0, First);
-    Body->ServerPose_Implementation(EPaddockPosture::Braced, 0, First);
+    Body->ServerPose_Implementation(EPaddockPosture::Tail, First);
+    Body->ServerPose_Implementation(EPaddockPosture::Braced, First);
     TestFalse(TEXT("Stale collapse, tail and brace requests cannot undo recovery"), Body->IsDown());
     Toggle(Recovered, false);
     TestTrue(TEXT("A fresh request can fall after recovery"), Body->IsDown());
     Toggle(First, true);
     TestFalse(TEXT("A stale explicit stand still lets a down rider recover"), Body->IsDown());
 
-    Body->ServerToggleFlop_Implementation(42, Recovered, false);
-    TestFalse(TEXT("A stale field epoch cannot start a collapse"), Body->IsDown());
-    Toggle(Recovered, false);
-    Body->ServerToggleFlop_Implementation(42, Recovered, true);
-    TestFalse(TEXT("A stale field epoch still permits recovery"), Body->IsDown());
     World->DestroyWorld(false);
     return true;
 }
