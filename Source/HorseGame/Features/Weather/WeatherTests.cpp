@@ -1,3 +1,4 @@
+#include "Features/Weather/HorseWeathering.h"
 #include "Features/Weather/WeatherModel.h"
 #include "Misc/AutomationTest.h"
 
@@ -62,6 +63,48 @@ bool FWeatherSky::RunTest(const FString&)
     }
     TestTrue(TEXT("Flashes are rare"), Lit < 36000 / 20);
     TestTrue(TEXT("Some strikes in half an hour of storm"), Rapid > 20 && Rapid < 400);
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWeatherCoat, "HorseGame.Weather.CoatTellsTheStory",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FWeatherCoat::RunTest(const FString&)
+{
+    auto Ride = [](FCoat Coat, const FExposure& E, float Seconds) {
+        for (float T = 0; T < Seconds; T += 0.1f)
+            Wear(Coat, E, 0.1f);
+        return Coat;
+    };
+    FExposure Stream;
+    Stream.Surface = ESurface::Water;
+    Stream.Immersion = 1;
+    Stream.Speed = 150;
+    const FCoat Waded = Ride({}, Stream, 2);
+    TestTrue(TEXT("Wading soaks the legs first"), Waded.LegWet > 0.9f && Waded.BodyWet < 0.05f);
+
+    FExposure Gallop;
+    Gallop.Surface = ESurface::Trail;
+    Gallop.Speed = 900;
+    Gallop.Ground.Wet = 1;
+    Gallop.Air = Target(EPreset::Overcast);
+    const FCoat Muddy = Ride({}, Gallop, 20);
+    TestTrue(TEXT("Mud builds at a gallop on a wet trail"), Muddy.Mud > 0.5f);
+    TestTrue(TEXT("The stream washes mud off"), Ride(Muddy, Stream, 10).Mud < 0.15f);
+
+    FExposure Sun;
+    Sun.Air = Target(EPreset::Clear);
+    const FCoat Dried = Ride(Waded, Sun, 240);
+    TestTrue(TEXT("Legs dry in the sun"), Dried.LegWet < 0.2f);
+
+    FExposure Blizzard;
+    Blizzard.Air = Target(EPreset::Blizzard);
+    const FCoat Snowy = Ride({}, Blizzard, 60);
+    TestTrue(TEXT("Snow settles on a standing horse"), Snowy.Snow > 0.6f);
+    Blizzard.Speed = 900;
+    TestTrue(TEXT("A gallop shakes it loose"), Ride(Snowy, Blizzard, 30).Snow < Snowy.Snow * 0.6f);
+    FExposure Dusty;
+    Dusty.Surface = ESurface::Trail;
+    Dusty.Speed = 900;
+    TestTrue(TEXT("A dry trail raises dust on the legs"), Ride({}, Dusty, 30).Dust > 0.2f);
     return true;
 }
 #endif

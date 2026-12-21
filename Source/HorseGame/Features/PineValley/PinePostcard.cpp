@@ -1,5 +1,7 @@
 #include "Features/PineValley/PinePostcard.h"
 #include "Features/PineValley/ValleyMotion.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Pasture.h"
@@ -14,11 +16,12 @@ void UPinePostcardFeature::OnWorldBeginPlay(UWorld& World)
 
     const TCHAR* Line = FCommandLine::Get();
     const bool bTour = FParse::Param(Line, TEXT("PineTour")), bStream = FParse::Param(Line, TEXT("PineStream"));
-    const bool bRide = FParse::Param(Line, TEXT("PineRide"));
-    if (bTour || bStream || bRide)
+    const bool bRide = FParse::Param(Line, TEXT("PineRide")), bShots = FParse::Param(Line, TEXT("PineShots"));
+    if (bTour || bStream || bRide || bShots)
     {
         auto* Guide = NewObject<UPineGuide>(World.GetWorldSettings());
         Guide->bStream = bStream;
+        Guide->bShots = bShots;
         Guide->bCapture = FApp::CanEverRender() && !bRide;
         Guide->bRepeat = bRide;
         Guide->RegisterComponent();
@@ -28,6 +31,21 @@ void UPinePostcardFeature::OnWorldBeginPlay(UWorld& World)
         return;
 
     FTimerHandle Timer;
+    if (FParse::Param(Line, TEXT("PineTimelapse")))
+    {
+        // One frame a second for 80 seconds from the riding camera, for a weather turn on video.
+        auto* Guide = NewObject<UPineGuide>(World.GetWorldSettings());
+        Guide->bCapture = false;
+        Guide->bRepeat = true;
+        Guide->RegisterComponent();
+        World.GetTimerManager().SetTimer(Timer, [this, Frame = 0]() mutable {
+            FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("PineLapse_%03d"), Frame), false, false);
+            if (++Frame == 80)
+                GetWorld()->GetTimerManager().ClearTimer(FilmTimer);
+        }, 1.f, true, 4.f);
+        FilmTimer = Timer;
+        return;
+    }
     if (FParse::Param(Line, TEXT("PineFilm")))
     {
         // Capture only on explicit request. Keep disk writes out of performance runs.
@@ -62,6 +80,11 @@ void UPineGuide::TickComponent(float DeltaTime, ELevelTick TickType, FActorCompo
     if (T < 0)
         return;
 
+    if (bShots)
+    {
+        Shoot(*Horse, T);
+        return;
+    }
     const FVector At = Horse->GetActorLocation();
     FVector Target;
     int32 Gait = 3;
@@ -99,4 +122,65 @@ void UPineGuide::TickComponent(float DeltaTime, ELevelTick TickType, FActorCompo
         Requested = Gait;
     }
     Horse->AddMovementInput((Target - At).GetSafeNormal2D());
+}
+
+namespace
+{
+struct FView
+{
+    const TCHAR* Name;
+    FVector Eye, Look;
+};
+// Fixed review cameras around the bridge (the horse stands mid-deck at about -400, 0).
+const FView Views[] = {
+    {TEXT("BridgeBank"), {-950, -1100, 150}, {-400, 0, 90}},
+    {TEXT("StreamLevel"), {-420, 1250, 5}, {-400, 0, 70}},
+    {TEXT("Meadow"), {600, 1500, 160}, {-200, 300, 120}},
+    {TEXT("DarkPines"), {900, -2300, 150}, {500, 0, 80}},
+    {TEXT("ValleyHigh"), {-2600, 1800, 1500}, {400, -300, 0}},
+    {TEXT("CabinBend"), {2600, -900, 210}, {-400, 0, 120}},
+    {TEXT("TowardSun"), {-1500, 120, 180}, {2000, -200, 500}},
+};
+} // namespace
+
+void UPineGuide::Shoot(AHorseRunner& Horse, float T)
+{
+    // Walk onto the middle of the bridge and stand there.
+    const FVector At = Horse.GetActorLocation();
+    const FVector Stand(-400, 0, At.Z);
+    if (Requested != 0)
+    {
+        Horse.RequestGait(EHorseGait::Walk);
+        Requested = 0;
+    }
+    if (FVector::Dist2D(At, Stand) > 60 && T < 14)
+    {
+        Horse.AddMovementInput((Stand - At).GetSafeNormal2D());
+        return;
+    }
+    if (NextShot == 0)
+        NextShot = T + 2;
+    if (T < NextShot || Shots > int32(UE_ARRAY_COUNT(Views)))
+        return;
+    auto* PC = GetWorld()->GetFirstPlayerController();
+    if (Shots == 0)
+        FScreenshotRequest::RequestScreenshot(TEXT("PineShot_Riding"), false, false);
+    else
+    {
+        const FView& View = Views[Shots - 1];
+        if (!Camera.IsValid())
+        {
+            Camera = GetWorld()->SpawnActor<ACameraActor>();
+            Camera->GetCameraComponent()->SetFieldOfView(70);
+            Camera->GetCameraComponent()->bConstrainAspectRatio = false;
+        }
+        Camera->SetActorLocationAndRotation(View.Eye, (View.Look - View.Eye).Rotation());
+        PC->SetViewTarget(Camera.Get());
+        // Capture next frame once the view has settled.
+        GetWorld()->GetTimerManager().SetTimerForNextTick([Name = FString(View.Name)] {
+            FScreenshotRequest::RequestScreenshot(TEXT("PineShot_") + Name, false, false);
+        });
+    }
+    ++Shots;
+    NextShot = T + 1.5f;
 }

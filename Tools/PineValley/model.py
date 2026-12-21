@@ -440,7 +440,7 @@ for i in range(34):
     width, length = r(0.04, 0.15), r(0.25, 1.65)
     paint = pick(["77d5cd", "48bdc1", "e0f6e4"])
     for tile in range(-8, 8):
-        block(x, y + 10 * tile, -0.095, width, length, 0.008, paint)
+        block(x, y + 10 * tile, -0.2, width, length, 0.008, paint)  # beneath the surface, seen through it
 export("Current")
 # Low, wide clouds at several distances, carried around the valley together.
 for i in range(16):
@@ -510,4 +510,16 @@ for i in range(7):
         face([tipw, root, tail], ["39414f", "2d3440", "2d3440"], [1, 0.15, 0])
     face([nose, (x, y, z - 0.08), tail], "232832", 0)
 export("Birds")
+# Chimney smoke: twelve puffs per cabin, all modelled at the chimney mouth. Alpha holds each puff's
+# phase; UV1 and UV2 hold the mouth so the Smoke material can lift, swell and carry each puff
+# downwind from the right place.
+for x, y in CABINS:
+    mouth = (x + 1.5, y + 1, 6.5)
+    for i in range(12):
+        start = len(colors)
+        clump(mouth[0], mouth[1], mouth[2] - 0.2, 0.32, 0.4, "e9e4dc")
+        for k in range(start, len(colors)):
+            # Grain unused; UV1 = mouth x, y and UV2 = mouth z (metres, Blender axes).
+            colors[k] = colors[k][:3] + (i / 12.0, 0.0, 0.0, mouth[0], mouth[1], mouth[2], 0.0)
+export("Smoke")
 bpy.ops.wm.save_as_mainfile(filepath=str(out / "PineValley.blend"))

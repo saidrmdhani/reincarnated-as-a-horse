@@ -191,7 +191,7 @@ c *= 1 + k.w * (macro * 0.26 + clump * 0.12);
 c = lerp(c, c * float3(1.07, 1.0, 0.88), k.w * saturate(macro * 2.2));
 // Keep the meadow lush but never acid: pull the loudest greens and yellows toward their value.
 float lum = dot(c, float3(0.3, 0.59, 0.11));
-if (fam == 1 || fam == 8) c = lerp(lum.xxx, c, 0.86);
+if (fam == 1 || fam == 8) c = lerp(lum.xxx, c, 0.86) * lerp(1.0, 0.78, cloud);
 
 // Timber: directional grain along the face's long edge, darker end grain.
 if (fam == 3 || fam == 9)
@@ -228,7 +228,8 @@ if (fam == 1 || fam == 2)
     float flat = saturate((N.z - 0.94) * 20);
     float hollow = 1 - drain;
     float field = L.F(P.xy * 0.0032 + 5.0) * 0.6 + L.N(P.xy * 0.02) * 0.15 + hollow * 0.55;
-    puddle = saturate((field + Gr.y * 0.55 - 1.05) * 9.0) * flat * (1 - shelter) * step(0.02, Gr.y);
+    // Meadow soaks up more than the packed trail, so it only pools in its deepest hollows.
+    puddle = saturate((field + Gr.y * 0.55 - (fam == 1 ? 1.25 : 1.05)) * 9.0) * flat * (1 - shelter) * step(0.02, Gr.y);
 }
 // Snow on exposed upward planes, more with altitude, broken by drifts. Trail crowns stay darker
 // where hooves pack it down.
@@ -241,6 +242,12 @@ float drift = L.F(P.xy * 0.0022 + 3.7) * 0.75 + L.N(P.xy * 0.013 + 9.1) * 0.25;
 float cover = Gr.z * k.z * (1.0 + alt * 0.5);
 float snow = saturate((up * (1 - shelter) * 0.8 + drift * 0.5 + cover * 1.3 - 1.35) * 4.0) * step(0.01, cover);
 if (fam == 7) snow = 1;
+// Rain in the valley falls as snow on the ridges: wet weather lowers the snow line on mountains.
+if (fam == 13)
+{
+    float snowline = lerp(2400.0, 1150.0, saturate(max(Gr.x, Gr.z * 1.5))) - drift * 350.0;
+    snow = max(snow, smoothstep(snowline - 60.0, snowline + 60.0, P.z) * saturate(up * 1.6 + 0.35));
+}
 // Seen from the saddle, pines show their undersides: frost them so a snowy wood still reads white.
 float frost = (fam == 8 && N.z < 0.2) ? saturate(cover) * 0.45 : 0;
 // Hooves and wheels pack the trail: its crown and ruts show through first.

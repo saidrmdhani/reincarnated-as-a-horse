@@ -7,6 +7,9 @@
 // Opt-in gameplay camera capture for reviewing the approach without the editor.
 // -PineTour gallops the trail and back. -PineStream wades into the stream beside the bridge.
 // -PineRide drives the same route without capturing, for a second horse or a performance run.
+// -PineShots walks onto the bridge, stops, and captures the art-review views in order: the riding
+// camera, the bridge from the bank, the stream at water level, the darkest pines, the valley from
+// above, and back toward the start from the cabin bend.
 UCLASS()
 class UPinePostcardFeature : public UPastureFeature
 {
@@ -26,6 +29,7 @@ public:
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* Tick) override;
 
     bool bStream = false;
+    bool bShots = false;
     bool bCapture = true;
     // Loop the route until the process exits.
     bool bRepeat = false;
@@ -35,4 +39,6 @@ private:
     float NextShot = 0;
     int32 Shots = 0;
     int32 Requested = -1;
+    TWeakObjectPtr<class ACameraActor> Camera;
+    void Shoot(AHorseRunner& Horse, float T);
 };

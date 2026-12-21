@@ -94,7 +94,7 @@ def paint(mat):
 
 
 assert level.new_level(root + "/PineTrail")
-MESHES = ["Valley", "Grove", "Foliage", "Sails", "Clouds", "Current", "Water", "Leaves", "Birds", "Tuft", "Droplet", "Puff", "Ring"]
+MESHES = ["Valley", "Grove", "Foliage", "Sails", "Clouds", "Current", "Water", "Leaves", "Birds", "Tuft", "Droplet", "Puff", "Ring", "Smoke"]
 # Import first. Building meshes while new shaders compile needs an editor window.
 imported = {}
 for name in MESHES:
@@ -235,11 +235,13 @@ FLOW = sh.LIB + """
 float d = max(D, 0);
 float across = saturate(1 - abs(P.x + 400) / 300.0);
 float speed = 70.0 + 170.0 * across;
-float2 q = float2(P.x * 0.03, (P.y - T * speed) * 0.013);
-float n0 = L.F(q);
+float2 q = float2(P.x * 0.024, (P.y - T * speed) * 0.016);
+// Broad swells from one smooth octave; finer detail is added near the eye only (see the normal).
+float n0 = L.N(q);
 float e = 0.04;
-float2 slope = float2(L.F(q + float2(e, 0)) - n0, L.F(q + float2(0, e)) - n0) / e * float2(0.03, 0.013) * 22.0;
-slope *= 0.5 + 0.5 * across;
+float2 slope = float2(L.N(q + float2(e, 0)) - n0, L.N(q + float2(0, e)) - n0) / e * float2(0.024, 0.016) * 22.0;
+// Gentle, broad swells: a stylized current, not brushed metal at grazing angles.
+slope *= (0.5 + 0.5 * across) * 0.38;
 float edge = 1 - saturate(d / 22.0);
 float streak = L.N(float2(P.x * 0.06, (P.y - T * speed) * 0.006)) * 0.6 + L.N(q * 2.7) * 0.4;
 float foam = saturate((edge * 1.2 + streak * 0.6 - 0.86 + Air.y * 0.08) * 9.0);
@@ -257,9 +259,9 @@ c = lerp(c, float3(.02, .26, .38), saturate((d - 40) / 150.0));
 float2 cq = float2(P.x * 0.045, (P.y - T * speed * 0.6) * 0.03);
 float caustic = pow(1 - abs(L.N(cq) * 2 - 1), 5) * pow(1 - abs(L.N(cq * 1.7 + 4.1) * 2 - 1), 3);
 c += caustic * (1 - saturate(d / 45.0)) * float3(0.55, 0.65, 0.5) * (1 - Air.x * 0.8);
-float fresnel = pow(1 - saturate(abs(V.z)), 4);
-float3 sky = lerp(float3(.62, .82, 1.0), float3(.5, .55, .6), Air.x);
-c = lerp(c, sky, fresnel * 0.35);
+float fresnel = pow(1 - saturate(abs(V.z)), 5);
+float3 sky = lerp(float3(.55, .74, .95), float3(.42, .46, .52), Air.x);
+c = lerp(c, sky, fresnel * 0.7);
 // Rain greys and roughens the surface a little.
 c = lerp(c, c * 0.8 + 0.05, Air.y * 0.4);
 return lerp(c, float3(1, 1, 1), foam);
@@ -272,7 +274,10 @@ wire(
     water,
     custom(
         water,
-        FLOW + "return max(lerp(0.32, 0.9, saturate(d / 70.0)), foam);",
+        FLOW + """
+// At grazing angles the surface mirrors the sky and hides the bed, as real water does.
+float fresnel = pow(1 - saturate(abs(V.z)), 5);
+return max(max(lerp(0.32, 0.9, saturate(d / 70.0)), foam), fresnel * 0.95);""",
         pins,
         u.CustomMaterialOutputType.CMOT_FLOAT1,
         y=150,
@@ -281,6 +286,7 @@ wire(
 )
 npins = dict(pins)
 npins.update({"H%d" % i: collection(water, "Hoof%d" % i, -1200, 900 + 60 * i) for i in range(4)})
+npins["Cam"] = node(water, u.MaterialExpressionCameraPositionWS, -1200, 1200)
 wire(
     water,
     custom(
@@ -298,14 +304,22 @@ for (int i = 0; i < 4; i++)
     float r = length(dd) + 1e-3;
     g += dd / r * sin(r * 0.2 - T * 9.0) * exp(-r / 110.0) * 0.45;
 }
-return normalize(float3(-g * 0.6, 1));
+// Ripple detail near the eye only: far water settles into a calm, alias-free mirror.
+float far = saturate(1 - length(P - Cam) / 1800.0);
+float2 q2 = q * 3.1 + 7.0;
+float m0 = L.N(q2);
+g += float2(L.N(q2 + float2(e, 0)) - m0, L.N(q2 + float2(0, e)) - m0) / e * float2(0.024, 0.016) * 3.1 * 4.0 * far * far;
+// Flatten the surface at grazing angles so reflections never dip below the horizon into dark streaks.
+float graze = saturate(abs(V.z) * 5.0);
+return normalize(float3(-g * 0.6 * (0.3 + 0.7 * far) * graze, 1));
 """,
         npins,
         y=300,
     ),
     P.MP_NORMAL,
 )
-wire(water, custom(water, "return 0.05 + Air.y * 0.12;", {"Air": cp["Air"]}, u.CustomMaterialOutputType.CMOT_FLOAT1, y=450), P.MP_ROUGHNESS)
+wire(water, custom(water, "return 0.05 + Air.y * 0.12 + saturate(length(P - Cam) / 4000.0) * 0.12;",
+                   {"Air": cp["Air"], "P": position, "Cam": npins["Cam"]}, u.CustomMaterialOutputType.CMOT_FLOAT1, y=450), P.MP_ROUGHNESS)
 wire(water, const(water, 0.9, -300, 510), P.MP_SPECULAR)
 wire(water, const(water, 1.03, -300, 570), P.MP_REFRACTION)
 assets.save_loaded_asset(water, False)
@@ -371,6 +385,27 @@ wire(spray, custom(spray, "return lerp(0.92, 0.35, saturate(M));", {"M": mud}, u
      P.MP_ROUGHNESS)
 assets.save_loaded_asset(spray, False)
 
+# Chimney smoke: each puff leaves the chimney mouth, swells, rises and is carried downwind, then
+# vanishes and starts again. Rain presses it low; a calm evening lets it climb.
+smoke = material("ChimneySmoke")
+color, normal = paint(smoke)
+cp = sh.climate_pins(smoke, -900, 500)
+wire(smoke, custom(smoke, FILL, {"C": color, "A": (color, "A"), "N": normal}), P.MP_EMISSIVE_COLOR)
+uv1 = node(smoke, u.MaterialExpressionTextureCoordinate, -900, 300, coordinate_index=1)
+uv2 = node(smoke, u.MaterialExpressionTextureCoordinate, -900, 380, coordinate_index=2)
+wire(smoke, custom(smoke, """
+float age = frac(T * 0.07 + A);
+float3 mouth = float3(M1.x * 100, -M1.y * 100, M2.x * 100);
+float3 local = WP - mouth - float3(0, 0, -20);
+float rise = age * 650 * (1 - Air.y * 0.45);
+float2 carry = Wind.xy * Wind.z * age * age * 900 + float2(sin(T * 0.5 + A * 20), cos(T * 0.4 + A * 13)) * age * 60;
+float size = (0.4 + 2.6 * age) * saturate(age * 8) * saturate((1 - age) * 3);
+return mouth + float3(carry, rise) + local * size - WP;
+""", {"T": node(smoke, u.MaterialExpressionTime, -900, 200), "A": (color, "A"), "M1": uv1, "M2": uv2,
+      "WP": node(smoke, u.MaterialExpressionWorldPosition, -900, 450), "Wind": cp["Wind"], "Air": cp["Air"]}, y=-300),
+     P.MP_WORLD_POSITION_OFFSET)
+assets.save_loaded_asset(smoke, False)
+
 meshes = {
     "Valley": mat,
     "Grove": mat,
@@ -381,6 +416,7 @@ meshes = {
     "Water": water,
     "Leaves": assets.load_asset(root + "/Drift"),
     "Birds": assets.load_asset(root + "/Flock"),
+    "Smoke": smoke,
     # Instanced or pooled at runtime by ValleyMotion and HoofSpray. Not placed in the level.
     "Tuft": wind,
     "Droplet": spray,
@@ -405,8 +441,11 @@ for name, surface in meshes.items():
     if name in ["Sails", "Clouds", "Current", "Birds"]:
         comp.set_mobility(u.ComponentMobility.MOVABLE)
         actor.set_editor_property("tags", ["Valley" + name])
-    if name in ["Clouds", "Current", "Water", "Leaves", "Birds"]:
+    if name in ["Clouds", "Current", "Water", "Leaves", "Birds", "Smoke"]:
         comp.set_cast_shadow(False)
+    if name == "Smoke":
+        # The puffs travel metres from where they are modelled.
+        comp.set_editor_property("bounds_scale", 40.0)
     if name in ["Foliage", "Leaves"]:
         # Distant sway is invisible at play size. Skip it there.
         comp.set_editor_property("world_position_offset_disable_distance", 6000)
@@ -432,6 +471,9 @@ sky = spawn(u.SkyLight, (0, 0, 800))
 sky.light_component.set_mobility(u.ComponentMobility.MOVABLE)
 sky.light_component.set_editor_property("real_time_capture", True)
 sky.light_component.set_light_color(u.LinearColor(0.82, 0.9, 1.15, 1))
+# Reflections that dip below the horizon see meadow and soil, not black.
+sky.light_component.set_editor_property("lower_hemisphere_is_black", False)
+sky.light_component.set_editor_property("lower_hemisphere_color", u.LinearColor(0.09, 0.11, 0.06, 1))
 fog = spawn(u.ExponentialHeightFog, (0, 0, 150)).component
 fog.set_fog_density(0.03)
 fog.set_start_distance(1800)

@@ -102,7 +102,7 @@ void Step(FGround& G, const FAir& A, float Sun, float Dt)
     const float Warm = 1 - A.Cold;
     const float Melt = G.Snow * Warm * (0.004f + 0.012f * Clear);
     const float Soak = A.Rain * 0.09f * (1 - G.Wet) + Melt * 3 * (1 - G.Wet);
-    const float Dry = G.Wet * (0.0025f + 0.011f * Clear + 0.003f * A.Wind) * (1 - A.Rain) * (1 - A.Mist * .6f);
+    const float Dry = G.Wet * (0.0025f + 0.008f * Clear + 0.003f * A.Wind) * (1 - A.Rain) * (1 - A.Mist * .6f);
     G.Wet = FMath::Clamp(G.Wet + (Soak - Dry) * Dt, 0.f, 1.f);
     // Hollows only fill once the soil is saturated, and drain more slowly than the surface dries.
     const float Fill = FMath::Max(0.f, G.Wet - 0.55f) * A.Rain * 0.06f * (1 - G.Puddle) + Melt * (1 - G.Puddle);

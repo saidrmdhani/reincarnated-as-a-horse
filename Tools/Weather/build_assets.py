@@ -84,7 +84,7 @@ float3 side = normalize(cross(axis, view) + 1e-4);
 // Fade toward the edges of the lattice and right at the lens so nothing pops or smears the view.
 float fade = saturate((S.x * 0.5 - length(rel.xy)) / 500.0) * saturate((S.z * 0.5 - abs(rel.z)) / 300.0)
            * saturate((length(rel) - 90.0) / 140.0) * shown;
-float width = (SNOW > 0.5 ? 3.2 : 0.55 + 0.35 * Air2.y) * fade;
+float width = (SNOW > 0.5 ? 3.2 : 0.8 + 0.4 * Air2.y) * fade;
 float len = SNOW > 0.5 ? 3.2 : 38.0 + 30.0 * Air2.y;
 float3 up = SNOW > 0.5 ? normalize(cross(view, side)) : axis;
 float3 pos = centre + side * UV0.x * width + up * (UV0.y - 0.5) * len * fade;
@@ -120,7 +120,7 @@ return sky * (0.6 + toward * 2.5 + Air2.w * 3.0);
 float2 d = float2(UV0.x, UV0.y * 2 - 1);
 float disc = saturate(1.6 - length(d) * 1.6);
 float streak = saturate(1 - abs(UV0.x)) * saturate(UV0.y * 3) * saturate((1 - UV0.y) * 1.5);
-return SNOW > 0.5 ? disc * 0.9 : streak * (0.16 + 0.12 * Air2.y);
+return SNOW > 0.5 ? disc * 0.9 : streak * (0.24 + 0.14 * Air2.y);
 """.replace("SNOW", "%.1f" % snow), {"UV0": uv[0], "Air2": pins["Air2"]}, u.CustomMaterialOutputType.CMOT_FLOAT1, y=450)
     sh.wire(mat, alpha, P.MP_OPACITY)
     save(mat)
