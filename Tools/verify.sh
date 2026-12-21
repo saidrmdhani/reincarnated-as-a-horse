@@ -204,6 +204,8 @@ run_one() {
   local cmd="${job_cmds[$idx]}"
   local safe
   safe=$(echo "$name" | tr ':/ ' '___')
+  # The job index distinguishes repeated specs and environment variants with the same feature slug.
+  printf -v safe '%03d_%s' "$idx" "$safe"
   local log="$run_dir/$safe.log"
   local t0 t1 rc
   t0=$(date +%s)
@@ -234,13 +236,14 @@ failures=0
 for i in "${!job_names[@]}"; do
   name="${job_names[$i]}"
   safe=$(echo "$name" | tr ':/ ' '___')
+  printf -v safe '%03d_%s' "$i" "$safe"
   read -r rc dur _ log <"$run_dir/$safe.status"
   if [ "$rc" -eq 0 ]; then
     summary=$(grep -E "passed, [0-9]+ failed|Both clients passed" "$log" | tail -n 1 || true)
-    echo "PASS  $name (${dur}s)${summary:+ — $summary}"
+    echo "PASS  $name [job $i] (${dur}s)${summary:+ — $summary}"
   else
     failures=$((failures + 1))
-    echo "FAIL  $name (${dur}s) -> $log"
+    echo "FAIL  $name [job $i] (${dur}s) -> $log"
     tail -n 20 "$log" | sed 's/^/      /'
   fi
 done
