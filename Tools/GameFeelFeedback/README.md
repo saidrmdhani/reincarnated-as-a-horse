@@ -1,10 +1,10 @@
 # Game feel feedback
 
-Landing rumble uses actual airborne samples and a short cooldown. A movement-mode
-transition during client correction replay is historical: it clears its old
-airborne samples without causing another pulse or extending the cooldown. A later
-physical landing can still pulse. This does not establish that every correction
-changes movement mode only during replay.
+Landing rumble uses airborne samples and a short cooldown. After movement and
+any client correction replay finish for the frame, feedback compares the final
+movement mode to the previous frame. A transient replay landing that returns to
+falling does not erase the fall; a final grounded state produces one impact. This
+cannot distinguish a correction that ends grounded from a physical landing.
 
 To check the feedback policy and simulated gamepad behavior, use the dedicated and
 listen-server `-CheckRumble` and `-CheckRumbleOff` runs documented in

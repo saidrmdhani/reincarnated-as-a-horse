@@ -30,19 +30,20 @@ bool FFeedbackLanding::RunTest(const FString&)
     Landing.ResetAir();
     TestEqual(TEXT("Lost input clears the pending landing"), Landing.Land(5), 0.f);
 
-    Landing.Observe(.1f, -500);
-    Landing.Observe(.1f, -500);
-    TestEqual(TEXT("A replayed landing does not create a second impact"), Landing.Land(6, true), 0.f);
-    TestEqual(TEXT("A replayed landing clears stale airborne samples"), Landing.Land(6.1), 0.f);
-    Landing.Observe(.1f, -500);
-    Landing.Observe(.1f, -500);
-    TestTrue(TEXT("A later physical landing still produces feedback"), Landing.Land(6.2) > 0.f);
-    Landing.Observe(.1f, -500);
-    Landing.Observe(.1f, -500);
-    TestEqual(TEXT("A replay does not create an impact during cooldown"), Landing.Land(6.4, true), 0.f);
-    Landing.Observe(.1f, -500);
-    Landing.Observe(.1f, -500);
-    TestTrue(TEXT("A replay does not extend the real-landing cooldown"), Landing.Land(6.51) > 0.f);
+    FLanding Frames;
+    TestEqual(TEXT("An observed airborne frame has no impact"), Frames.ObserveFrame(.1f, -500, true, false, 6), 0.f);
+    Frames.ObserveFrame(.1f, -500, true, false, 6.1);
+    TestTrue(TEXT("A final grounded state produces one landing"), Frames.ObserveFrame(.016f, 0, false, true, 6.2) > 0.f);
+    TestEqual(TEXT("Further grounded frames do not repeat it"), Frames.ObserveFrame(.016f, 0, false, true, 6.21), 0.f);
+    Frames.ObserveFrame(.1f, -500, true, false, 6.6);
+    // Intermediate mode transitions within movement are deliberately not
+    // observed; replay can land and return to falling in a single frame.
+    Frames.ObserveFrame(.1f, -500, true, false, 6.7);
+    TestTrue(TEXT("A transient landing does not erase the ongoing fall"), Frames.ObserveFrame(.016f, 0, false, true, 6.8) > 0.f);
+    Frames.ObserveFrame(.1f, -500, true, false, 7.2);
+    Frames.ObserveFrame(.1f, -500, true, false, 7.3);
+    TestEqual(TEXT("Leaving walking and falling clears the pending fall"), Frames.ObserveFrame(.016f, 0, false, false, 7.4), 0.f);
+    TestEqual(TEXT("Returning to ground after disable does not invent a landing"), Frames.ObserveFrame(.016f, 0, false, true, 7.5), 0.f);
     return true;
 }
 #endif

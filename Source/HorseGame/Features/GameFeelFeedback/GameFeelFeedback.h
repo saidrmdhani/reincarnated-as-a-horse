@@ -6,7 +6,6 @@
 #include "Features/GameFeelFeedback/FeedbackPolicy.h"
 #include "GameFeelFeedback.generated.h"
 
-class ACharacter;
 class APlayerController;
 
 UCLASS()
@@ -34,8 +33,6 @@ public:
     bool HasPulse() const { return Handle != 0; }
 
 private:
-    UFUNCTION()
-    void MovementChanged(ACharacter* Character, EMovementMode Previous, uint8 PreviousCustomMode);
     void Pulse(float Intensity, float Duration);
     void Stop();
 
