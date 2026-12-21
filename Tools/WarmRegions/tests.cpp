@@ -308,6 +308,43 @@ void testPanInClosedBasin()
     }
 }
 
+// Bug: a pan that straddles a patch edge floods only in the patch holding its centre, so its water
+// stops in a straight line at the edge.
+void testPanAcrossPatches()
+{
+    std::printf("a pan floods every patch it reaches\n");
+    int straddles = 0;
+    for (int px = 2; px <= 7; ++px)
+    {
+        const genfield::Field base = fieldOf(px, 1);
+        for (int which = 0; which < 2; ++which)
+        {
+            const auto ride = which ? warm::Ride::make(base, warm::profileFromStations(shadowStations(), base.layout)) : planetRide(px, 1);
+            if (!ride)
+                continue;
+            const genfield::Field f = warm::warmField(ride);
+            const std::vector<succession::PatchLife> none;
+            for (const warm::Pan& p : ride->pans())
+            {
+                int reached = 0;
+                for (int64_t x = 0; x < px; ++x)
+                {
+                    const double x0 = f.layout.originX + double(x) * f.layout.patchSize;
+                    if (p.x + p.ax < x0 || p.x - p.ax >= x0 + f.layout.patchSize)
+                        continue;
+                    ++reached;
+                    for (uint32_t season : {8u, 9u})
+                        expect(warm::plan(f, *ride, {x, 0}, none, season).panWet == warm::Ride::panWet(p, season, 0),
+                               "every patch the pan reaches agrees on whether it holds water");
+                }
+                straddles += reached > 1;
+            }
+        }
+    }
+    std::printf("  %d pans straddle a patch edge\n", straddles);
+    expect(straddles > 0, "some layout puts a pan across a patch edge, so the check above runs");
+}
+
 // Bug: warm families leak into temperate or wrong biomes, or trees grow where no lineage lives.
 void testTreeForms()
 {
@@ -525,6 +562,7 @@ int main()
     testGradualCover();
     testSpring();
     testPanInClosedBasin();
+    testPanAcrossPatches();
     testTreeForms();
     testOrderAndTint();
     testGroundKeepsRoute();

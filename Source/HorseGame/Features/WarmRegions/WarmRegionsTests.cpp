@@ -116,25 +116,53 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWarmRegionsTestArt, "HorseGame.WarmRegions.Art
 
 bool FWarmRegionsTestArt::RunTest(const FString& Parameters)
 {
-    // Catches: a tint that moves a form or a solid, or a patch that draws nothing.
+    // Catches: a tint that moves a tree, a rock, a split-rock half or a form, a tint that never
+    // reaches the drawing, or a patch that draws nothing.
     const warm::PlanetRide& R = WarmRegionsTestRide();
     if (!R.ok())
         return false;
     const genfield::Field F = warm::warmField(R.ride);
-    succession::Registry Reg = succession::stock();
-    warm::registerWith(Reg);
     std::vector<warm::WarmPreset> Tinted = warm::warmPresets();
     for (warm::WarmPreset& P : Tinted)
-        P.palette.leaf = 0xFF0000, P.palette.sand = 0x0000FF;
-    const std::vector<succession::PatchLife> None;
-    for (int64_t X = 0; X < 6; ++X)
+        if (P.region == warm::Region::StoneDesert || P.region == warm::Region::Oasis || P.region == warm::Region::Rainforest)
+            P.palette.leaf = 0xAA2222, P.palette.sand = 0x2222AA, P.palette.rock = 0x22AA22, P.recipe.tint = woods::Tint::Autumn;
+    struct FGrown
     {
-        const warm::PatchWarm P = warm::plan(F, *R.ride, {X, 0}, None);
-        TestTrue(TEXT("the patch plans"), P.ok());
-        const lowpoly::Shape A = warm::art::patch(F, *R.ride, P, nullptr, Reg), B = warm::art::patch(F, *R.ride, P, nullptr, Reg, Tinted);
-        TestEqual(TEXT("a tint changes no triangle"), int32(A.size()), int32(B.size()));
-        TestTrue(TEXT("every patch draws something"), !A.empty());
+        succession::Registry Reg;
+        std::vector<succession::PatchLife> Lives;
+        std::vector<warm::PatchWarm> Plans;
+    };
+    auto Grow = [&](const std::vector<warm::WarmPreset>& Presets) {
+        FGrown G;
+        G.Reg = succession::stock();
+        warm::registerWith(G.Reg, Presets);
+        succession::Settings Set;
+        warm::applyTo(Set, R.ride);
+        succession::Ledger Ledger;
+        Ledger.seed = F.seed;
+        Ledger.advance(8);
+        succession::Grower Grower(F, G.Reg, Set, Ledger);
+        for (int64_t X = 0; X < F.layout.patchesX; ++X)
+            G.Lives.push_back(Grower.grow({X, 0}));
+        for (int64_t X = 0; X < F.layout.patchesX; ++X)
+            G.Plans.push_back(warm::plan(F, *R.ride, {X, 0}, G.Lives, 8));
+        return G;
+    };
+    const FGrown A = Grow(warm::warmPresets()), T = Grow(Tinted);
+    bool bRecoloured = false;
+    for (size_t I = 0; I < A.Plans.size(); ++I)
+    {
+        TestTrue(TEXT("the patch plans"), A.Plans[I].ok() && A.Lives[I].ok());
+        TestTrue(TEXT("a tint moves no tree, log or rock"), A.Lives[I].solids == T.Lives[I].solids);
+        TestTrue(TEXT("a tint moves no split-rock half"), A.Plans[I].solids == T.Plans[I].solids);
+        TestTrue(TEXT("a tint moves no form"), A.Plans[I].forms == T.Plans[I].forms);
+        const lowpoly::Shape SA = warm::art::patch(F, *R.ride, A.Plans[I], &A.Lives[I], A.Reg);
+        const lowpoly::Shape ST = warm::art::patch(F, *R.ride, T.Plans[I], &T.Lives[I], T.Reg, Tinted);
+        TestTrue(TEXT("every patch draws something"), !SA.empty());
+        for (size_t K = 0; !bRecoloured && K < FMath::Min(SA.size(), ST.size()); ++K)
+            bRecoloured = SA[K].colour.r != ST[K].colour.r || SA[K].colour.g != ST[K].colour.g || SA[K].colour.b != ST[K].colour.b;
     }
+    TestTrue(TEXT("the tint does reach the drawing"), bRecoloured);
     return true;
 }
 

@@ -413,7 +413,8 @@ struct Dune
     DuneKind kind = DuneKind::Crescent;
     double x = 0, y = 0, yaw = 0;           // yaw: the wind's heading, degrees from +X.
     double length = 300, width = 380, height = 45;
-    double reach() const { return 0.5 * std::max(length, width); }
+    // Half the footprint; a blowout's rim ring reaches out to 1.4 times its radius.
+    double reach() const { return kind == DuneKind::Blowout ? 0.7 * width : 0.5 * std::max(length, width); }
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -558,16 +559,21 @@ public:
     {
         auto mm = [](double cm) { return uint64_t(std::llround(cm * 10)); };
         uint64_t h = genfield::mix(P.digest() ^ Seed);
+        // Every field that shapes ground or collision, each mixed in on its own.
+        auto add = [&](std::initializer_list<uint64_t> values) {
+            for (uint64_t v : values)
+                h = genfield::mix(h ^ v);
+        };
         for (const Spring& s : Springs)
-            h = genfield::mix(h ^ s.id ^ mm(s.x) ^ (mm(s.y) << 20) ^ (mm(s.pool) << 40));
+            add({s.id, mm(s.x), mm(s.y), mm(s.pool), mm(s.hollow), mm(s.depth), mm(s.trailX), mm(s.trailY)});
         for (const SplitRock& k : Rocks)
-            h = genfield::mix(h ^ k.id ^ mm(k.x) ^ (mm(k.y) << 20) ^ (mm(k.height) << 40));
+            add({k.id, mm(k.x), mm(k.y), mm(k.yaw), mm(k.halfLength), mm(k.halfWidth), mm(k.height), mm(k.gap)});
         for (const Pan& p : Pans)
-            h = genfield::mix(h ^ p.id ^ mm(p.x) ^ (mm(p.y) << 20) ^ (mm(p.level) << 40) ^ (mm(p.ax) << 8));
+            add({p.id, mm(p.x), mm(p.y), mm(p.ax), mm(p.ay), mm(p.level), mm(p.saturation * 1000)});
         for (const Sinkhole& k : Sinks)
-            h = genfield::mix(h ^ k.id ^ mm(k.x) ^ (mm(k.y) << 20));
+            add({k.id, mm(k.x), mm(k.y), mm(k.radius), mm(k.depth)});
         for (const Dune& d : Dunes)
-            h = genfield::mix(h ^ d.id ^ uint64_t(d.kind) ^ mm(d.x) ^ (mm(d.y) << 20) ^ (mm(d.height) << 40) ^ (mm(d.length) << 10));
+            add({d.id, uint64_t(d.kind), mm(d.x), mm(d.y), mm(d.yaw), mm(d.length), mm(d.width), mm(d.height)});
         return h;
     }
 
@@ -1095,12 +1101,16 @@ inline PatchWarm plan(const genfield::Field& field, const Ride& ride, genfield::
     for (const Spring& s : ride.springs())
         if (inside(s.x, s.y))
             out.springs.push_back(s.id);
+    // A pan can straddle a patch edge: every patch it reaches floods with it, or its water would
+    // stop in a straight line at the edge.
     for (const Pan& p : ride.pans())
+    {
         if (inside(p.x, p.y))
-        {
             out.pans.push_back(p.id);
+        const double nx = std::clamp(p.x, x0, x0 + l.patchSize), ny = std::clamp(p.y, y0, y0 + l.patchSize);
+        if (detail::length((nx - p.x) / p.ax, (ny - p.y) / p.ay) < 1.05)
             out.panWet = out.panWet || Ride::panWet(p, season, moistureAnomaly);
-        }
+    }
     for (const Sinkhole& k : ride.sinkholes())
         if (inside(k.x, k.y))
             out.sinkholes.push_back(k.id);

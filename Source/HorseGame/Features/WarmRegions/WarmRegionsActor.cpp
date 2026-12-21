@@ -25,6 +25,19 @@ double WarmRegionsAnomaly(const succession::Ledger& L)
             Sum += S.moisture;
     return Sum;
 }
+
+// Succession's registry and hooks are process-wide, but PIE can run several worlds in one process.
+// Every live feature is listed here; the first registers and the last puts Succession back.
+struct FWarmRegionsShared
+{
+    TArray<TWeakObjectPtr<UWarmRegionsFeature>> Live;
+    succession::Registry Saved; // Succession's registry before any warm feature added to it.
+};
+FWarmRegionsShared& WarmRegionsShared()
+{
+    static FWarmRegionsShared Shared;
+    return Shared;
+}
 } // namespace
 
 WarmRegionsArt::FStart WarmRegionsArt::FromCommandLine(const TCHAR* CommandLine)
@@ -228,18 +241,25 @@ void UWarmRegionsFeature::Initialize(FSubsystemCollectionBase& Collection)
         UE_LOG(LogTemp, Warning, TEXT("WarmRegions needs -PastureFeatures=Succession: it grows the warm families and biomes"));
 
     // Register through Succession's own API on every peer, before the first plan. Its registry is a
-    // process-wide static, so keep the stock copy and put it back when this world ends.
-    Saved = SuccessionArt::Registry();
-    warm::registerWith(SuccessionArt::Registry());
+    // process-wide static: the first live feature keeps the stock copy, the last puts it back.
+    FWarmRegionsShared& Shared = WarmRegionsShared();
+    Shared.Live.RemoveAll([](const TWeakObjectPtr<UWarmRegionsFeature>& F) { return !F.IsValid(); });
+    if (Shared.Live.IsEmpty())
+    {
+        Shared.Saved = SuccessionArt::Registry();
+        warm::registerWith(SuccessionArt::Registry());
+        SuccessionArt::ClaimedFamilies().clear();
+        for (const warm::WarmFamily& F : warm::warmFamilies())
+            SuccessionArt::ClaimedFamilies().push_back(F.family.name);
+        // Each world's Succession plans its own field: use the ride built for that field.
+        SuccessionArt::SettingsHook() = [](succession::Settings& Settings, const genfield::Field& Field) {
+            for (const TWeakObjectPtr<UWarmRegionsFeature>& F : WarmRegionsShared().Live)
+                if (F.IsValid() && WarmRegionsArt::ApplyRide(Settings, Field, F->CurrentRide()))
+                    return;
+        };
+    }
+    Shared.Live.Add(this);
     bRegistered = true;
-    SuccessionArt::ClaimedFamilies().clear();
-    for (const warm::WarmFamily& F : warm::warmFamilies())
-        SuccessionArt::ClaimedFamilies().push_back(F.family.name);
-    TWeakObjectPtr<UWarmRegionsFeature> WeakThis(this);
-    SuccessionArt::SettingsHook() = [WeakThis](succession::Settings& Settings, const genfield::Field& Field) {
-        if (WeakThis.IsValid())
-            WarmRegionsArt::ApplyRide(Settings, Field, WeakThis->Ride);
-    };
 }
 
 void UWarmRegionsFeature::Deinitialize()
@@ -249,9 +269,14 @@ void UWarmRegionsFeature::Deinitialize()
     Previous = {};
     if (bRegistered)
     {
-        SuccessionArt::Registry() = Saved;
-        SuccessionArt::ClaimedFamilies().clear();
-        SuccessionArt::SettingsHook() = nullptr;
+        FWarmRegionsShared& Shared = WarmRegionsShared();
+        Shared.Live.RemoveAll([this](const TWeakObjectPtr<UWarmRegionsFeature>& F) { return !F.IsValid() || F.Get() == this; });
+        if (Shared.Live.IsEmpty())
+        {
+            SuccessionArt::Registry() = Shared.Saved;
+            SuccessionArt::ClaimedFamilies().clear();
+            SuccessionArt::SettingsHook() = nullptr;
+        }
         bRegistered = false;
     }
     Ride.reset();

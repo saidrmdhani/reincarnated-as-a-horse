@@ -118,7 +118,6 @@ private:
     uint64 WrappedSeed = 0;
     planetground::Snapshot Own; // Simulated here when PlanetGround is off.
     WarmRegionsArt::FStart Start;
-    succession::Registry Saved; // Succession's registry before this feature added to it.
     bool bRegistered = false;
     FString Why;
 };
