@@ -67,7 +67,7 @@ Everything that decides anything is in [StormScars.h](../../Source/HorseGame/Fea
 - **Collision.** Only fallen trunks and scree collide. Each is a Static, net-addressable `UBoxComponent` named `StormScars_<Mark>_<id>_<box>`, the same on every peer, and it is removed when the piece rots or heals. The box is part of the name, so a piece that moves gets a new collider. With BridgeSpan on, no scar is placed until its site is known. No physical scar is placed on the bridge's deck, ramps or approaches, on the raised route or in the channel.
 - **Replication.** The ledger replicates whole, with the hour and the server's digest of the ledger and of the scars it placed for the current bridge state. A client derives the same scars and logs `StormScars placed on client: ... digest D`, which must match the server's.
 - **One-shot effects.** A lightning flash and its thunder, or a fracture, play only for a hazard that arrives while the peer is connected. A late joiner sees the strike scar, but no flash.
-- **Persistence.** The ledger is saved as text after every change, written to `.tmp` and moved into place. It ends with an FNV-1a 64 checksum. A truncated, altered, reordered, foreign-seed or other-version file, or one with a hazard off this field, is moved to `.refused`, and the server starts with no hazards. After a restart, planet hazards already in the ledger are not proposed again.
+- **Persistence.** The ledger is saved as text after every change, written to `.tmp` and moved into place. It ends with an FNV-1a 64 checksum. A truncated, altered, reordered, foreign-seed or other-version file, or one with a hazard off this field, is moved to `.refused`, and the server starts with no hazards. If the file cannot be read or archived, the server preserves it and disables saving for that session. After a restart, planet hazards already in the ledger are not proposed again.
 - **Water.** The flood and drought move StreamFord's client-side water surface (`AStreamWater`) up or down by the hazard offset at run time. StreamFord's ground and its wade limit are not changed.
 
 ## Seams for siblings
@@ -109,7 +109,7 @@ Engine:
   - After a restart, a rider's hazard is refused without test events.
   - Destroy, reload, rebuild and rejoin leave no stale kit or collider.
   - The world's own flood takes the repaired span.
-  - A truncated file is refused.
+  - A truncated file is refused. If a previous .refused backup exists, both damaged files survive and saving stops for this session.
 
 Add `-StormScarsViews` to a rendered bridge probe client to capture each step in `ValidationCaptures/Local/StormScars`. Keep screenshots off during timed runs.
 

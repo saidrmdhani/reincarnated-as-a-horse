@@ -332,9 +332,23 @@ void AStormScars::LoadOrStart()
         else
         {
             // Refused whole: keep it for inspection, start with no history.
-            IFileManager::Get().Move(*(Path + TEXT(".refused")), *Path, true);
-            UE_LOG(LogTemp, Warning, TEXT("StormScars file %s refused (%s); moved to .refused, starting with no history"), *Path, *StormScarsArt::Text(Why));
+            const FString Backup = Path + TEXT(".refused");
+            if (!IFileManager::Get().FileExists(*Backup) && IFileManager::Get().Move(*Backup, *Path, false))
+            {
+                UE_LOG(LogTemp, Warning, TEXT("StormScars file %s refused (%s); moved to .refused, starting with no history"), *Path, *StormScarsArt::Text(Why));
+            }
+            else
+            {
+                Start.bSave = false;
+                UE_LOG(LogTemp, Warning, TEXT("StormScars file %s refused (%s); could not archive it, saving disabled"), *Path, *StormScarsArt::Text(Why));
+            }
         }
+    }
+    else if (!Path.IsEmpty() && IFileManager::Get().FileExists(*Path))
+    {
+        // Publish runs immediately after loading. Never replace an unreadable history with an empty one.
+        Start.bSave = false;
+        UE_LOG(LogTemp, Warning, TEXT("StormScars could not read %s; saving disabled"), *Path);
     }
     LastSeasonHour = Ledger.hour;
     if (Start.Scenario.Equals(TEXT("All"), ESearchCase::IgnoreCase))

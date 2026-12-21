@@ -34,6 +34,7 @@ waitlog(){
 }
 host(){
     local name=$1; shift
+    : >"$dir/$name"
     ./Tools/server.sh run -PastureFeatures=$water -FieldPatches=3x2 -StormScarsFile="$scars" -BridgeSpanFile="$bridge" -DisablePython "$@" >"$dir/$name" 2>&1 &
     pids+=($!)
     waitlog "$name" "listening on port $PORT"
@@ -102,6 +103,16 @@ host run6
 waitlog run6 'StormScars file .* refused'
 test -f "$scars.refused"
 stop
+
+# 7. A second refusal must preserve both the first backup and the current file.
+cp "$scars.refused" "$dir/first-refusal"
+printf 'second damaged history\n' >"$scars"
+cp "$scars" "$dir/second-refusal"
+host run7
+waitlog run7 'StormScars file .* refused .*saving disabled'
+stop
+cmp "$dir/first-refusal" "$scars.refused"
+cmp "$dir/second-refusal" "$scars"
 
 # Every process placed the same scars for the same ledger and bridge.
 grep -aho 'StormScars placed on [a-z]*: .* digest [0-9a-f]*' "$dir"/* | sed 's/placed on [a-z]*/placed/' | sort | uniq -c | sort -rn | head -12
