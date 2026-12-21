@@ -1,6 +1,8 @@
 #include "Foundation/RidingMovement.h"
 #include "Pasture.h"
 #include "Engine/World.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 namespace
 {
@@ -240,7 +242,25 @@ void URidingMovement::ReplicateMoveToServer(float Delta, const FVector& Input)
     const float Limit = GetPredictionData_Client_Character()->MaxMoveDeltaTime * CharacterOwner->GetActorTimeDilation();
     const int32 Count = Limit > UE_SMALL_NUMBER ? FMath::Clamp(FMath::CeilToInt(Delta / Limit), 1, 8) : 1;
     for (int32 I = 0; I < Count && HasValidData(); ++I)
+    {
         Super::ReplicateMoveToServer(Delta / Count, Input);
+
+        static const bool bJumpBufferDiagnostics = FParse::Param(FCommandLine::Get(), TEXT("JumpBufferDiagnostics"));
+        if (bJumpBufferDiagnostics && HasValidData())
+        {
+            const auto* Data = GetPredictionData_Client_Character();
+            FString Moves;
+            for (const FSavedMovePtr& Saved : Data->SavedMoves)
+                if (Saved.IsValid())
+                    Moves += FString::Printf(TEXT(" [%.6f jump=%d pending=%d]"), Saved->TimeStamp,
+                        !!(Saved->GetCompressedFlags() & FSavedMove_Character::FLAG_JumpPressed),
+                        Saved == Data->PendingMove);
+            UE_LOG(LogTemp, Display, TEXT("JumpBuffer client moves horse %s timestamp %.6f ack %.6f ackValid %d saved %d%s"),
+                *CharacterOwner->GetName(), Data->CurrentTimeStamp,
+                Data->LastAckedMove.IsValid() ? Data->LastAckedMove->TimeStamp : 0.f,
+                Data->LastAckedMove.IsValid(), Data->SavedMoves.Num(), *Moves);
+        }
+    }
 }
 
 void URidingMovement::StartNewPhysics(float Delta, int32 Iterations)
