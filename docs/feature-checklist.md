@@ -118,8 +118,8 @@ Audit checkpoint: source at `24883f2`; items marked `?` have not been assessed, 
 
 - P — Client-side prediction: riding movement uses Unreal prediction and custom saved moves; not all actions are predicted.
 - P — Server reconciliation: riding movement supports corrections and replay; coverage outside riding is unassessed.
-- ? — Rubber-banding (network)
-- ? — Entity interpolation
+- P — Rubber-banding (network): riding corrects prediction, and ground-streaming probes count large local position deviations; their causes and wider coverage are unassessed.
+- P — Entity interpolation: Naqeeb's visual mesh inherits the character's network smoothing; other replicated entities are unassessed.
 - ? — Extrapolation / dead reckoning
 - ? — Lag compensation / rewind
 - M — Rollback netcode: no project implementation found in inspected source/configuration.
@@ -128,7 +128,7 @@ Audit checkpoint: source at `24883f2`; items marked `?` have not been assessed, 
 - ? — Snapshot compression / delta encoding
 - ? — Interest management / relevancy
 - ? — Jitter buffer
-- ? — Clock synchronization
+- P — Clock synchronization: weather and meadow gusts use Unreal's server-world time; accuracy and drift are unmeasured.
 - ? — Input-to-photon latency
 - ? — Bandwidth budget
 - P — Cheat resistance: server validates several shared actions; comprehensive adversarial review is missing.
@@ -141,17 +141,17 @@ Audit checkpoint: source at `24883f2`; items marked `?` have not been assessed, 
 - ? — Linearizability
 - ? — Serializability
 - ? — Eventual consistency
-- ? — Idempotency
-- ? — Atomicity
+- P — Idempotency: repeated spin request identifiers and duplicate bridge builds are rejected; other actions are unassessed.
+- P — Atomicity: bridge history writes use a temporary file and rename; wider transaction and durability guarantees are unassessed.
 - P — Determinism: some generated-world checks compare clients; global simulation determinism is not established.
 - P — Fixed timestep: riding movement uses bounded substeps; no global fixed-step guarantee is established.
-- ? — Floating-point determinism
+- P — Floating-point determinism: GenerationField uses deterministic math and a pinned golden digest; broader cross-platform simulation is unverified.
 - ? — Large-world coordinates / origin rebasing
-- ? — Invariants
+- P — Invariants: generated-field tests check rideability and geometry properties over many seeds; project-wide invariant coverage is incomplete.
 - ? — Vacuously true: a test-logic concern, not a standalone game feature; audit assertions for meaningful preconditions.
 - ? — Fuzzing
-- ? — Property-based testing
-- ? — Golden / snapshot tests
+- P — Property-based testing: generated-field tests sweep seeds and check rideability and geometry properties; coverage is limited to those systems.
+- P — Golden / snapshot tests: GenerationField checks a deterministic-math golden digest; broader snapshot coverage is unassessed.
 - P — Regression gates: automated tests, multiplayer probes and an 80 FPS floor exist; coverage is incomplete.
 
 ## Performance
@@ -160,17 +160,17 @@ Audit checkpoint: source at `24883f2`; items marked `?` have not been assessed, 
 - P — Frame pacing: rolling 80-frame windows and worst frames are checked; wider hardware coverage is missing.
 - P — Percentile frame times (p99 / 1 % lows): runners report p99 frame time; 1% lows are not separately reported.
 - P — Hitches / stutter: frame-time maxima and windows are recorded; all devices and scenes are not covered.
-- ? — CPU-bound vs GPU-bound
+- P — CPU-bound vs GPU-bound: the playtest HUD and CSV tools report CPU-thread and GPU frame timings for manual diagnosis; scene and hardware coverage is incomplete.
 - ? — Bandwidth-bound / fill-rate-bound
 - ? — Draw calls
 - ? — State changes
-- ? — Instancing / batching
+- P — Instancing / batching: meadow and woodland use hierarchical instanced mesh batches; other systems are unassessed.
 - ? — GPU-driven rendering
 - ? — Indirect draws
 - ? — LOD (level of detail)
 - ? — HLOD
 - ? — Impostors
-- ? — Culling (frustum, occlusion, distance, small-object)
+- P — Culling (frustum, occlusion, distance, small-object): meadow and woodland instances have explicit distance culls; the other methods are unassessed.
 - ? — Hierarchical Z-buffer (HZB)
 - P — Streaming: ground streaming code exists; coverage and performance are unassessed.
 - ? — Asset compression (texture, mesh)
@@ -178,13 +178,13 @@ Audit checkpoint: source at `24883f2`; items marked `?` have not been assessed, 
 - ? — Shader permutations
 - ? — Register pressure / occupancy
 - ? — Async compute
-- ? — Time slicing / amortization
-- ? — Job system / multithreading
+- P — Time slicing / amortization: ground streaming budgets tile application and WorldBrowser steps work over time; broader coverage is unassessed.
+- P — Job system / multithreading: ground-streaming tile builds and globe work use background tasks; project-wide scheduling is unassessed.
 - ? — Data-oriented design / cache locality
-- ? — Memory pools / allocation-free frames
+- P — Memory pools / allocation-free frames: hoof spray reuses bounded instance slots; allocation-free gameplay frames are unproven.
 - ? — Dynamic resolution / upscaling
 - ? — Variable rate shading (VRS)
-- P — Profiling / GPU timers: rendered frame CSV profiling exists; GPU timer coverage is unassessed.
+- P — Profiling / GPU timers: rendered frame CSVs and the playtest HUD report GPU frame timing where available; broader GPU timer coverage is unassessed.
 - ? — Overdraw
 - ? — Thermal throttling
 
