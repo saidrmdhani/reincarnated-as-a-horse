@@ -19,6 +19,21 @@ extra=()
 if [ -n "${EXTRA_ARGS:-}" ]; then
     read -r -a extra <<<"$EXTRA_ARGS"
 fi
+# Auto-discovery supplies the feature and probe. Include each probe's documented field fixture.
+case ",$features," in
+    *,SuccessionProbe,*) extra+=(-FieldPatches=6x1 -SuccessionNoSave) ;;
+    *,WatercourseProbe,*) extra+=(-FieldPatches=4x4) ;;
+    *,StrataFaultProbe,*) extra+=(-FieldPatches=3x2 -FieldPreset=Flat -StrataFault) ;;
+    *,StreamFordProbe,*)
+        if [[ ",$features," == *,GlobeEntry,* ]]; then
+            extra+=(-GlobeFord -GroundNoSave)
+        else
+            extra+=(-FieldPatches=3x2)
+        fi ;;
+esac
+case "$features" in
+    Succession,SuccessionProbe|Watercourse,WatercourseProbe) features="GenerationField,$features" ;;
+esac
 # The bridge probe breaks and rebuilds a fresh span. Keep it off the persistent ledger.
 if [[ ",$features," == *,BridgeSpanProbe,* ]]; then
     extra+=(-FieldPatches=3x2 -BridgeSpanNoSave -BridgeSpanTestEvents)
