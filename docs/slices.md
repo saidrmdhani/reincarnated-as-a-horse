@@ -49,6 +49,7 @@ Check existing bindings before choosing an input. Coordinate new shared bindings
 | E, Q, R | Place a rail (place, remove, rotate) |
 | T | Date grove (eat a date) |
 | Esc, Tab, I | Trail menu (menu, herd, invite) |
+| F6 | Playtest HUD (debug menu; F, P and X only while it is open) |
 
 ## Attach to the game
 
