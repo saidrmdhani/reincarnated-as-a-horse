@@ -765,7 +765,7 @@ int32 STrailMenu::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRec
     const FLinearColor Dark(.001f, .005f, .004f, .86f);
     FSlateDrawElement::MakeGradient(Out, Layer, Geo(0, 0, 840, G.GetLocalSize().Y / S),
                                     {FSlateGradientStop(FVector2f::ZeroVector, Dark),
-                                     FSlateGradientStop(FVector2f(315 * S, 0), FLinearColor(.002, .006, .005, .64)),
+                                     FSlateGradientStop(FVector2f(315 * S, 0), FLinearColor(.002f, .006f, .005f, .64f)),
                                      FSlateGradientStop(FVector2f(840 * S, 0), FLinearColor::Transparent)},
                                     Orient_Vertical);
     auto Box = [&](float X, float Y, float W, float H, FLinearColor Color, int32 Above = 1)
@@ -1063,7 +1063,7 @@ int32 STrailMenu::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRec
             Box(78, At.Y + 19, 20, 20, FLinearColor(Who.Coat.R, Who.Coat.G, Who.Coat.B, 1), 2);
             Label(119, At.Y + Centre(At.H, 28), 28, Who.Name, Ink);
             float X = 119 + Width(28, Who.Name) + 16;
-            auto Tag = [&](const FString& Text)
+            auto DrawTag = [&](const FString& Text)
             {
                 const float W = Width(16, Text) + 20;
                 Outline(X, At.Y + 16, W, 27, 2, bOn ? FLinearColor::Black : FLinearColor(1, 1, 1, .85f));
@@ -1071,9 +1071,9 @@ int32 STrailMenu::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRec
                 X += W + 10;
             };
             if (Who.bYou)
-                Tag(TEXT("YOU"));
+                DrawTag(TEXT("YOU"));
             if (Who.bHost)
-                Tag(TEXT("HOST"));
+                DrawTag(TEXT("HOST"));
             if (bOn && IsHost() && !Who.bYou)
             {
                 const FString Pill = TEXT("[ENTER]  SEND HOME");

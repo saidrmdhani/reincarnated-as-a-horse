@@ -45,7 +45,8 @@ public:
     int32 SolidCount() const { return Solids.Num(); }
 
     // Crowns stop drawing beyond the preset's detail distance; understory sooner.
-    static constexpr float UnderstoryCull = 3500, WindEnd = 4000;
+    static constexpr float UnderstoryCull = 3500;
+    static constexpr float WindEnd = 4000;
 
 private:
     void Build(AGenerationField& Field);

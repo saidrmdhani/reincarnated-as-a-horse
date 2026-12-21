@@ -65,7 +65,7 @@ void UHoofSpray::Emit(EKind Kind, const FVector& Location, const FVector& Veloci
     FBit& Bit = Bits[Kind][Next[Kind]];
     Pools[Kind]->SetCustomDataValue(Next[Kind], 0, Mud, false);
     Next[Kind] = (Next[Kind] + 1) % Bits[Kind].Num();
-    Bit = {Location, Velocity, 0, Life, Size, Random.FRandRange(0, 360), Mud};
+    Bit = {Location, Velocity, 0, Life, Size, static_cast<float>(Random.FRandRange(0, 360)), Mud};
 }
 
 void UHoofSpray::Footfall(const AHorseRunner& Horse, const FVector& Hoof, uint8 Surface, int32 Burst)

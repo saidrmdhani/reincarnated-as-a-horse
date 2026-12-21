@@ -17,9 +17,9 @@ constexpr float Table[][FAir::Num] = {
     /* Snow     */ {0.80f, 0.00f, 0.60f, 0.40f, 0.40f, 0.10f, 0.00f, 1.00f},
     /* Blizzard */ {1.00f, 0.00f, 1.00f, 1.00f, 0.75f, 0.00f, 0.00f, 1.00f},
 };
-const TCHAR* Names[] = {TEXT("Clear"), TEXT("Cloudy"), TEXT("Overcast"), TEXT("Drizzle"), TEXT("Rain"),
-                        TEXT("Storm"), TEXT("Mist"),   TEXT("After"),    TEXT("Snow"),    TEXT("Blizzard")};
-static_assert(UE_ARRAY_COUNT(Table) == int32(EPreset::Count) && UE_ARRAY_COUNT(Names) == int32(EPreset::Count));
+const TCHAR* WeatherPresetNames[] = {TEXT("Clear"), TEXT("Cloudy"), TEXT("Overcast"), TEXT("Drizzle"), TEXT("Rain"),
+                                     TEXT("Storm"), TEXT("Mist"), TEXT("After"), TEXT("Snow"), TEXT("Blizzard")};
+static_assert(UE_ARRAY_COUNT(Table) == int32(EPreset::Count) && UE_ARRAY_COUNT(WeatherPresetNames) == int32(EPreset::Count));
 
 // Window of the transition, as fractions of the blend, in which each channel moves.
 // Arriving weather: cloud and wind lead, precipitation follows. Departing weather: the reverse.
@@ -55,13 +55,13 @@ FAir Target(EPreset Preset)
 
 const TCHAR* Name(EPreset Preset)
 {
-    return Names[FMath::Clamp(int32(Preset), 0, int32(EPreset::Count) - 1)];
+    return WeatherPresetNames[FMath::Clamp(int32(Preset), 0, int32(EPreset::Count) - 1)];
 }
 
 bool Parse(const FString& Text, EPreset& Out)
 {
     for (int32 I = 0; I < int32(EPreset::Count); ++I)
-        if (Text.Equals(Names[I], ESearchCase::IgnoreCase))
+        if (Text.Equals(WeatherPresetNames[I], ESearchCase::IgnoreCase))
         {
             Out = EPreset(I);
             return true;
@@ -142,15 +142,15 @@ FVector2D SunAngles(float Hour)
     return FVector2D(Elevation, Azimuth);
 }
 
-float Lightning(double Time, float Storm)
+float Lightning(double Time, float StormStrength)
 {
-    if (Storm < 0.4f)
+    if (StormStrength < 0.4f)
         return 0;
     // One chance in each 9-second slot, more often as the storm peaks. Two soft pulses per strike.
     constexpr double Slot = 9.0;
     const int64 Index = int64(FMath::FloorToDouble(Time / Slot));
     const uint32 H = Hash(uint32(Index * 2654435761u));
-    if ((H & 0xffff) / 65535.f > (Storm - 0.4f) * 1.1f)
+    if ((H & 0xffff) / 65535.f > (StormStrength - 0.4f) * 1.1f)
         return 0;
     const float Offset = 1.f + ((H >> 16) & 0xff) / 255.f * 6.f;
     const float Local = float(Time - Index * Slot) - Offset;
