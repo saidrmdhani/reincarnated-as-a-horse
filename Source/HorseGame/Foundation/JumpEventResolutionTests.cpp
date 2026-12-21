@@ -107,4 +107,83 @@ bool FJumpEventLifecycle::RunTest(const FString&)
     TestTrue(TEXT("New session starts with its own first ID"), NewSession.Submit({9, 1, EKind::Direct, 0}, 0) == ESubmit::Queued);
     return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FJumpEventRecovery, "HorseGame.Foundation.JumpEvent.GapsAndTransit",
+                                EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FJumpEventRecovery::RunTest(const FString&)
+{
+    FLedger Ledger(11);
+    uint32 Id = 0;
+    FResolution Ack;
+    TestTrue(TEXT("Second event cannot bypass missing first event"), Ledger.Submit({11, 2, EKind::Direct, 0}, 100000) == ESubmit::Gap);
+    // The transport must retain the missing event even if it expires. Its
+    // authority-observed age includes whatever delay the chosen clock accounts for.
+    TestTrue(TEXT("Expired missing predecessor can still be delivered"), Ledger.Submit({11, 1, EKind::Direct, 160000}, 100000) == ESubmit::Queued);
+    TestTrue(TEXT("Input aged beyond window in transit expires on receipt"), Ledger.Advance(100000, true, false, Id) == EAdvance::Expired && Id == 1);
+    TestTrue(TEXT("Expired predecessor has an explicit outcome"), Ledger.PeekAck(Ack) && Ack.Id == 1 && Ack.Status == EStatus::Expired);
+    TestTrue(TEXT("Later event can now be submitted"), Ledger.Submit({11, 2, EKind::Direct, 0}, 100000) == ESubmit::Queued);
+    TestTrue(TEXT("Later input can progress without waiting for first ack"), Ledger.Advance(100000, true, false, Id) == EAdvance::Attempt && Id == 2);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FJumpEventAttempt, "HorseGame.Foundation.JumpEvent.AttemptLifecycle",
+                                EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FJumpEventAttempt::RunTest(const FString&)
+{
+    FLedger Ledger(12);
+    uint32 Id = 0;
+    FResolution Ack;
+    TestTrue(TEXT("Two separate consumed requests are queued"),
+             Ledger.Submit({12, 1, EKind::Direct, 0}, 0) == ESubmit::Queued &&
+             Ledger.Submit({12, 2, EKind::Direct, 0}, 0) == ESubmit::Queued);
+    TestTrue(TEXT("First request enters engine attempt"), Ledger.Advance(0, true, false, Id) == EAdvance::Attempt && Id == 1);
+    TestTrue(TEXT("Unfinished attempt remains unresolved even after deadline"), Ledger.Advance(160000, true, false, Id) == EAdvance::AwaitingFinish && Id == 1);
+    TestFalse(TEXT("Pending attempt cannot be acknowledged"), Ledger.PeekAck(Ack) || Ledger.Ack(1));
+    TestTrue(TEXT("Caller resolves an abandoned attempt as failed only when it did not take effect"), Ledger.Finish(1, false));
+    TestTrue(TEXT("Next event expires independently"), Ledger.Advance(160000, true, false, Id) == EAdvance::Expired && Id == 2);
+
+    FLedger Resample(13);
+    TestTrue(TEXT("Two requests are accepted into the ledger"),
+             Resample.Submit({13, 1, EKind::Direct, 0}, 0) == ESubmit::Queued &&
+             Resample.Submit({13, 2, EKind::Direct, 0}, 0) == ESubmit::Queued);
+    TestTrue(TEXT("First request attempts while grounded"), Resample.Advance(0, true, false, Id) == EAdvance::Attempt && Id == 1);
+    TestTrue(TEXT("First takeoff succeeds"), Resample.Finish(1, true));
+    TestTrue(TEXT("Fresh falling state rejects next direct request"), Resample.Advance(0, false, false, Id) == EAdvance::Rejected && Id == 2);
+    TestTrue(TEXT("A subsequent landing cannot replay rejected request"), Resample.Advance(1, true, false, Id) == EAdvance::Idle);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FJumpEventAckPressure, "HorseGame.Foundation.JumpEvent.AcknowledgementPressure",
+                                EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FJumpEventAckPressure::RunTest(const FString&)
+{
+    FLedger Ledger(14);
+    uint32 Id = 0;
+    FResolution Ack;
+    for (uint32 I = 1; I <= FLedger::Capacity; ++I)
+    {
+        TestTrue(TEXT("Event is queued"), Ledger.Submit({14, I, EKind::Direct, 0}, 0) == ESubmit::Queued);
+        TestTrue(TEXT("Synthetic failed attempt resolves"), Ledger.Advance(0, true, false, Id) == EAdvance::Attempt && Id == I && Ledger.Finish(I, false));
+    }
+    TestTrue(TEXT("Unacknowledged terminal outcomes fill bounded capacity"), Ledger.Num() == FLedger::Capacity && Ledger.Submit({14, 9, EKind::Direct, 0}, 0) == ESubmit::Full);
+    TestTrue(TEXT("Lost outcome acknowledgement retains the first resolution"), Ledger.PeekAck(Ack) && Ack.Id == 1 && Ack.Status == EStatus::Rejected);
+    TestTrue(TEXT("Retried terminal event remains duplicate while full"), Ledger.Submit({14, 1, EKind::Direct, 0}, 0) == ESubmit::Duplicate);
+    TestTrue(TEXT("Explicit confirmation frees exactly one slot"), Ledger.Ack(1) && Ledger.Num() == FLedger::Capacity - 1);
+    TestTrue(TEXT("Previously blocked event now fits"), Ledger.Submit({14, 9, EKind::Direct, 0}, 0) == ESubmit::Queued);
+    TestTrue(TEXT("Next terminal is preserved in order"), Ledger.PeekAck(Ack) && Ack.Id == 2);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FJumpEventWireWidth, "HorseGame.Foundation.JumpEvent.SequenceWidth",
+                                EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FJumpEventWireWidth::RunTest(const FString&)
+{
+    FLedger Ledger(65536u, 150000, 65535u);
+    uint32 Id = 0;
+    TestTrue(TEXT("65535 is a valid sequence"), Ledger.Submit({65536u, 65535u, EKind::Direct, 0}, 0) == ESubmit::Queued);
+    TestTrue(TEXT("65536 does not truncate to reserved zero"), Ledger.Submit({65536u, 65536u, EKind::Direct, 0}, 0) == ESubmit::Queued);
+    TestTrue(TEXT("First sequence attempts"), Ledger.Advance(0, true, false, Id) == EAdvance::Attempt && Id == 65535u && Ledger.Finish(Id, false));
+    TestTrue(TEXT("Second sequence remains distinct"), Ledger.Advance(0, true, false, Id) == EAdvance::Attempt && Id == 65536u);
+    TestTrue(TEXT("Truncated epoch cannot impersonate original epoch"), Ledger.Submit({0, 65537u, EKind::Direct, 0}, 0) == ESubmit::WrongEpoch);
+    return true;
+}
 #endif

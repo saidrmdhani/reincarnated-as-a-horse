@@ -6,6 +6,9 @@
 // connected here. The caller supplies a verified epoch and monotonically advancing
 // authority simulation time in microseconds. It must validate ages and choose the
 // window from server policy, not trust client-provided eligibility or deadlines.
+// Submit only locally CONSUMED takeoff requests, never raw input presses. In
+// particular, the existing single-slot jump buffer owns refresh/supersession
+// before a consumed request is assigned an ID. This ledger does not replace it.
 namespace JumpEventResolution
 {
 enum class EKind : uint8 { Direct, Buffered };
@@ -18,7 +21,9 @@ struct FEvent
     uint32 Epoch = 0;
     uint32 Id = 0;
     EKind Kind = EKind::Direct;
-    // Age of the ORIGINAL input at this move, not age since retransmission.
+    // Age of the ORIGINAL input at server observation, not age since retry or
+    // merely at send time. Accounting for transit/queue delay and validating the
+    // clock mapping are caller obligations; this helper cannot measure them.
     uint64 AgeMicros = 0;
 };
 
@@ -35,7 +40,10 @@ public:
 
     // IDs are consecutive within an epoch; zero is reserved. Epochs must be
     // issued by the authority when the owner/session changes. Sender and receiver
-    // must not retain a packet across half the nonzero sequence space.
+    // must not retain a packet across half the nonzero sequence space. Both
+    // epoch and ID require 32-bit wire fields; truncating to 16 bits is invalid.
+    // Strict ordering requires retrying every missing predecessor, including an
+    // expired one, until it is submitted and terminally acknowledged.
     explicit FLedger(uint32 InEpoch, uint64 InWindowMicros = 150000, uint32 FirstId = 1)
         : Epoch(InEpoch), NextId(FirstId), WindowMicros(InWindowMicros) {}
 
@@ -60,6 +68,8 @@ public:
     // Call repeatedly after terminal results to advance subsequent entries.
     // Completed entries stay available for acknowledgement and occupy capacity
     // until Ack is explicitly called in order. Only one attempt can be in flight.
+    // The caller must resample authority ground/coyote state after each attempt;
+    // reusing an earlier grounded snapshot could allow an extra jump.
     EAdvance Advance(uint64 NowMicros, bool bGrounded, bool bCoyoteEligible, uint32& OutId)
     {
         OutId = 0;
@@ -91,7 +101,9 @@ public:
     }
 
     // Called once after the engine actually tries the jump; failed attempts are
-    // terminal rejections. A repeated completion cannot rewrite the result.
+    // terminal rejections. A repeated completion cannot rewrite the result. The
+    // caller must finish synchronously: Attempting does not expire because the
+    // ledger cannot tell whether an abandoned external attempt changed physics.
     bool Finish(uint32 Id, bool bJumped)
     {
         for (int32 I = 0; I < Count; ++I)
