@@ -119,6 +119,23 @@ void URidingMovement::ControlledCharacterMove(const FVector& InputVector, float 
     Super::ControlledCharacterMove(InputVector, DeltaSeconds);
 }
 
+bool URidingMovement::ClientUpdatePositionAfterServerUpdate()
+{
+    auto* Horse = Cast<AHorseRunner>(CharacterOwner);
+    if (!Horse)
+        return Super::ClientUpdatePositionAfterServerUpdate();
+    // Saved moves must use their historical inputs while replaying. Once replay
+    // is complete, restore the controls sampled for the new move this frame.
+    const EHorseGait CurrentGait = Horse->Gait;
+    const int8 CurrentSteering = Steering;
+    const bool CurrentFacing = FaceController;
+    const bool Replayed = Super::ClientUpdatePositionAfterServerUpdate();
+    Horse->RequestGait(CurrentGait);
+    Steering = CurrentSteering;
+    FaceController = CurrentFacing;
+    return Replayed;
+}
+
 void URidingMovement::OnMovementModeChanged(EMovementMode Previous, uint8 PreviousCustom)
 {
     const bool WalkedOff = (Previous == MOVE_Walking || Previous == MOVE_NavWalking) &&

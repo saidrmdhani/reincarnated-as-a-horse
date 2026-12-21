@@ -17,8 +17,8 @@ bool FHorseMetersRulesTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Clamped above"), clampLevel(140), 100);
     TestEqual(TEXT("Clamped below"), clampLevel(-3), 0);
     TestEqual(TEXT("Kept inside"), clampLevel(42), 42);
-    TestEqual(TEXT("Health label"), FString(ANSI_TO_TCHAR(label(Meter::Health))), FString(TEXT("HEALTH")));
-    TestEqual(TEXT("Happiness label"), FString(ANSI_TO_TCHAR(label(Meter::Happiness))), FString(TEXT("HAPPINESS")));
+    TestEqual(TEXT("Health label"), FString(ANSI_TO_TCHAR(horsemeters::label(Meter::Health))), FString(TEXT("HEALTH")));
+    TestEqual(TEXT("Happiness label"), FString(ANSI_TO_TCHAR(horsemeters::label(Meter::Happiness))), FString(TEXT("HAPPINESS")));
     TestEqual(TEXT("Full bar"), fill(100), 1.f);
     TestEqual(TEXT("Partial bar"), fill(35), .35f, .001f);
     TestEqual(TEXT("Unknown fills nothing"), fill(kUnknown), 0.f);

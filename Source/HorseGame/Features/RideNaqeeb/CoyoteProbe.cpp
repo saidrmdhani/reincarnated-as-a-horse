@@ -187,6 +187,8 @@ void UCoyoteProbe::Drive(AHorseRunner& Self, float Dt)
     else if (Stage == 5 && bServerRejected && bPeerJumped && bPeerSpin && bLocalSpin &&
              (!FParse::Param(FCommandLine::Get(), TEXT("CoyoteCorrections")) || Self.HasAuthority() || bSpinReplayed))
     {
+        if (Self.Gait != EHorseGait::Gallop)
+            return Fail(TEXT("the selected gait changed during correction replay"));
         const auto* Spin = Self.FindComponentByClass<USpinJump>();
         if (Spin && Spin->bServerRefused)
             Pass(TEXT("peer saw a late jump and spin; server rejected expired jump and boost requests"));

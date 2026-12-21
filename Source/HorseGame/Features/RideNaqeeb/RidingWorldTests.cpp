@@ -103,6 +103,30 @@ bool FRidingAcceleration::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingLiveInputAfterReplay, "HorseGame.RideNaqeeb.LiveInputAfterReplay", RidingFlags)
+bool FRidingLiveInputAfterReplay::RunTest(const FString&)
+{
+    FRidingWorld Scene;
+    auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
+    Scene.Horse->RequestGait(EHorseGait::Walk);
+    Scene.Move->Steering = -1;
+    Scene.Move->FaceController = false;
+    const auto OldMove = Data->AllocateNewMove();
+    OldMove->SetMoveFor(Scene.Horse, .01f, FVector::ForwardVector, *Data);
+    Data->SavedMoves.Add(OldMove);
+    Data->bUpdatePosition = true;
+
+    Scene.Horse->RequestGait(EHorseGait::Gallop);
+    Scene.Move->Steering = 1;
+    Scene.Move->FaceController = true;
+    TestTrue(TEXT("A saved move was replayed"), Scene.Move->ClientUpdatePositionAfterServerUpdate());
+    TestEqual(TEXT("Replay preserves the newly selected gait"), Scene.Horse->Gait, EHorseGait::Gallop);
+    TestEqual(TEXT("Replay preserves the current steering"), Scene.Move->Steering, int8(1));
+    TestTrue(TEXT("Replay preserves current facing mode"), Scene.Move->FaceController);
+    TestEqual(TEXT("Current gait speed is restored"), Scene.Move->MaxWalkSpeed, AHorseRunner::GaitSpeed(EHorseGait::Gallop));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingSpinMove, "HorseGame.RideNaqeeb.SpinMove", RidingFlags)
 bool FRidingSpinMove::RunTest(const FString&)
 {
@@ -543,6 +567,13 @@ bool FRideObstruction::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRideLandingWindow, "HorseGame.RideNaqeeb.LandingWindow", RidingFlags)
 bool FRideLandingWindow::RunTest(const FString&)
 {
+    {
+        FRidingJumpBuffer Buffer;
+        TestFalse(TEXT("Airborne press waits for landing"), Buffer.Consume(true, false, .01f));
+        TestFalse(TEXT("Suppressed input cancels a queued jump"), Buffer.Consume(false, false, .01f, false));
+        TestFalse(TEXT("Cancelled jump does not fire when controls return"), Buffer.Consume(false, true, .01f));
+        TestTrue(TEXT("A new press works after controls return"), Buffer.Consume(true, true, .01f));
+    }
     for (bool Hitch : {false, true})
     {
         FRidingWorld S;
