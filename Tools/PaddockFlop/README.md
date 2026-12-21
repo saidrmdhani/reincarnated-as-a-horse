@@ -17,4 +17,21 @@ Include this pair in the integrated verification run.
 
 The probe drives the ordinary controls on two clients. Both see the offers, cancel, test the protection interval, brace, get up and ride away. The automation test exercises motion bounds, friction, slack, occupied offers and cycles.
 
+```sh
+./Tools/test-server.sh PaddockField PaddockMouth PaddockFlop PaddockFlopProbe
+```
+
+The rapid-toggle probe presses the mapped flop key twice before the first posture
+can return to the owner, samples both authoritative transitions, and then checks
+a slower flop visible to the peer. It fails if the stale-view precondition is not
+met on a remote client. Run it on dedicated and listen servers:
+
+```sh
+PROBE_FPS=60 EXTRA_ARGS="-PktLag=150 -FlopRequireStale" ./Tools/test-server.sh PaddockField PaddockMouth PaddockFlop PaddockFlopRapidProbe
+PROBE_FPS=60 EXTRA_ARGS="-PktLag=150 -FlopRequireStale" ./Tools/test-server.sh --listen PaddockField PaddockMouth PaddockFlop PaddockFlopRapidProbe
+```
+
+Also run a 30 FPS, 80 ms, 5% loss case without `-FlopRequireStale`; whether
+the posture arrives before the second press depends on the actual scheduling.
+
 For the social check, let the second player approach the raised tail without prompting. Note what they thought it meant, whether they found release without help and whether they could decline a second tow. Repeat with a disconnect during the tow and with a rider standing on the opposite side of the plank. In a silent round, record whether the tucked pose was distinguishable from an ordinary flop and whether the rider regained control after launch. Leave the observations blank until a real session.

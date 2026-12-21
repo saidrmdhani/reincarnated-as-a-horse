@@ -60,6 +60,8 @@ private:
     UFUNCTION()
     void OnRep_Posture();
     UFUNCTION(Server, Reliable)
+    void ServerToggleFlop(uint32 Epoch, bool bClientSawDown);
+    UFUNCTION(Server, Reliable)
     void ServerPose(EPaddockPosture Wanted, uint32 Epoch);
     UFUNCTION(Client, Reliable)
     void ClientRecovered(FVector_NetQuantize10 At, float Yaw);
