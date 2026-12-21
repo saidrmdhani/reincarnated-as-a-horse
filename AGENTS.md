@@ -6,7 +6,7 @@ Follow these steps whenever you start or resume changes. Honor requests to keep 
 
 1. **Stay in your slice.** Fetch `origin/main` and start new work from that tip (or rebase unpublished work onto it; merge `origin/main` into shared branches to preserve history). Do **not** review, merge, or verify unrelated open PRs on startup. Only integrate open PRs when explicitly asked—then combine ready PRs into one batch in the warm verify checkout and verify once instead of serial PR-by-PR rebuilds.
 2. **Reuse one warm checkout.** For isolated verification or clean-base integration, reuse the persistent warm worktree (`../horse-verify`, or `$HORSE_VERIFY_DIR`) instead of creating fresh `/tmp/horse-*` worktrees from scratch.
-3. **Verify in one shot.** While iterating, run `./Tools/verify.sh --slice <TestPrefix> --probe "<Feature> <Probe>"`. Before publishing, run `./Tools/verify.sh` (builds once with 8-core `ccache`, runs unit tests and multiplayer probes in parallel, and runs `./Tools/perf-check.sh` automatically when runtime, content, or art files changed). Never run serial `test-server.sh` chains or manual `sleep` polling loops. Use `--cold` only after UHT/header/module-layout changes or when an editor was open.
+3. **Check natively, then verify only what changed.** While iterating, run `Tools/check`. It runs lint and every native unit in about a second and reuses unchanged results. Put new rules in plain headers that Unreal calls, with a seeded `PROPERTY` beside them ([Fast checks](Tools/fast/README.md)). Before publishing, run `./Tools/verify.sh`. It runs `Tools/check`, then only the Unreal builds, unit tests, probes and perf scenarios that the change can affect (`Tools/fast/plan.py`), and reuses any check whose inputs already passed in any worktree. `--all` runs the old fixed set. Never run serial `test-server.sh` chains or manual `sleep` polling loops. Use `--cold` only after UHT/header/module-layout changes or when an editor was open.
 4. **Keep threads lean.** Keep one narrow task per thread. Compact (`/compact`) or hand off to a fresh thread before context passes ~90k tokens, and batch related file reads, edits, and shell commands into single turns instead of burning high-context round-trips on tiny commands.
 5. **Check remote before pushing.** Fetch `origin/main` before publishing. If `main` advanced, [integrate and repeat verification](docs/contributing.md#publish) before pushing.
 
@@ -32,6 +32,8 @@ These guides and their references come from [awesome-gamedev-agent-skills v3.1.0
 **80+ FPS is a hard minimum during gameplay.** For any change that can affect runtime performance, [measure a rendered multiplayer client](docs/contributing.md#rendered-gameplay-check) from the gameplay camera. Block automatic publication if performance falls below the floor or remains unverified.
 
 ## Slices
+
+Declare a slice's probes, perf scenarios and input keys in `Tools/<Slice>/slice.json`, never in a shared script or table. When you fix a bug, add a property that fails on it and an entry to `Tools/fast/regressions.json`. `Tools/fast/prove.py` must keep catching every entry.
 
 Before changing gameplay code, read [Build a slice](docs/slices.md). Keep a slice's code, assets and tests in its own feature folders, and attach it through `UPastureFeature`. Changes to shared files land separately.
 

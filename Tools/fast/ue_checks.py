@@ -90,6 +90,8 @@ def main() -> int:
     def probe(c: dict) -> tuple[dict, int, float, Path]:
         log = logs / (c["id"].replace(":", "_").replace("/", "_").replace(" ", "_") + ".log")
         env = {"PORT": str(free_port())}
+        if c.get("map"):
+            env["MAP"] = c["map"]
         cmd = ["bash", str(ROOT / c["script"])] if c.get("script") else [str(ROOT / "Tools/test-server.sh"), *c["features"]]
         code, secs = run(cmd, log, env)
         return c, code, secs, log

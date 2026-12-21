@@ -104,6 +104,8 @@ Clients load whatever map the server runs.
 
 For a new gameplay rule, keep these checks beside the code. For a terrain or art change, also follow the [rendered gameplay check](contributing.md#rendered-gameplay-check).
 
+- **Native first.** Write the rule in a plain C++ header in your feature folder, with no `CoreMinimal.h`, and call it from Unreal. Test it in `Tools/<Slice>/tests.cpp` or `*.test.cpp` with `TEST` and seeded `PROPERTY` checks, then run `Tools/check <Slice>`. It takes about a second and needs no engine. Probe routes, stop distances and command-line parsing belong here too. See [Fast checks](../Tools/fast/README.md).
+- **Declare your Unreal checks** in `Tools/<Slice>/slice.json`: probes, the PASS count each client owes, perf scenarios and keys. `./Tools/verify.sh` runs the probes when your slice, or anything it includes, changes.
 - **Unit tests.** Add `IMPLEMENT_SIMPLE_AUTOMATION_TEST` tests named `HorseGame.<Slice>.*`, as in [RailFixtureTests.cpp](../Source/HorseGame/Features/RailFixture/RailFixtureTests.cpp). Run `./Tools/test-unit.sh HorseGame.<Slice>`.
 - **Two-client probe.** Subclass `UPastureProbe` and `UPastureProbeFeature` ([PastureProbe.h](../Source/HorseGame/Foundation/PastureProbe.h)). `Drive` sends the local player's ordinary inputs and `Watch` checks what the other player sees. Call `Pass` or `Fail` once. Run `./Tools/test-server.sh <YourFeature> <YourProbe>` and add `RailFixture` when you need the fixed rail. Write one probe for the success case and one for the rejected or failed action.
 

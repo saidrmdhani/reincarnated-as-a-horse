@@ -10,6 +10,14 @@
         "DateGroveProbe"
       ],
       "passes": 2
+    },
+    {
+      "features": [
+        "DateGrove",
+        "DateGroveProbe"
+      ],
+      "map": "/Game/Features/PineValley/PineTrail",
+      "passes": 2
     }
   ],
   "perf": [

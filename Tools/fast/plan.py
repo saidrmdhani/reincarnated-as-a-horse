@@ -131,7 +131,7 @@ class Model:
         out = []
         for s, m in self.manifests.items():
             for p in m.get("probes", []):
-                pid = p.get("script") or " ".join(p["features"])
+                pid = p.get("script") or " ".join(p["features"]) + (f" @{p['map'].split('/')[-1]}" if p.get("map") else "")
                 out.append({**p, "slice": s, "id": f"probe:{pid}"})
         return out
 
@@ -246,7 +246,8 @@ def make_plan(base: str, explain: bool = False, files: list[str] | None = None) 
             continue
         because(p["id"], reason)
         extra = {p["script"]} if p.get("script") else set()
-        add({"id": p["id"], "kind": "probe", "features": p["features"], "script": p.get("script"), "passes": p.get("passes", 1)},
+        add({"id": p["id"], "kind": "probe", "features": p["features"], "script": p.get("script"), "map": p.get("map"),
+             "passes": p.get("passes", 1)},
             fp.key(p["id"], inputs_for(model, fp, enables, extra)))
 
     visual = [f for f in runtime_changed if not re.search(r"(Tests\.cpp|Probe\.(h|cpp))$", f)]
