@@ -359,3 +359,24 @@ TEST(commandLineEdges)
 }
 
 HORSETEST_MAIN()
+
+PROPERTY(onlyFirstSavedMoveOfJumpHoldCanReplay, 500)
+{
+    horse::JumpRequest request;
+    for (int press = 0; press < 10; ++press)
+    {
+        request.Press();
+        if (g.chance(.5))
+            request.Press(); // Multiple calls before the same saved move.
+        const bool bit = g.chance(.8);
+        CHECK(request.Save(bit) == bit);
+        for (int frame = 0; frame < 12; ++frame)
+        {
+            if (g.chance(.75))
+                request.Press();
+            CHECK(!request.Save(true));
+        }
+        request.Release();
+        CHECK(!request.Save(true));
+    }
+}

@@ -490,10 +490,9 @@ bool FRidingFreshDirectAfterJumpCorrection::RunTest(const FString&)
     Initial->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
     Initial->TimeStamp = 1.f;
 
-    // A second public Jump() call is a fresh request, even without an
-    // intervening StopJumping(); some features send one-shot direct calls.
+    // A discrete tap can arrive without a release from a one-shot caller.
     Character->ClearJumpInput(.01f);
-    Character->Jump();
+    Scene.Horse->JumpOnce();
     Character->CheckJumpInput(.01f);
     if (!TestTrue(TEXT("The second direct request was rejected while airborne"),
                   Scene.Move->IsFalling() && !Character->bWasJumping && Character->JumpCurrentCount == 1))
@@ -533,9 +532,7 @@ bool FRidingHeldDirectJumpCorrection::RunTest(const FString&)
 
     // Existing direct callers may keep calling Jump() on consecutive frames
     // while holding an input. The second call below represents that same held
-    // input; UE clears bPressedJump after each frame. One-shot callers can
-    // issue the same API sequence intending a new action, so movement alone
-    // cannot distinguish the two interpretations without an explicit contract.
+    // input. UE clearing bPressedJump each frame is not a physical release.
     ACharacter* Character = Scene.Horse;
     Character->Jump();
     Character->CheckJumpInput(.01f);

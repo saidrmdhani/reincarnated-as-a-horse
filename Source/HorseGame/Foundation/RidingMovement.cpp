@@ -37,9 +37,7 @@ public:
         auto* Move = CastChecked<URidingMovement>(Horse->GetCharacterMovement());
         bSavedSustainJump = Move->bSustainJump;
         bSavedSustainEligible = Move->bSustainEligible;
-        bSavedFreshJumpRequest = Move->bFreshJumpRequestForSavedMove &&
-            !!(Super::GetCompressedFlags() & FLAG_JumpPressed);
-        Move->bFreshJumpRequestForSavedMove = false;
+        bSavedFreshJumpRequest = Move->JumpRequest.Save(!!(Super::GetCompressedFlags() & FLAG_JumpPressed));
         SavedCoyoteTime = Move->bCoyoteSnapshotPending ? Move->CoyoteBeforeJump : Move->CoyoteTimeLeft;
         Move->bCoyoteSnapshotPending = false;
         SavedSpin = {};

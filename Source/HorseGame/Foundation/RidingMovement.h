@@ -2,6 +2,7 @@
 
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/CharacterMovementReplication.h"
+#include "Foundation/HorseRules.h"
 #include "RidingMovement.generated.h"
 
 struct FRidingNetworkMove : FCharacterNetworkMoveData
@@ -66,7 +67,7 @@ public:
     bool bSustainJump = false;
     bool bSustainEligible = false;
     // Local input-origin bookkeeping only; never sent to or trusted by authority.
-    bool bFreshJumpRequestForSavedMove = false;
+    horse::JumpRequest JumpRequest;
     bool bReplayMoveHasFreshJumpRequest = false;
     int8 Steering = 0;
     virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;

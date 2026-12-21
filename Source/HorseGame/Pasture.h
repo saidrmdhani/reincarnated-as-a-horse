@@ -50,6 +50,8 @@ public:
     AHorseRunner(const FObjectInitializer& Initializer);
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
+    // Repeated Jump calls are one hold until StopJumping. Use JumpOnce for discrete taps.
+    void JumpOnce();
     virtual void Jump() override;
     virtual void StopJumping() override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;

@@ -45,6 +45,25 @@ inline constexpr Gait decodeGait(uint8_t flags) { return Gait((flags >> kGaitShi
 inline constexpr int decodeSteering(uint8_t flags) { return int(!!(flags & kSteerRight)) - int(!!(flags & kSteerLeft)); }
 inline constexpr bool decodeFaceController(uint8_t flags) { return (flags & kSteerLeft) && (flags & kSteerRight); }
 
+// UE clears its jump bit between frames even while the caller keeps holding.
+// Only the initiating saved move may replay a takeoff after a correction.
+struct JumpRequest
+{
+    bool Held = false, Pending = false;
+    void Press()
+    {
+        Pending |= !Held;
+        Held = true;
+    }
+    void Release() { Held = Pending = false; }
+    bool Save(bool jumpBit)
+    {
+        const bool fresh = Pending && jumpBit;
+        Pending = false;
+        return fresh;
+    }
+};
+
 // A jump press is sampled after this frame's input interval but before its movement. Both the
 // press-to-poll and press-to-landing intervals must fit inside the buffer.
 struct JumpBuffer

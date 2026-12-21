@@ -143,11 +143,19 @@ bool AHorseRunner::CanJumpWhileFalling() const
     return Move && Move->CanUseCoyoteJump();
 }
 
+void AHorseRunner::JumpOnce()
+{
+    if (!bClientUpdating)
+        if (auto* Move = Cast<URidingMovement>(GetCharacterMovement()))
+            Move->JumpRequest.Release();
+    Jump();
+}
+
 void AHorseRunner::Jump()
 {
     if (!bClientUpdating)
         if (auto* Move = Cast<URidingMovement>(GetCharacterMovement()))
-            Move->bFreshJumpRequestForSavedMove = true;
+            Move->JumpRequest.Press();
     Super::Jump();
 }
 
@@ -155,7 +163,7 @@ void AHorseRunner::StopJumping()
 {
     if (!bClientUpdating)
         if (auto* Move = Cast<URidingMovement>(GetCharacterMovement()))
-            Move->bFreshJumpRequestForSavedMove = false;
+            Move->JumpRequest.Release();
     Super::StopJumping();
 }
 
@@ -166,7 +174,7 @@ void AHorseRunner::Tick(float DeltaSeconds)
     if (!PC || !PC->IsLocalController())
     {
         if (auto* Move = Cast<URidingMovement>(GetCharacterMovement()))
-            Move->bFreshJumpRequestForSavedMove = false;
+            Move->JumpRequest.Release();
         JumpBuffer = {};
         bReleaseBufferedJump = false;
         ForgivenJumpRepeat = 0;
@@ -300,7 +308,7 @@ void AHorseRunner::Tick(float DeltaSeconds)
     if (JumpBuffer.Consume(bJumpPressed,
                            Movement->IsMovingOnGround() || bCoyote, DeltaSeconds, Active))
     {
-        Jump();
+        JumpOnce();
         Movement->bSustainJump = bJumpHeld;
         bReleaseBufferedJump = true;
         // Repeat forgiven inputs in several predicted moves so a lost packet or

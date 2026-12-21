@@ -168,5 +168,16 @@
   "caught_by": [
    "unit:Foundation"
   ]
+ },
+ {
+  "id": "jump-held-replay",
+  "found_by": "HorseGame.RideNaqeeb.HeldDirectJumpCorrection",
+  "what": "A held jump became a new takeoff when replayed after an early landing correction.",
+  "file": "Source/HorseGame/Foundation/HorseRules.h",
+  "find": "Pending |= !Held;",
+  "replace": "Pending = true;",
+  "caught_by": [
+   "unit:Foundation"
+  ]
  }
 ]
