@@ -3,8 +3,72 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Pasture.h"
 #include "Misc/AutomationTest.h"
+#include "Serialization/BitReader.h"
+#include "Serialization/BitWriter.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddockFlopRecovery, "HorseGame.PaddockFlop.RecoveryGeneration",
+                                EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FPaddockFlopRecovery::RunTest(const FString& Parameters)
+{
+    // Exercise the same packed serializer used for the replicated posture value.
+    for (const uint32 Generation : {0u, 127u, 128u, MAX_uint32})
+    {
+        FPaddockPostureState Original;
+        Original.Posture = EPaddockPosture::Braced;
+        Original.Recovery = Generation;
+        FBitWriter Writer(64, true);
+        bool Ok = false;
+        Original.NetSerialize(Writer, nullptr, Ok);
+        TestTrue(TEXT("Posture serialization succeeds"), Ok);
+        FBitReader Reader(Writer.GetData(), Writer.GetNumBits());
+        FPaddockPostureState Decoded;
+        Decoded.NetSerialize(Reader, nullptr, Ok);
+        TestTrue(TEXT("Posture and recovery generation round trip together"), Ok && Original == Decoded);
+    }
+
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+    AHorseRunner* Horse = World->SpawnActor<AHorseRunner>(FVector::ZeroVector, FRotator::ZeroRotator);
+    auto* Body = NewObject<UPaddockFlop>(Horse);
+    Body->RegisterComponent();
+    const uint32 First = Body->Pose.Recovery;
+    const auto Toggle = [Body](uint32 Generation, bool bSawDown)
+    {
+        Body->ServerToggleFlop_Implementation(Generation, bSawDown);
+    };
+
+    Toggle(First, false);
+    TestTrue(TEXT("First tap falls"), Body->IsDown());
+    Toggle(First, false);
+    TestFalse(TEXT("Second tap stands even before the fall replicates"), Body->IsDown());
+    TestEqual(TEXT("A deliberate stand keeps the recovery generation"), Body->Pose.Recovery, First);
+
+    Toggle(First, false);
+    TestTrue(TEXT("A later tap falls again"), Body->IsDown());
+    Toggle(First, true);
+    TestFalse(TEXT("A tap from down stands"), Body->IsDown());
+    Toggle(First, true);
+    TestTrue(TEXT("A second tap from down falls before the stand replicates"), Body->IsDown());
+
+    // This is the same public recovery operation used by the bounds guard and resets.
+    Body->Rescue();
+    const uint32 Recovered = Body->Pose.Recovery;
+    TestNotEqual(TEXT("External recovery advances the generation"), Recovered, First);
+    Toggle(First, true);
+    TestFalse(TEXT("A stale standing request cannot collapse after recovery"), Body->IsDown());
+    Toggle(First, false);
+    Body->ServerPose_Implementation(EPaddockPosture::Tail, First);
+    Body->ServerPose_Implementation(EPaddockPosture::Braced, First);
+    TestFalse(TEXT("Stale collapse, tail and brace requests cannot undo recovery"), Body->IsDown());
+    Toggle(Recovered, false);
+    TestTrue(TEXT("A fresh request can fall after recovery"), Body->IsDown());
+    Toggle(First, true);
+    TestFalse(TEXT("A stale explicit stand still lets a down rider recover"), Body->IsDown());
+
+    World->DestroyWorld(false);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddockFlopRules, "HorseGame.PaddockFlop.ConsentAndMotion",
                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 bool FPaddockFlopRules::RunTest(const FString& Parameters)
