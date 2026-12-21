@@ -7,7 +7,7 @@ namespace globeentry
 {
 // The finite water layout surrounds the face edge. The streamed field keeps its original
 // lattice, so both sides of x = 0 still meet at the same fine collision vertices.
-inline stream::Built buildFord(const Region& region, bool closed, double flood)
+inline stream::Built buildFord(const Region& region, bool closed, double flood, double shift = 0)
 {
     genfield::Field local = fieldFor(region);
     auto& layout = local.layout;
@@ -30,6 +30,7 @@ inline stream::Built buildFord(const Region& region, bool closed, double flood)
     design.trailHalfWidth = ChartGround::kTrailHalfWidth;
     design.trailShoulder = 90; // Leave room for the two riding lanes and nearby rock footprints.
     design.flood = flood;
+    design.fordDistance += shift;
     design.fordClosed = closed || design.fordDepth + flood > design.wadeLimit;
     return stream::build(local, design);
 }
@@ -40,12 +41,18 @@ public:
     explicit FordGround(std::shared_ptr<const stream::Ground> ford) : Ford(std::move(ford)) {}
 
     double height(double x, double y) const override { return Ford->height(x, y); }
+    genfield::Rgb colour(double x, double y, genfield::Rgb base) const override { return Ford->colour(x, y, base); }
 
     void weights(double x, double y, genfield::Sample& out) const override
     {
         Ford->weights(x, y, out);
-        // Continue the pale regional trail beyond the finite ford layout.
-        out.path = std::max(out.path, ChartGround::trail(y));
+        // Blend its approach back to the original trail before either end of the finite layout.
+        const double extent = Ford->layout().patchSize * 2;
+        if (std::abs(x) > extent * 0.45)
+        {
+            const double fade = genfield::detail::smoothstep(extent * 0.45, extent * 0.89, std::abs(x));
+            out.path = ChartGround::trail(y - Ford->fordY() * (1 - fade));
+        }
     }
 
 private:

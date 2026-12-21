@@ -27,6 +27,7 @@ struct FRequest
     bool bFord = false;
     bool bFordClosed = false;
     float Flood = 0;
+    float FordShift = 0;
 };
 HORSEGAME_API FRequest FromCommandLine(const TCHAR* CommandLine);
 
@@ -80,6 +81,8 @@ private:
     bool bFordClosed = false;
     UPROPERTY(Replicated)
     float Flood = 0;
+    UPROPERTY(Replicated)
+    float FordShift = 0;
     UPROPERTY(Replicated)
     uint64 FordDigest = 0;
 

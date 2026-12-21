@@ -237,6 +237,34 @@ bool FGlobeEntryFordSurface::RunTest(const FString& Parameters)
         TestTrue(TEXT("Water reaches the face edge"), LeftWater.Num() > 0);
         TestEqual(TEXT("The water sheets share the same seam"), LeftWater.Difference(RightWater).Num() + RightWater.Difference(LeftWater).Num(), 0);
     }
+    const stream::Built Before = globeentry::buildFord(Region, false, 0, -240);
+    const stream::Built After = globeentry::buildFord(Region, false, 0, 240);
+    if (!TestTrue(TEXT("Both shifted crossings are buildable"), Before.ok() && After.ok()))
+        return false;
+    TestNotEqual(TEXT("Ford shift crosses a real tile boundary"),
+                 streaming::tileAt(Field, 0, Before.ground->fordY()).y,
+                 streaming::tileAt(Field, 0, After.ground->fordY()).y);
+    for (const stream::Built* Built : {&Before, &After})
+    {
+        const genfield::Field Shifted = globeentry::fieldWithFord(Region, Built->ground);
+        const double Y = Built->ground->fordY();
+        const streaming::TileKey Key = streaming::tileAt(Shifted, 0, Y);
+        const streaming::TileKey Other{Key.x - 1, Key.y};
+        const auto LeftFirst = streaming::visualMesh(Shifted, Other, 0);
+        const auto RightSecond = streaming::visualMesh(Shifted, Key, 0);
+        const auto RightFirst = streaming::visualMesh(Shifted, Key, 0);
+        const auto LeftSecond = streaming::visualMesh(Shifted, Other, 0);
+        auto SamePaint = [](const auto& A, const auto& B) {
+            return A.size() == B.size() && std::equal(A.begin(), A.end(), B.begin(), [](const auto& V, const auto& W) {
+                return V.colour == W.colour && V.z == W.z;
+            });
+        };
+        TestTrue(TEXT("Tile build order preserves bank paint and height"),
+                 SamePaint(LeftFirst, LeftSecond) && SamePaint(RightFirst, RightSecond));
+        const auto AtFord = genfield::sample(Shifted, 0, Y);
+        TestTrue(TEXT("Wetness and gravel move to the new ford"),
+                 AtFord.wetness > 0.99 && Built->ground->materials(0, Y).gravel > 0.99);
+    }
     return true;
 }
 

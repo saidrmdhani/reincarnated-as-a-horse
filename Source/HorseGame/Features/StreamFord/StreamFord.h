@@ -330,6 +330,20 @@ public:
         return m;
     }
 
+    genfield::Rgb colour(double x, double y, genfield::Rgb base) const override
+    {
+        if (Centre.outside(x, y, Reach + 400))
+            return base;
+        const Materials m = materials(x, y);
+        const double original = m.meadow + m.dirt;
+        // Match Pine Valley's gravel, wet silt and slate. Leave the approach's pale
+        // dirt colour in place where these three material weights fall away.
+        return genfield::detail::paint(
+            base.r * original + 194 * m.gravel + 116 * m.silt + 100 * m.stone,
+            base.g * original + 176 * m.gravel + 109 * m.silt + 118 * m.stone,
+            base.b * original + 138 * m.gravel + 98 * m.silt + 121 * m.stone);
+    }
+
     Water water(double x, double y) const
     {
         Water w;

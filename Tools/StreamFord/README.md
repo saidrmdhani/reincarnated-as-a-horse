@@ -119,7 +119,7 @@ The tests check the following:
 
 ## Limits
 
-- **Field colours.** The field mesh takes its colours from `Field.h`'s `surfaceColour`. That shows the pale trail, damp ground near the water and bare earth on steep banks, but not separate gravel, silt and stone. `materials()` holds them for a colour hook, which would be a shared change to `Field.h`, and for #30's bank dressing.
+- **Field colours.** The ford applies gravel, wet silt and slate colours over the field's meadow and pale dirt. Both mesh builders sample the same weights, so the colours follow the channel across tile boundaries.
 - **Movement.** Movement does not slow in water, and a closed ford is closed by depth only. No invisible wall stops a horse wading in; refusing deep water is a movement change.
 - **Hoof spray.** Pine Valley's `HoofSpray` is hard-wired to Pine Valley's own stream, so this slice draws its own ripple rings.
 - **Small field.** On a field this small the channel is all ramps: spring head, ford taper and pond, with no plain run between them.

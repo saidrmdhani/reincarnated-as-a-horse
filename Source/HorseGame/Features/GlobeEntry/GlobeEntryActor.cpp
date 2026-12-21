@@ -33,6 +33,7 @@ GlobeEntryArt::FRequest GlobeEntryArt::FromCommandLine(const TCHAR* CommandLine)
     const StreamFordArt::FRequest FordOptions = StreamFordArt::FromCommandLine(CommandLine);
     Request.bFordClosed = FordOptions.bClosed;
     Request.Flood = FordOptions.Flood;
+    Request.FordShift = FordOptions.FordShift;
     S.seed = Seed;
     S.depth = FMath::Clamp(Depth, 1, 5); // Depth 5 holds 10,242 cells; more takes too long to simulate.
     S.step = FMath::Clamp(Step, 0, 2000);
@@ -110,6 +111,7 @@ void AGlobeEntryRegion::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
     DOREPLIFETIME_CONDITION(AGlobeEntryRegion, bFord, COND_InitialOnly);
     DOREPLIFETIME_CONDITION(AGlobeEntryRegion, bFordClosed, COND_InitialOnly);
     DOREPLIFETIME_CONDITION(AGlobeEntryRegion, Flood, COND_InitialOnly);
+    DOREPLIFETIME_CONDITION(AGlobeEntryRegion, FordShift, COND_InitialOnly);
     DOREPLIFETIME_CONDITION(AGlobeEntryRegion, FordDigest, COND_InitialOnly);
 }
 
@@ -143,6 +145,7 @@ void AGlobeEntryRegion::Configure(const GlobeEntryArt::FRequest& Request)
     bFord = Request.bFord;
     bFordClosed = Request.bFordClosed;
     Flood = Request.Flood;
+    FordShift = Request.FordShift;
     // The server simulates here, before the actor first replicates, because the region and the
     // digests go out in the initial bunch. That happens once at startup.
     const double Start = FPlatformTime::Seconds();
@@ -165,7 +168,7 @@ void AGlobeEntryRegion::Configure(const GlobeEntryArt::FRequest& Request)
         RegionDigest = uint64(globeentry::digest(Simulated.Region));
         if (bFord)
         {
-            Simulated.Ford = globeentry::buildFord(Simulated.Region, bFordClosed, Flood);
+            Simulated.Ford = globeentry::buildFord(Simulated.Region, bFordClosed, Flood, FordShift);
             if (Simulated.Ford.ground)
                 FordDigest = uint64(stream::digest(*Simulated.Ford.ground));
         }
@@ -210,15 +213,15 @@ void AGlobeEntryRegion::BeginPlay()
     const globeentry::Settings S = MakeSettings();
     const int32 C = Cell, E = Edge;
     const bool bBuildFord = bFord, bClosed = bFordClosed;
-    const float WaterRise = Flood;
+    const float WaterRise = Flood, Shift = FordShift;
     Simulation = UE::Tasks::Launch(
         UE_SOURCE_LOCATION,
-        [S, C, E, bBuildFord, bClosed, WaterRise] {
+        [S, C, E, bBuildFord, bClosed, WaterRise, Shift] {
             FPrepared Out;
             Out.Snap = planetground::simulate(S.seed, S.depth, S.step);
             Out.Region = globeentry::regionAt(Out.Snap, S, C, E);
             if (bBuildFord && Out.Region.ok())
-                Out.Ford = globeentry::buildFord(Out.Region, bClosed, WaterRise);
+                Out.Ford = globeentry::buildFord(Out.Region, bClosed, WaterRise, Shift);
             return Out;
         },
         UE::Tasks::ETaskPriority::BackgroundNormal);
