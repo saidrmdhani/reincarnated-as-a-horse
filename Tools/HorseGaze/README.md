@@ -51,6 +51,7 @@ MeadowReview stages the sombrero's look-back by turning the body. It can switch 
 ./Tools/HorseGaze/build.sh                     # offline, no engine
 ./Tools/test-unit.sh HorseGame.HorseGaze
 ./Tools/test-server.sh HorseGazeProbe
+./Tools/test-server.sh --listen HorseGazeProbe
 ./Tools/test-server.sh HorseGazeRefusalProbe
 ./Tools/test-server.sh HorseGazeMouseProbe
 ```

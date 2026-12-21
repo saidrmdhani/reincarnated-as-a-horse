@@ -4,6 +4,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
 #include "InputKeyEventArgs.h"
 #include "Pasture.h"
@@ -42,12 +43,14 @@ FString HorseGazeText(horsegaze::Aim A)
     return FString::Printf(TEXT("(%.0f, %.0f)"), A.yaw, A.pitch);
 }
 
-// Mouse movement this frame that walks the rider's look toward Want, a few degrees at a time.
-FVector2D HorseGazeMouseToward(const UHorseGaze& Gaze, horsegaze::Aim Want)
+// Mouse movement this frame that walks the rider's look toward Want at 240 degrees a second. A fixed
+// step per frame would take most of the one-second walk to turn the head at 30 FPS.
+FVector2D HorseGazeMouseToward(const UHorseGaze& Gaze, horsegaze::Aim Want, float DeltaTime)
 {
     const horsegaze::Aim Now = Gaze.Target();
-    return FVector2D(FMath::Clamp((Want.yaw - Now.yaw) / horsegaze::kMouseDegrees, -2.0, 2.0),
-                     FMath::Clamp((Want.pitch - Now.pitch) / horsegaze::kMouseDegrees, -2.0, 2.0));
+    const double Most = 240 / horsegaze::kMouseDegrees * DeltaTime;
+    return FVector2D(FMath::Clamp((Want.yaw - Now.yaw) / horsegaze::kMouseDegrees, -Most, Most),
+                     FMath::Clamp((Want.pitch - Now.pitch) / horsegaze::kMouseDegrees, -Most, Most));
 }
 
 constexpr float HorseGazeRightYaw = 60;
@@ -66,6 +69,21 @@ void UHorseGazeProbeFeature::OnWorldBeginPlay(UWorld& World)
         Gaze->HoldOnArrival(ArrivalYaw, 0);
     else
         UE_LOG(LogTemp, Error, TEXT("HorseGazeProbe needs the HorseGaze feature"));
+}
+
+void UHorseGazeProbe::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+    Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+    // The base drives clients only. A listen host rides and watches as well.
+    auto* Horse = Cast<AHorseRunner>(GetOwner());
+    const auto* State = GetWorld()->GetGameState();
+    if (!Horse || GetNetMode() != NM_ListenServer || !State || State->PlayerArray.Num() < 2)
+        return;
+    if (Horse->IsLocallyControlled())
+        Drive(*Horse, DeltaTime);
+    else
+        Watch(*Horse, DeltaTime);
+    Elapsed += DeltaTime;
 }
 
 void UHorseGazeProbe::Drive(AHorseRunner& Self, float DeltaTime)
@@ -100,7 +118,7 @@ void UHorseGazeProbe::Drive(AHorseRunner& Self, float DeltaTime)
         Self.StopJumping();
 
     if (Clock >= HorseGazeLookAt && Clock < HorseGazeReleaseAt)
-        Gaze->Scripted = FHorseGazeInput{true, HorseGazeMouseToward(*Gaze, {HorseGazeRightYaw, 0})};
+        Gaze->Scripted = FHorseGazeInput{true, HorseGazeMouseToward(*Gaze, {HorseGazeRightYaw, 0}, DeltaTime)};
     else if (Clock >= HorseGazeReleaseAt && Clock < HorseGazeEndAt)
         Gaze->Scripted = FHorseGazeInput{false, FVector2D::ZeroVector};
     else
