@@ -17,7 +17,16 @@ slice_mode=0
 declare -a custom_probes=()
 declare -a extra_probes=()
 port_base="${PORT_BASE:-18100}"
-max_parallel="${VERIFY_JOBS:-5}"
+if [ -n "${VERIFY_JOBS:-}" ]; then
+  max_parallel="$VERIFY_JOBS"
+else
+  # Auto-cap concurrency by available RAM (~4 GB per 3-process probe) to prevent OOM segfaults on large PR batches.
+  avail_kb=$(awk '/^MemAvailable:/ {print $2; exit}' /proc/meminfo 2>/dev/null || echo 16777216)
+  avail_gb=$((avail_kb / 1048576))
+  max_parallel=$((avail_gb / 4))
+  [ "$max_parallel" -lt 2 ] && max_parallel=2
+  [ "$max_parallel" -gt 4 ] && max_parallel=4
+fi
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -146,14 +155,28 @@ else
   job_cmds+=("./Tools/test-unit.sh '$unit_prefix'")
 fi
 
+add_probe_job() {
+  local spec="$1"
+  local port="$2"
+  local env_prefix=""
+  local feat_args="$spec"
+  # Support env-prefixed specs like: EXTRA_ARGS="-FieldPatches=2x2" GenerationField WoodlandCoverProbe
+  while [[ "$feat_args" =~ ^([A-Za-z_][A-Za-z0-9_]*=(\"[^\"]*\"|\'[^\']*\'|[^[:space:]]+))[[:space:]]+(.*)$ ]]; do
+    env_prefix+="${BASH_REMATCH[1]} "
+    feat_args="${BASH_REMATCH[3]}"
+  done
+  local slug
+  slug=$(echo "$feat_args" | tr -c 'A-Za-z0-9_-' '_' | sed 's/_$//')
+  job_names+=("probe:$slug")
+  job_cmds+=("${env_prefix}PORT=$port ./Tools/test-server.sh $feat_args")
+}
+
 if [ "$slice_mode" -eq 1 ]; then
   idx=0
   for p in "${custom_probes[@]}" "${extra_probes[@]}"; do
     port=$((port_base + idx))
     idx=$((idx + 1))
-    slug=$(echo "$p" | tr ' ' '_')
-    job_names+=("probe:$slug")
-    job_cmds+=("PORT=$port ./Tools/test-server.sh $p")
+    add_probe_job "$p" "$port"
   done
 else
   # When perf-check runs with default FEATURES (RailFixture,RailJumpProbe), perf-check already
@@ -170,9 +193,7 @@ else
   for p in "${default_probes[@]}" "${extra_probes[@]}"; do
     port=$((port_base + idx))
     idx=$((idx + 1))
-    slug=$(echo "$p" | tr ' ' '_')
-    job_names+=("probe:$slug")
-    job_cmds+=("PORT=$port ./Tools/test-server.sh $p")
+    add_probe_job "$p" "$port"
   done
 fi
 

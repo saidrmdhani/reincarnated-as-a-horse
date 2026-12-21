@@ -12,10 +12,31 @@ csv_frames="${CSV_FRAMES:-5300}"
 max_fps="${MAX_FPS:-240}"
 min_seconds="${MIN_GAMEPLAY_SECONDS:-20}"
 
-# Fail fast if another rendered Unreal client is contending for the GPU.
-if pgrep -af 'UnrealEditor.*-game' | grep -v -- '-nullrhi' >/dev/null 2>&1; then
-  echo "ERROR: Another rendered UnrealEditor client is running and will distort GPU frame times." >&2
+# Acquire exclusive GPU/perf lock so concurrent perf runs and headless probes queue cleanly
+# instead of distorting GPU frame times or starving for hours.
+gpu_lock="${HORSE_GPU_LOCK:-/tmp/horse-gpu.lock}"
+exec 8>"$gpu_lock"
+if ! flock -n 8; then
+  echo "Waiting for exclusive GPU/perf lock ($gpu_lock)..." >&2
+  flock 8
+fi
+export HORSE_GPU_LOCK_HELD=1
+
+# Wait briefly for any transient offscreen rendered client (e.g. a non-locked capture script) to finish,
+# but fail fast if an interactive human rendered client is open.
+if pgrep -af 'UnrealEditor.*-game' | grep -v -- '-nullrhi' | grep -v -- '-RenderOffscreen' >/dev/null 2>&1; then
+  echo "ERROR: An interactive rendered UnrealEditor client is running and will distort GPU frame times." >&2
   echo "Close or pause the active rendered client before running perf-check.sh (headless servers are fine)." >&2
+  exit 2
+fi
+for _ in $(seq 1 60); do
+  if ! pgrep -af 'UnrealEditor.*-game' | grep -v -- '-nullrhi' >/dev/null 2>&1; then
+    break
+  fi
+  sleep 1
+done
+if pgrep -af 'UnrealEditor.*-game' | grep -v -- '-nullrhi' >/dev/null 2>&1; then
+  echo "ERROR: Another rendered UnrealEditor client is still running after 60s and will distort GPU frame times." >&2
   exit 2
 fi
 
@@ -29,7 +50,7 @@ cleanup() {
 trap cleanup EXIT
 
 # shellcheck disable=SC2086 # extra flags are word-split on purpose
-./Tools/server.sh run -PastureFeatures="$features" -NoVerifyGC -NoAssetRegistryCacheWrite ${SERVER_ARGS:-} >"$logs/host" 2>&1 &
+./Tools/server.sh run -PastureFeatures="$features" -DisablePython -NoVerifyGC -NoAssetRegistryCacheWrite -trace=none ${SERVER_ARGS:-} >"$logs/host" 2>&1 &
 host_pid=$!
 pids+=("$host_pid")
 
@@ -41,7 +62,7 @@ kill -0 "$host_pid"
 ./Tools/server.sh join "127.0.0.1:$PORT" \
   -PastureFeatures="$features" \
   -RenderOffscreen -windowed -ResX=1920 -ResY=1080 -NoVSync \
-  -unattended -nosound -NoAssetRegistryCacheWrite -stdout -FullStdOutLogOutput \
+  -unattended -nosound -DisablePython -NoAssetRegistryCacheWrite -trace=none -stdout -FullStdOutLogOutput \
   -ExecCmds="t.MaxFPS $max_fps" \
   -csvCaptureFrames="$csv_frames" -ExitAfterCsvProfiling ${CLIENT_ARGS:-} >"$logs/rendered" 2>&1 &
 rendered_pid=$!
@@ -58,7 +79,7 @@ grep -aq "Welcomed by server" "$logs/rendered"
 
 ./Tools/server.sh join "127.0.0.1:$PORT" \
   -PastureFeatures="$features" \
-  -nullrhi -nosound -unattended -NoVerifyGC -NoAssetRegistryCacheWrite -stdout -FullStdOutLogOutput \
+  -nullrhi -nosound -unattended -DisablePython -NoVerifyGC -NoAssetRegistryCacheWrite -trace=none -stdout -FullStdOutLogOutput \
   -ExecCmds="t.MaxFPS 60" ${CLIENT_ARGS:-} >"$logs/peer" 2>&1 &
 pids+=("$!")
 

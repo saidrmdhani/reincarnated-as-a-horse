@@ -294,15 +294,14 @@ def discover_probes_for_ref(base_ref: str, head_ref: str, slices: list[str]) -> 
         if res.returncode == 0:
             for line in res.stdout.splitlines():
                 # Strip inline comments
-                clean = re.sub(r"\s+#.*$", "", line).strip()
-                m = re.search(r"(?:^|\s)\.?/?Tools/test-server\.sh\s+(.+)$", clean)
+                clean = re.sub(r"\s+#.*$", "", line).strip().strip("`")
+                m = re.search(r"^(?:((?:[A-Z_]+=[^\s\"']+|(?:[A-Z_]+=\"[^\"]*\")|(?:[A-Z_]+='[^']*'))(?:\s+(?:[A-Z_]+=[^\s\"']+|(?:[A-Z_]+=\"[^\"]*\")|(?:[A-Z_]+='[^']*')))*)\s+)?\.?/?Tools/test-server\.sh\s+(.+)$", clean)
                 if m:
-                    args_str = m.group(1).strip().strip("`")
-                    # Skip commands that explicitly require unmerged env overrides unless EXTRA_ARGS is supported
-                    if "EXTRA_ARGS=" in clean or "MAP=" in clean or "PROBE_FPS=" in clean:
-                        continue
+                    env_prefix = (m.group(1) or "").strip()
+                    args_str = m.group(2).strip().strip("`")
                     if args_str and not args_str.startswith("<"):
-                        add_probe(args_str)
+                        full_spec = f"{env_prefix} {args_str}".strip() if env_prefix else args_str
+                        add_probe(full_spec)
 
     # 2. Fallback: scan touched *Probe*.h files for UPastureProbeFeature subclasses
     if not probes:

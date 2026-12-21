@@ -42,6 +42,13 @@ if [[ ",$features," == *,BridgeSpanProbe,* ]]; then
     extra+=(-FieldPatches=3x2 -BridgeSpanNoSave -BridgeSpanTestEvents)
 fi
 mkdir -p build
+# Coordinate with perf-check.sh via shared reader lock so headless probes never distort an active GPU capture.
+if [ "${HORSE_GPU_LOCK_HELD:-0}" != "1" ]; then
+    gpu_lock="${HORSE_GPU_LOCK:-/tmp/horse-gpu.lock}"
+    exec 8>"$gpu_lock"
+    flock -s 8
+    export HORSE_GPU_LOCK_HELD=1
+fi
 logs=$(mktemp -d build/network-XXXXXX)
 echo "Network logs in $logs (features: $features)"
 pids=()
@@ -55,10 +62,10 @@ trap cleanup EXIT
 # clients finish engine startup, saving ~10s of serial boot time per probe.
 if [ "$listen" -eq 1 ]; then
     MAP="${MAP:-/Engine/Maps/Entry}" Tools/server.sh host -PastureFeatures="$features" "${extra[@]}" \
-        -nullrhi -nosound -unattended -stdout -FullStdOutLogOutput -NoVerifyGC -NoAssetRegistryCacheWrite \
+        -nullrhi -nosound -unattended -stdout -FullStdOutLogOutput -DisablePython -NoVerifyGC -NoAssetRegistryCacheWrite -trace=none \
         -ExecCmds="t.MaxFPS ${PROBE_FPS:-60}" >"$logs/host" 2>&1 &
 else
-    Tools/server.sh run -PastureFeatures="$features" -DisablePython -NoVerifyGC -NoAssetRegistryCacheWrite "${extra[@]}" >"$logs/host" 2>&1 &
+    Tools/server.sh run -PastureFeatures="$features" -DisablePython -NoVerifyGC -NoAssetRegistryCacheWrite -trace=none "${extra[@]}" >"$logs/host" 2>&1 &
 fi
 host_pid=$!
 pids+=("$host_pid")
@@ -75,7 +82,7 @@ if [ "$listen" -eq 1 ]; then
 fi
 for client in "${clients[@]}"; do
     Tools/server.sh join "127.0.0.1:$PORT" -PastureFeatures="$features" "${extra[@]}" \
-        -nullrhi -nosound -unattended -DisablePython -NoVerifyGC -NoAssetRegistryCacheWrite -stdout -FullStdOutLogOutput \
+        -nullrhi -nosound -unattended -DisablePython -NoVerifyGC -NoAssetRegistryCacheWrite -trace=none -stdout -FullStdOutLogOutput \
         -ExecCmds="t.MaxFPS ${PROBE_FPS:-60}" >"$logs/$client" 2>&1 &
     pids+=("$!")
 done

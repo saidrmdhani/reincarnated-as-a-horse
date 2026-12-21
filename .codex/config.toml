@@ -1,0 +1,3 @@
+# Project-scoped context limit for Reincarnated as a Horse (256k window, auto-compact at 80%).
+model_context_window = 256000
+model_auto_compact_token_limit = 204800
