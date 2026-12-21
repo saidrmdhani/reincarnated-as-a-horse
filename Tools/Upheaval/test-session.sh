@@ -39,8 +39,8 @@ join(){
     pids+=($!)
 }
 passed(){ waitlog "$1" 'PastureProbe PASS UpheavalProbe:'; ! grep -a 'PastureProbe FAIL\|Upheaval desync' "$dir/$1"; }
-# The last "built on server" line with every event applied: its field checksum and tiles digest.
-built(){ grep -a 'Upheaval built on server: 6 events applied' "$dir/$1" | tail -1 | grep -o 'field [0-9a-f]*, tiles [0-9a-f]* over [0-9]* patches'; }
+# The last "built on server" line with every event applied: its field checksum, props and tiles digests.
+built(){ grep -a 'Upheaval built on server: 6 events applied' "$dir/$1" | tail -1 | grep -o 'field [0-9a-f]*, props [0-9a-f]*, tiles [0-9a-f]* over [0-9]* patches'; }
 
 host host
 join one

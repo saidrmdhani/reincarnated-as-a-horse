@@ -23,12 +23,12 @@ The server reads:
 | `-UpheavalScript=` | `Showcase` (`Drill` with `UpheavalProbe`) | `Showcase`: one event of each kind, eight steps apart, from step 4. Over a watercourse, an uplift rises in the lake and a landslide closes the rill. `Drill`: the probe's slide and quake. `Planet`: the snapshot's recorded quakes, eruptions and avalanches near the site. `None`: an empty log. |
 | `-UpheavalRate=` | `1` (`0.5` with `UpheavalProbe`) | Seconds per step. `0` holds the clock. The clock runs only while someone is connected. |
 | `-UpheavalStart=` | `4` | The step of the first event. |
-| `-UpheavalPersist` | off | Keep the log in `Saved/Upheaval/Upheaval-v1-<Script>-<seed>-<X>x<Y>.txt`. The file is rewritten whole every 10 steps and after each event. On restart the server continues from it. |
+| `-UpheavalPersist` | off | Keep the log in `Saved/Upheaval/Upheaval-v1-<Script>-<seed>-<X>x<Y>.txt`. The file is rewritten whole every 10 steps and after each event, and ends with a line holding the event count and digest. On restart the server continues from it. A journal that is cut short or edited is refused and kept as `.bad`, and a new history starts. |
 
 Console:
 
 - `Upheaval.Trigger uplift|subsidence|avalanche|landslide|lava [X Y]` runs on the server. It adds an event at your horse, or at `X Y`, that lands after its cue. The log refuses an event that is out of order or has its centre within 2 m of the field's rim, and gives the reason.
-- `Upheaval.Rescue` asks the server to take your horse out of a place it cannot ride out of. The server refuses ("you can ride out from here") while the horse can still ride to the rim.
+- `Upheaval.Rescue` asks the server to take your horse out of a place it cannot ride out of. The server refuses ("you can ride out from here") while the horse can still ride to the rim. It also refuses where no event changed the ground ("nothing has happened here"), so a rescue is no shortcut out of an ordinary pond or ledge.
 
 ### Rescue and retreat
 
@@ -49,13 +49,14 @@ The first rider waits on the stand point and must see the cue. When the slide la
 
 The second rider watches from a safe point. It must see the first rider settle at its refuge, then ask for a rescue and be refused without moving.
 
-Each client's field must match the server's with the same events applied. Each client must have seen the active effect land.
+Each client's field checksum and prop digest (the solids' boxes included) must match the server's with the same events applied. Each client must have seen the active effect land.
 
 The probe fails on:
 
 - a missing cue;
 - a rider left under the slide;
-- a refuge it cannot ride out of;
+- a slide that leaves under 30 cm of debris on the stand point;
+- a refuge off the field, or one it cannot ride out of;
 - a server that moves anyone who asks;
 - a client whose collision lags its terrain.
 
@@ -69,7 +70,7 @@ The server plays the showcase over the watercourse four steps a second and keeps
 
 1. Two riders must build what the server built and see events land.
 2. After the last event, a third client joins. It must rebuild all six events with no active effect replayed. It must also find the island's rim above the lake, and the closed reach dry below the dam in Watercourse's own flow.
-3. The server restarts from its journal. Its field checksum and per-tile digests must equal the ones from before, and two fresh clients must match it.
+3. The server restarts from its journal. Its field checksum, prop digest and per-tile digests must equal the ones from before, and two fresh clients must match it.
 
 ## Offline
 

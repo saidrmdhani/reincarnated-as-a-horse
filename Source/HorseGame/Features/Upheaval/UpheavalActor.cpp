@@ -185,9 +185,10 @@ FTransform UpheavalArt::SolidTransform(const upheaval::Prop& P, FVector& OutExte
     if (P.shape == upheaval::Prop::Trunk)
     {
         // The trunk leans along its yaw (AddProp): the box covers its reach and its lowered top.
-        const double Tilt = FMath::DegreesToRadians(P.tilt);
-        const double Reach = P.height * FMath::Sin(Tilt);
-        OutExtent = FVector((Reach + P.width) * 0.5, P.width * 0.5, P.height * FMath::Cos(Tilt) * 0.5);
+        // Exact math: every peer places the same box.
+        const double Tilt = P.tilt * upheaval::detail::kDegrees;
+        const double Reach = P.height * upheaval::detail::dm::sin(Tilt);
+        OutExtent = FVector((Reach + P.width) * 0.5, P.width * 0.5, P.height * upheaval::detail::dm::cos(Tilt) * 0.5);
         const FRotator Yaw(0, P.yaw, 0);
         return FTransform(Yaw, FVector(P.x, P.y, P.z) + Yaw.Vector() * Reach * 0.5 + FVector(0, 0, OutExtent.Z));
     }
@@ -276,10 +277,11 @@ FString AUpheavalLog::Append(const upheaval::Event& Event, const genfield::Layou
     return FString();
 }
 
-void AUpheavalLog::Publish(int32 Applied, uint64 Checksum)
+void AUpheavalLog::Publish(int32 Applied, uint64 Checksum, uint64 Props)
 {
     Clock.Applied = Applied;
     Clock.FieldChecksum = Checksum;
+    Clock.PropDigest = Props;
 }
 
 void AUpheavalLog::Restore(const upheaval::Log& Loaded, int32 InStep)
@@ -315,6 +317,8 @@ void AUpheavalLog::Tick(float DeltaSeconds)
         Carry -= Rate;
         ++Clock.Step;
         Feature->StepTo(Clock.Step);
+        if (!Feature->IsReady())
+            break; // An event landed: let the field rebuild before the clock moves on.
     }
     Carry = FMath::Min(Carry, Rate);
 }
@@ -419,7 +423,9 @@ void UUpheavalRescue::ClientRescued_Implementation(FVector Location, int32 Event
 
 void UUpheavalRescue::ClientRescueRefused_Implementation(const FString& Why)
 {
-    ++Refusals;
+    // A listen server's own horse already counted it in ServerRequestRescue.
+    if (!GetOwner() || !GetOwner()->HasAuthority())
+        ++Refusals;
     LastRefusal = Why;
     UE_LOG(LogTemp, Display, TEXT("Upheaval: rescue refused: %s"), *Why);
 }
@@ -525,9 +531,9 @@ void AUpheavalArt::Skin(int32 Step)
     if (!Shown)
         return;
     // The lava's colour moves in eight bands as it cools; rebuild only when a band changes.
-    int32 Key = 0;
+    uint64 Key = genfield::mix(Shown->imprints().size());
     for (const upheaval::Imprint& M : Shown->imprints())
-        Key = Key * 9 + int32(FMath::RoundToInt(upheaval::cooling(M.e, Step) * 8));
+        Key = genfield::mix(Key ^ uint64(FMath::RoundToInt(upheaval::cooling(M.e, Step) * 8)));
     if (Key == SkinKey)
         return;
     SkinKey = Key;
@@ -676,13 +682,19 @@ void AUpheavalArt::Tick(float DeltaSeconds)
     for (int32 K = 0; K < Puffs.Num(); ++K)
     {
         UInstancedStaticMeshComponent* Puff = Puffs[K];
-        if (Puff->GetInstanceCount() == Per[K].Num() && Per[K].Num())
+        if (Per[K].Num() == 0)
+        {
+            // Idle: touch nothing, so a still sky costs no render-state updates.
+            if (Puff->GetInstanceCount())
+                Puff->ClearInstances();
+            continue;
+        }
+        if (Puff->GetInstanceCount() == Per[K].Num())
             Puff->BatchUpdateInstancesTransforms(0, Per[K], true, true);
         else
         {
             Puff->ClearInstances();
-            if (Per[K].Num())
-                Puff->AddInstances(Per[K], false, true);
+            Puff->AddInstances(Per[K], false, true);
         }
     }
 }
@@ -713,8 +725,9 @@ void UUpheavalFeature::Initialize(FSubsystemCollectionBase& Collection)
             return Built && &Outer == Built.get() ? Built->base().get() : nullptr;
         });
         Water->SetFlowFilter([this](const course::Ground& Network, course::Flow& Flow) {
-            if (Built && bApplied && Built->network() == &Network)
-                Built->filter(Flow);
+            // The last terrain the field applied: a newer one being built must not undo its dams meanwhile.
+            if (AppliedTerrain && AppliedTerrain->network() == &Network)
+                AppliedTerrain->filter(Flow);
         });
     }
 }
@@ -730,6 +743,7 @@ void UUpheavalFeature::Deinitialize()
     }
     Previous = {};
     Water = nullptr;
+    AppliedTerrain.reset();
     Super::Deinitialize();
 }
 
@@ -795,7 +809,10 @@ void UUpheavalFeature::Plan(const genfield::Field& Next, const course::Ground* N
                        upheaval::digest(Loaded));
                 return;
             }
-            UE_LOG(LogTemp, Error, TEXT("Upheaval journal %s refused: %s. Starting a new history."), *JournalFile, UTF8_TO_TCHAR(Error.c_str()));
+            // Kept aside, not overwritten by the new history.
+            const FString Bad = JournalFile + TEXT(".bad");
+            IFileManager::Get().Move(*Bad, *JournalFile, true, true);
+            UE_LOG(LogTemp, Error, TEXT("Upheaval journal %s refused: %s. Kept as %s; starting a new history."), *JournalFile, UTF8_TO_TCHAR(Error.c_str()), *Bad);
         }
     }
     std::vector<upheaval::Event> Planned;
@@ -878,7 +895,13 @@ void UUpheavalFeature::QueueApply()
         });
     }
     else
-        Field->WhenBuilt([this](AGenerationField& Done) { Applied(Done); });
+    {
+        TWeakObjectPtr<UUpheavalFeature> WeakThis(this);
+        Field->WhenBuilt([WeakThis](AGenerationField& Done) {
+            if (WeakThis.IsValid())
+                WeakThis->Applied(Done);
+        });
+    }
 }
 
 void UUpheavalFeature::Applied(AGenerationField& Field)
@@ -887,6 +910,7 @@ void UUpheavalFeature::Applied(AGenerationField& Field)
     if (!Built || Field.Definition().ground != Built)
         return; // Replaced since; the field's next build applies the current one.
     bApplied = true;
+    AppliedTerrain = Built;
     BuiltField = Field.Definition();
     AppliedCount = BuiltCount;
     LocalChecksum = Field.Checksum();
@@ -916,17 +940,26 @@ void UUpheavalFeature::Applied(AGenerationField& Field)
     }
     if (Water)
         Water->Refilter();
-    const std::vector<upheaval::TileDigest> Tiles = upheaval::tileDigests(BuiltField, *Built);
-    UE_LOG(LogTemp, Display, TEXT("Upheaval built on %s: %d events applied at step %d, %d solids, field %016llx, tiles %016llx over %d patches, %d fresh"),
-           bServer ? TEXT("server") : TEXT("client"), AppliedCount, Step, Definition ? Definition->SolidCount() : 0, LocalChecksum,
-           upheaval::tilesDigest(Tiles), int32(Tiles.size()), int32(Fresh.size()));
+    LocalProps = upheaval::propDigest(*Built);
+    if (bServer)
+    {
+        // Rebuilds every affected patch: the server alone logs it, for the reload check.
+        const std::vector<upheaval::TileDigest> Tiles = upheaval::tileDigests(BuiltField, *Built);
+        UE_LOG(LogTemp, Display, TEXT("Upheaval built on server: %d events applied at step %d, %d solids, field %016llx, props %016llx, tiles %016llx over %d patches, %d fresh"),
+               AppliedCount, Step, Definition ? Definition->SolidCount() : 0, LocalChecksum, LocalProps, upheaval::tilesDigest(Tiles), int32(Tiles.size()),
+               int32(Fresh.size()));
+    }
+    else
+        UE_LOG(LogTemp, Display, TEXT("Upheaval built on client: %d events applied at step %d, %d solids, field %016llx, props %016llx, %d fresh"), AppliedCount,
+               Step, Definition ? Definition->SolidCount() : 0, LocalChecksum, LocalProps, int32(Fresh.size()));
     if (bServer && Definition)
     {
-        Definition->Publish(AppliedCount, LocalChecksum);
+        Definition->Publish(AppliedCount, LocalChecksum, LocalProps);
         RescueFresh(Fresh);
         Save();
     }
-    if (!bServer && ServerClock.Applied == AppliedCount && ServerClock.FieldChecksum != 0 && ServerClock.FieldChecksum != LocalChecksum)
+    if (!bServer && ServerClock.Applied == AppliedCount && ServerClock.FieldChecksum != 0 &&
+        (ServerClock.FieldChecksum != LocalChecksum || ServerClock.PropDigest != LocalProps))
         UE_LOG(LogTemp, Error, TEXT("Upheaval desync with %d events: this client %016llx, the server %016llx"), AppliedCount, LocalChecksum,
                ServerClock.FieldChecksum);
     // The clock may have moved on while this built.
@@ -971,17 +1004,17 @@ FString UUpheavalFeature::RequestRescue(AHorseRunner& Horse)
     const bool bSunk = bOnField && Built->surface(At.X, At.Y) - Feet > 30;
     if (!bOnField || (Travel.reachable(At.X, At.Y) && !bSunk))
         return TEXT("you can ride out from here");
-    // The nearest event's refuge.
+    // Only somewhere an event changed: a rescue is no ride across the field from any pond or ledge.
     size_t Best = 0;
-    double Near = 1e300;
+    double Closest = 1e300;
     for (size_t I = 0; I < Built->imprints().size(); ++I)
     {
         const upheaval::Imprint& M = Built->imprints()[I];
         const double D = FVector2D::Distance(FVector2D(At), FVector2D(M.cx, M.cy));
-        if (D < Near)
-            Near = D, Best = I;
+        if (Built->closeTo(I, At.X, At.Y) && D < Closest)
+            Closest = D, Best = I;
     }
-    if (Built->imprints().empty())
+    if (Closest == 1e300)
         return TEXT("nothing has happened here");
     bool bFound = false;
     const upheaval::P2 R = Built->refuge(Best, Travel, &bFound);
@@ -1023,7 +1056,8 @@ void UUpheavalFeature::LogArrived(const upheaval::Log& InLog, const FUpheavalClo
     }
     if (Art)
         Art->SetStep(Step, History);
-    if (bApplied && ServerClock.Applied == AppliedCount && ServerClock.FieldChecksum != 0 && ServerClock.FieldChecksum != LocalChecksum)
+    if (bApplied && ServerClock.Applied == AppliedCount && ServerClock.FieldChecksum != 0 &&
+        (ServerClock.FieldChecksum != LocalChecksum || ServerClock.PropDigest != LocalProps))
         UE_LOG(LogTemp, Error, TEXT("Upheaval desync with %d events: this client %016llx, the server %016llx"), AppliedCount, LocalChecksum,
                ServerClock.FieldChecksum);
 }
@@ -1059,7 +1093,7 @@ bool UUpheavalFeature::DigestsMatch() const
 {
     if (bServer)
         return IsReady();
-    return IsReady() && ServerClock.Applied == AppliedCount && ServerClock.FieldChecksum == LocalChecksum &&
+    return IsReady() && ServerClock.Applied == AppliedCount && ServerClock.FieldChecksum == LocalChecksum && ServerClock.PropDigest == LocalProps &&
            ServerClock.LogDigest == upheaval::digest(History);
 }
 

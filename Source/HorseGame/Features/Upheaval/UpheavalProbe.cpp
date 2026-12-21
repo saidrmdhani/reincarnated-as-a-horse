@@ -263,14 +263,18 @@ void UUpheavalProbe::Drive(AHorseRunner& Self, float DeltaTime)
             return Fail(TEXT("rescued, but this client never showed the slide's approach cue while the horse waited under it"));
         if (Feature->GetWitnessedBursts() < 1)
             return Fail(TEXT("this client was here when the slide landed but saw no active effect"));
-        if (!Feature->GetTravel().reachable(At.X, At.Y))
-            return Fail(FString::Printf(TEXT("the refuge %s is somewhere the horse cannot ride out of"), *At.ToCompactString()));
+        // Off the field counts as reachable, so a refuge that fell back to the arena floor must fail here.
+        if (!Feature->GetTravel().inside(At.X, At.Y) || !Feature->GetTravel().reachable(At.X, At.Y))
+            return Fail(FString::Printf(TEXT("the refuge %s is off the field or somewhere the horse cannot ride out of"), *At.ToCompactString()));
+        const double Debris = Terrain->height(Stand.X, Stand.Y) - Terrain->heightUpTo(Stand.X, Stand.Y, 0);
+        if (Debris < 30)
+            return Fail(FString::Printf(TEXT("rescued, but the slide left only %.0f cm of debris on the stand point"), Debris));
         FString Note = FString::Printf(TEXT("cue seen, %d active effects, rescued from event %d to %s, %.0f cm from the refuge, feet %.1f over %.1f"),
                                        Feature->GetWitnessedBursts(), Rescue->GetLastEvent(), *Refuge.ToCompactString(), FromRefuge, Feet, Field->SurfaceZ(At));
         if (!CheckGroundTrace(Stand.X, Stand.Y, TEXT("stand point"), Note))
             return;
-        return Pass(FString::Printf(TEXT("%s; the stand point is under %.0f cm of debris; field %016llx matches the server"), *Note,
-                                    Terrain->height(Stand.X, Stand.Y) - Terrain->heightUpTo(Stand.X, Stand.Y, 0), Feature->GetFieldChecksum()));
+        return Pass(FString::Printf(TEXT("%s; the stand point is under %.0f cm of debris; field %016llx and props %016llx match the server"), *Note, Debris,
+                                    Feature->GetFieldChecksum(), Feature->GetPropDigest()));
     }
     // The second rider watches from a safe point: it must see the first rescued, then be refused.
     const UUpheavalProbe* Watcher = Peer->FindComponentByClass<UUpheavalProbe>();

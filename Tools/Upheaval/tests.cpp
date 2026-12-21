@@ -123,6 +123,16 @@ void logRules()
     expect(!upheaval::load("upheaval 9 step 1\n", l, back, step, error), "a journal from another version is refused");
     expect(!upheaval::load(text + "1 2 3\n", l, back, step, error), "a malformed line is refused");
     expect(!upheaval::load("not a journal", l, back, step, error), "a foreign file is refused");
+    // Catches a journal cut short mid-write: the last event's salt loses digits but still parses.
+    const size_t endAt = text.rfind("end ");
+    const std::string events = text.substr(0, endAt);
+    expect(!upheaval::load(events, l, back, step, error), "a journal without its end line is refused");
+    expect(!upheaval::load(events.substr(0, events.size() - 4) + "\n" + text.substr(endAt), l, back, step, error),
+           "a journal whose last line was cut is refused");
+    expect(!upheaval::load(text + "0 90 0 2000 2000 0 200 50 0 1\n", l, back, step, error), "a line after the end is refused");
+    std::string farStep = text;
+    farStep.replace(farStep.find("step 77"), 7, "step 2147483647");
+    expect(!upheaval::load(farStep, l, back, step, error), "a step past the clock's range is refused");
     // Catches a digest that ignores a field peers compare.
     std::set<uint64_t> digests{upheaval::digest(full)};
     for (int k = 0; k < 4; ++k)

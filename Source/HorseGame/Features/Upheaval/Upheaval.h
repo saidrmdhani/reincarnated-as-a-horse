@@ -200,8 +200,14 @@ inline std::string save(const Log& log, int step)
                       e.flags, e.salt);
         out += line;
     }
-    return out;
+    // The end line: a journal cut short or edited by hand is refused, not half-loaded.
+    char end[64];
+    std::snprintf(end, sizeof end, "end %d %016llx\n", int(log.events.size()), static_cast<unsigned long long>(digest(log)));
+    return out + end;
 }
+
+// The furthest step a journal may hold: about four months at a step a second.
+inline constexpr int kMaxStep = 10000000;
 
 inline bool load(const std::string& text, const genfield::Layout& l, Log& out, int& step, std::string& error)
 {
@@ -212,14 +218,30 @@ inline bool load(const std::string& text, const genfield::Layout& l, Log& out, i
         return error = "not an upheaval journal", false;
     if (version != kVersion)
         return error = "journal version " + std::to_string(version) + ", this build reads " + std::to_string(kVersion), false;
+    if (step < 0 || step > kMaxStep)
+        return error = "a step out of range: " + std::to_string(step), false;
     Log log;
     std::string line;
     std::getline(in, line); // The rest of the header line.
+    bool ended = false;
     while (std::getline(in, line))
     {
         if (line.empty())
             continue;
+        if (ended)
+            return error = "a line after the end: " + line, false;
         int kind = 0, used = 0;
+        if (line.rfind("end ", 0) == 0)
+        {
+            int count = -1;
+            unsigned long long want = 0;
+            if (std::sscanf(line.c_str(), "end %d %llx %n", &count, &want, &used) != 2 || size_t(used) != line.size())
+                return error = "a malformed end line: " + line, false;
+            if (count != int(log.events.size()) || want != digest(log))
+                return error = "the end line does not match the events above it", false;
+            ended = true;
+            continue;
+        }
         Event e;
         if (std::sscanf(line.c_str(), "%d %d %d %d %d %d %d %d %d %u %n", &kind, &e.step, &e.cue, &e.x, &e.y, &e.heading, &e.size, &e.magnitude, &e.flags,
                         &e.salt, &used) != 10 ||
@@ -229,6 +251,8 @@ inline bool load(const std::string& text, const genfield::Layout& l, Log& out, i
         if (std::string why = append(log, e, l, 0); !why.empty())
             return error = "event " + std::to_string(log.events.size()) + ": " + why, false;
     }
+    if (!ended)
+        return error = "no end line: the journal was cut short", false;
     out = log;
     return true;
 }
@@ -836,12 +860,17 @@ public:
     // event's way, or the event left it somewhere it cannot ride out of.
     bool rescues(size_t i, double x, double y, const Travel& after) const
     {
-        const Imprint& m = Imprints[i];
         if (hazard(i, x, y))
             return true;
+        return closeTo(i, x, y) && !after.reachable(x, y);
+    }
+
+    // Within event `i`'s bounds grown by a quarter: where it can strand a horse.
+    bool closeTo(size_t i, double x, double y) const
+    {
+        const Imprint& m = Imprints[i];
         const double grow = std::max(m.maxX - m.minX, m.maxY - m.minY) * 0.25;
-        const bool near = x > m.minX - grow && x < m.maxX + grow && y > m.minY - grow && y < m.maxY + grow;
-        return near && !after.reachable(x, y);
+        return x > m.minX - grow && x < m.maxX + grow && y > m.minY - grow && y < m.maxY + grow;
     }
 
     double slope(double x, double y) const

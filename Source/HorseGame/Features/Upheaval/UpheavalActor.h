@@ -74,7 +74,7 @@ struct FUpheavalEventEntry
 };
 
 // The server's clock and what it built: the step, how many events it has applied, the checksum of its
-// field with them and the digest of the whole log. Planned turns true once the server has written its
+// field and the digest of its props (solids included) with them, and the digest of the whole log. Planned turns true once the server has written its
 // script into the log, so clients build nothing before that.
 USTRUCT()
 struct FUpheavalClock
@@ -88,6 +88,8 @@ struct FUpheavalClock
     uint64 FieldChecksum = 0;
     UPROPERTY()
     uint64 LogDigest = 0;
+    UPROPERTY()
+    uint64 PropDigest = 0;
     UPROPERTY()
     bool bPlanned = false;
 };
@@ -114,7 +116,7 @@ public:
     // will land on (the field being planned may not be built yet).
     FString Append(const upheaval::Event& Event, const genfield::Layout& Layout);
     void MarkPlanned() { Clock.bPlanned = true; Clock.LogDigest = upheaval::digest(GetLog()); }
-    void Publish(int32 Applied, uint64 Checksum);
+    void Publish(int32 Applied, uint64 Checksum, uint64 Props);
     void Restore(const upheaval::Log& Loaded, int32 Step);
 
     upheaval::Log GetLog() const;
@@ -226,7 +228,7 @@ private:
     std::vector<upheaval::Burst> Looping;
     std::shared_ptr<const upheaval::Terrain> Shown;
     genfield::Field FieldShown;
-    int32 SkinKey = -1;
+    uint64 SkinKey = ~0ull;
     float Clock = 0;
     bool bPuffsLoaded = false;
 };
@@ -259,6 +261,7 @@ public:
     int32 GetStep() const { return Step; }
     int32 GetApplied() const { return AppliedCount; }
     uint64 GetFieldChecksum() const { return LocalChecksum; }
+    uint64 GetPropDigest() const { return LocalProps; }
     // Events whose approach cue is showing now.
     bool CueShowing(int32 Event) const;
     // Active effects this peer saw land (zero on a cold join until something new lands).
@@ -289,7 +292,9 @@ private:
     int32 Step = 0;
     int32 AppliedCount = 0;
     uint64 LocalChecksum = 0;
+    uint64 LocalProps = 0;
     std::shared_ptr<const upheaval::Terrain> Built;
+    std::shared_ptr<const upheaval::Terrain> AppliedTerrain; // The last one the field applied.
     const genfield::Ground* BuiltOn = nullptr;
     int32 BuiltCount = -1;
     uint64 BuiltDigest = 0;
