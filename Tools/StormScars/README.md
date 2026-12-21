@@ -36,7 +36,7 @@ EXTRA_ARGS="-FieldPatches=6x1 -SuccessionNoSave -StormScarsNoSave -StormScarsTes
 ~/.local/opt/ue-run ./Tools/StormScars/test-session.sh   # Late joiners, restarts, a repair after reload, a refused file.
 
 # Play: every hazard in turn, one hour of hazard time every 20 s.
-./Tools/server.sh run -PastureFeatures=GenerationField,StreamFord,BridgeSpan,Weather,StormScars -FieldPatches=3x2 -StormScarsScenario=All
+./Tools/server.sh run -PastureFeatures=GenerationField,StreamFord,BridgeSpan,MeadowLight,MeadowBackdrop,Weather,StormScars -MeadowHour=14 -FieldPatches=3x2 -StormScarsScenario=All
 ```
 
 Server flags:
