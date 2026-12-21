@@ -77,6 +77,18 @@ SuccessionArt::FStart SuccessionArt::FromCommandLine(const TCHAR* CommandLine)
 
 succession::Settings SuccessionArt::SettingsFor(bool bRoute) { return bRoute ? succession::route() : succession::Settings{}; }
 
+std::function<void(succession::Settings&, const genfield::Field&)>& SuccessionArt::SettingsHook()
+{
+    static std::function<void(succession::Settings&, const genfield::Field&)> Hook;
+    return Hook;
+}
+
+std::vector<std::string>& SuccessionArt::ClaimedFamilies()
+{
+    static std::vector<std::string> Claimed;
+    return Claimed;
+}
+
 succession::Ledger SuccessionArt::StartLedger(const FStart& Start, uint64 Seed, const genfield::Layout& Layout)
 {
     succession::Ledger L;
@@ -285,7 +297,9 @@ void ASuccession::Plan(const AGenerationField& Field)
 {
     const genfield::Field Def = Field.Definition();
     const succession::Registry Registry = SuccessionArt::Registry();
-    const succession::Settings Settings = SuccessionArt::SettingsFor(bRoute);
+    succession::Settings Settings = SuccessionArt::SettingsFor(bRoute);
+    if (const auto& Hook = SuccessionArt::SettingsHook())
+        Hook(Settings, Def);
     const succession::Ledger Copy = Ledger;
     PlannedLedger = Ledger.digest();
     PlannedField = Field.Checksum();
@@ -434,6 +448,15 @@ void ASuccession::Apply(std::vector<succession::PatchLife>&& Lives, uint64 Seed)
         // Gather each named batch across patches, so one mesh and look is one component.
         TMap<FString, TArray<FTransform>> Gathered;
         TMap<FString, const succession::Batch*> Sample;
+        // Living trees of families a sibling draws itself (SuccessionArt::ClaimedFamilies).
+        TSet<uint64> Claimed;
+        if (!SuccessionArt::ClaimedFamilies().empty())
+            for (const succession::PatchLife& Life : Grown)
+                for (const succession::Tree& T : Life.trees)
+                    if (succession::living(T.stage) && T.family < Registry.families.size())
+                        for (const std::string& Name : SuccessionArt::ClaimedFamilies())
+                            if (Registry.families[T.family].name == Name)
+                                Claimed.Add(T.id);
         for (const succession::PatchLife& Life : Grown)
             for (const succession::Batch& B : Life.batches)
             {
@@ -441,11 +464,14 @@ void ASuccession::Apply(std::vector<succession::PatchLife>&& Lives, uint64 Seed)
                 Sample.FindOrAdd(Name) = &B;
                 TArray<FTransform>& Into = Gathered.FindOrAdd(Name);
                 for (const biome::Placed& P : B.items)
-                    Into.Emplace(FRotator(0, P.yaw, 0), FVector(P.x, P.y, P.z - (B.source == biome::Source::Meadow ? 1 : 0)),
+                    if (B.source != biome::Source::Woods || !Claimed.Contains(P.id))
+                        Into.Emplace(FRotator(0, P.yaw, 0), FVector(P.x, P.y, P.z - (B.source == biome::Source::Meadow ? 1 : 0)),
                                  FVector(P.scale[0], P.scale[1], P.scale[2]));
             }
         for (const TPair<FString, TArray<FTransform>>& Entry : Gathered)
         {
+            if (Entry.Value.IsEmpty())
+                continue; // Every instance belongs to a claimed family.
             const succession::Batch& B = *Sample[Entry.Key];
             const bool bLiving = B.look == succession::Look::Living;
             // Imported meshes draw living plants; other looks need tinted placeholders until art for
