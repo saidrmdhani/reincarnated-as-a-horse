@@ -21,6 +21,7 @@ if [ -n "${EXTRA_ARGS:-}" ]; then
 fi
 # Auto-discovery supplies the feature and probe. Include each probe's documented field fixture.
 case ",$features," in
+    *,ShallowsProbe,*) extra+=(-FieldPatches=4x4 -TidalCoastAt=Low -TidalCoastRate=0 -ShallowsBarren=2,3) ;;
     *,StormScarsProbe,*)
         extra+=(-StormScarsNoSave -StormScarsTestEvents -StormScarsHourSeconds=0)
         if [[ ",$features," == *,Succession,* ]]; then
