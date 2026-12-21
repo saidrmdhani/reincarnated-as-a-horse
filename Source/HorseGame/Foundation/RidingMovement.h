@@ -11,6 +11,11 @@ class URidingMovement : public UCharacterMovementComponent
 public:
     URidingMovement();
     virtual float GetMaxAcceleration() const override;
+    virtual void OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode) override;
+    virtual bool DoJump(bool bReplayingMoves, float DeltaTime) override;
+    bool CanUseCoyoteJump() const { return IsFalling() && CoyoteTimeLeft > 0.f; }
+    float CoyoteTimeLeft = 0.f;
+    static constexpr float CoyoteWindow = .12f;
     bool FaceController = false;
     int8 Steering = 0;
     virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;

@@ -44,6 +44,7 @@ public:
 
     // Why a boost is refused, or null when it is allowed. Age counts seconds since takeoff.
     static const TCHAR* Refusal(bool bFalling, bool bAlreadyBoosted, float Age, float Window, float ZVelocity, float Speed);
+    static float ServerValidationVelocity(float ZVelocity, float Gravity);
     // Vertical speed that carries the horse from Rise above its takeoff floor to ApexHeight.
     static float BoostSpeed(float Rise, float Gravity);
     // Head angle in degrees at a spin's progress from 0 to 1.
@@ -73,6 +74,7 @@ private:
     // Runs inside each move on the rider and the server, so both see the same takeoff.
     UFUNCTION()
     void MovementChanged(ACharacter* Character, EMovementMode PrevMovementMode, uint8 PreviousCustomMode);
+    void CoyoteTakeoff();
 
     void Boost(AHorseRunner& Horse);
 
@@ -88,4 +90,5 @@ private:
     float TakeoffZ = 0;
     float Progress = 1; // spin progress; 1 means not spinning
     bool bBoosted = false;
+    bool bJumpTakeoff = false;
 };

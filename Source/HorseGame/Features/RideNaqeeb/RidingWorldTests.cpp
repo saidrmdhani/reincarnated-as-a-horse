@@ -101,6 +101,59 @@ bool FRidingAcceleration::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingCoyote, "HorseGame.RideNaqeeb.CoyoteJump", RidingFlags)
+bool FRidingCoyote::RunTest(const FString&)
+{
+    FRidingWorld Scene;
+    auto WalkOff = [&]()
+    {
+        Scene.Horse->StopJumping();
+        Scene.Reset({0, 0, 1000}, 0);
+        Scene.Move->Velocity.Z = -1;
+        Scene.Move->SetMovementMode(MOVE_Falling);
+    };
+    WalkOff();
+    TestTrue(TEXT("Walking off arms a late jump"), Scene.Move->CanUseCoyoteJump());
+    auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
+    const auto Saved = Data->AllocateNewMove();
+    Saved->SetMoveFor(Scene.Horse, .01f, FVector::ForwardVector, *Data);
+    const auto Next = Data->AllocateNewMove();
+    Next->SetMoveFor(Scene.Horse, .01f, FVector::ForwardVector, *Data);
+    TestFalse(TEXT("Moves inside the grace window are not combined"), Saved->CanCombineWith(Next, Scene.Horse, .1f));
+    Scene.Move->CoyoteTimeLeft = .01f;
+    Saved->PrepMoveFor(Scene.Horse);
+    TestEqual(TEXT("Replay restores the original grace window"), Scene.Move->CoyoteTimeLeft, URidingMovement::CoyoteWindow);
+
+    int32 Takeoffs = 0;
+    Scene.Horse->CoyoteJumped.AddLambda([&Takeoffs]() { ++Takeoffs; });
+    Scene.Horse->Jump();
+    Scene.Horse->CheckJumpInput(.01f);
+    TestTrue(TEXT("Late jump launches upwards"), Scene.Move->Velocity.Z > 0);
+    TestEqual(TEXT("Late takeoff notifies spin jump"), Takeoffs, 1);
+    TestFalse(TEXT("Late jump consumes grace"), Scene.Move->CanUseCoyoteJump());
+    Scene.Horse->StopJumping();
+    Scene.Horse->Jump();
+    Scene.Horse->CheckJumpInput(.01f);
+    TestEqual(TEXT("A second jump is not granted"), Takeoffs, 1);
+
+    WalkOff();
+    Scene.Move->StartNewPhysics(URidingMovement::CoyoteWindow + .03f, 0);
+    TestFalse(TEXT("Grace expires in simulated movement time"), Scene.Move->CanUseCoyoteJump());
+    Scene.Horse->Jump();
+    Scene.Horse->CheckJumpInput(.01f);
+    TestTrue(TEXT("Expired jump cannot launch"), Scene.Move->Velocity.Z <= 0);
+    Scene.Horse->StopJumping();
+
+    WalkOff();
+    Scene.Move->SetMovementMode(MOVE_Walking);
+    TestFalse(TEXT("Landing clears the old grace window"), Scene.Move->CanUseCoyoteJump());
+    Scene.Reset({0, 0, 1000}, 0);
+    Scene.Move->Velocity.Z = 200;
+    Scene.Move->SetMovementMode(MOVE_Falling);
+    TestFalse(TEXT("Upward launches do not grant another jump"), Scene.Move->CanUseCoyoteJump());
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingGround, "HorseGame.RideNaqeeb.Ground", RidingFlags)
 bool FRidingGround::RunTest(const FString&)
 {

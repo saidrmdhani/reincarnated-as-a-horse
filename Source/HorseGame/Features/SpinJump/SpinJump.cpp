@@ -29,12 +29,24 @@ void USpinJump::BeginPlay()
     Horse->GetCharacterMovement()->AddTickPrerequisiteComponent(this);
     TakeoffZ = Horse->GetActorLocation().Z;
     Horse->MovementModeChangedDelegate.AddDynamic(this, &USpinJump::MovementChanged);
+    Horse->CoyoteJumped.AddUObject(this, &USpinJump::CoyoteTakeoff);
+}
+
+void USpinJump::CoyoteTakeoff()
+{
+    TakeoffTime = PressTime = GetWorld()->GetTimeSeconds();
+    TakeoffZ = GetOwner()->GetActorLocation().Z;
+    bBoosted = false;
+    bJumpTakeoff = true;
 }
 
 void USpinJump::MovementChanged(ACharacter* Character, EMovementMode PrevMovementMode, uint8 PreviousCustomMode)
 {
     if (!Character->GetCharacterMovement()->IsFalling())
+    {
         bBoosted = false;
+        bJumpTakeoff = false;
+    }
     else if (PrevMovementMode != MOVE_Falling)
     {
         // The jump's velocity is set but the capsule has not moved yet.
@@ -43,6 +55,7 @@ void USpinJump::MovementChanged(ACharacter* Character, EMovementMode PrevMovemen
         // A buffered press was sampled in the previous jump. Arm the second
         // tap on actual takeoff, including when there was no grounded key poll.
         PressTime = Character->GetVelocity().Z > 0 ? TakeoffTime : -1;
+        bJumpTakeoff = Character->GetVelocity().Z > 0;
     }
 }
 
@@ -71,6 +84,13 @@ const TCHAR* USpinJump::Refusal(bool bFalling, bool bAlreadyBoosted, float Age, 
 float USpinJump::BoostSpeed(float Rise, float Gravity)
 {
     return FMath::Sqrt(2 * FMath::Max(1.f, Gravity) * FMath::Max(0.f, ApexHeight - Rise));
+}
+
+float USpinJump::ServerValidationVelocity(float ZVelocity, float Gravity)
+{
+    // A reliable boost request can arrive after the ordinary jump's apex.
+    // Allow the same bounded latency already used for the server time window.
+    return ZVelocity + FMath::Max(0.f, Gravity) * ServerSlackSeconds;
 }
 
 float USpinJump::SpinAngle(float Fraction)
@@ -128,8 +148,9 @@ void USpinJump::ServerHighJump_Implementation()
     auto* Horse = CastChecked<AHorseRunner>(GetOwner());
     const FVector Velocity = Horse->GetVelocity();
     const float Age = GetWorld()->GetTimeSeconds() - TakeoffTime;
-    if (const TCHAR* Reason = Refusal(Horse->GetCharacterMovement()->IsFalling(), bBoosted, Age,
-                                      DoubleTapSeconds + ServerSlackSeconds, Velocity.Z, Velocity.Size2D()))
+    const float ValidationZ = ServerValidationVelocity(Velocity.Z, -Horse->GetCharacterMovement()->GetGravityZ());
+    if (const TCHAR* Reason = Refusal(Horse->GetCharacterMovement()->IsFalling() && bJumpTakeoff, bBoosted, Age,
+                                      DoubleTapSeconds + ServerSlackSeconds, ValidationZ, Velocity.Size2D()))
     {
         UE_LOG(LogTemp, Display, TEXT("SpinJump refused %s: %s"), *Horse->GetName(), Reason);
         ClientRefused(Reason);
