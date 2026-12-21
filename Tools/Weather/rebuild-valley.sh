@@ -3,8 +3,8 @@
 # generated content in build/PineValley-previous until the import succeeds.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-engine="${UE_ROOT:-$HOME/.local/opt/UnrealEngine-5.9.0}/Engine"
-run() { "$engine/Binaries/Linux/UnrealEditor-Cmd" "$PWD/ReincarnatedAsAHorse.uproject" -run=pythonscript -script="$PWD/$1" \
+source Tools/engine.sh
+run() { "$editor_cmd" "$PWD/ReincarnatedAsAHorse.uproject" -run=pythonscript -script="$PWD/$1" \
   -nullrhi -unattended -nosound -ini:Engine:[ConsoleVariables]:Interchange.FeatureFlags.Import.FBX=False || true; }
 # Retry a commandlet that dies before it reaches the script (a rare start-up crash on this host).
 cmd() { local log; for _ in 1 2 3; do log=$(run "$1" 2>&1); grep -aq "Running Python script" <<<"$log" && break; sleep 2; done; printf '%s\n' "$log"; }

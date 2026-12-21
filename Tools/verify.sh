@@ -8,6 +8,7 @@
 # runs it), and enforces the 80+ FPS rendered gameplay check when runtime/visual files changed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source Tools/engine.sh
 
 build_mode="build"
 skip_build=0
@@ -76,15 +77,14 @@ print(h.hexdigest())
 PY
 }
 
-so_path="Binaries/Linux/libUnrealEditor-HorseGame.so"
 hash_file="build/.last-build-hash"
 
 if [ "$skip_build" -eq 0 ]; then
   tb0=$(date +%s)
   cur_hash=$(compute_build_hash)
-  if [ "$build_mode" != "build-cold" ] && [ -f "$so_path" ] && [ -f "$hash_file" ] && [ "$(cat "$hash_file")" = "$cur_hash" ]; then
+  if [ "$build_mode" != "build-cold" ] && [ -f "$game_module" ] && [ -f "$hash_file" ] && [ "$(cat "$hash_file")" = "$cur_hash" ]; then
     tb1=$(date +%s)
-    echo "PASS  build (cached .so, $((tb1 - tb0))s)"
+    echo "PASS  build (cached module, $((tb1 - tb0))s)"
   else
     if ! ./Tools/server.sh "$build_mode" >"$run_dir/build.log" 2>&1; then
       tb1=$(date +%s)

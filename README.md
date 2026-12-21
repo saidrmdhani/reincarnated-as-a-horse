@@ -12,7 +12,7 @@ Use [Art/References](Art/References/README.md) for art direction. The [validatio
 
 ## Run local multiplayer
 
-Use the Linux Unreal Engine 5.9 installation. Set `UE_ROOT` if the installation is outside `~/.local/opt/UnrealEngine-5.9.0`. From the repository root, build once and start the dedicated server.
+Use Unreal Engine 5.9 on Linux or an Apple silicon Mac. Set `UE_ROOT` if the installation is outside `~/.local/opt/UnrealEngine-5.9.0` on Linux or `/Users/Shared/Epic Games/UE_5.9` on a Mac. For a first build on a Mac, see [Set up a Mac](#set-up-a-mac). From the repository root, build once and start the dedicated server.
 
 ```sh
 ./Tools/server.sh build
@@ -28,6 +28,15 @@ The server runs through UnrealEditor in headless server mode and binds to loopba
 After building, run `./Tools/test-server.sh` for an isolated loopback test on UDP 17777. It starts a dedicated server and two headless clients, checks that each observes its peer galloping and jumping, and stops all three processes. Logs stay under `build/network-*`. Run `./Tools/test-unit.sh` for the automation tests.
 
 To build a gameplay slice in parallel with friends, see [Build a slice](docs/slices.md). It covers feature folders, the shared rail fixture and per-slice tests such as `./Tools/test-server.sh RailFixture RailJumpProbe`.
+
+## Set up a Mac
+
+1. Install Unreal Engine 5.9 from the Epic Games Launcher.
+2. Run `brew install bash`. The scripts need bash 4.4 or later, and macOS ships 3.2.
+3. Install Xcode 26.1.1. [Epic lists 26.4 as incompatible](https://dev.epicgames.com/documentation/en-us/unreal-engine/macos-development-requirements-for-unreal-engine). If another Xcode is your default, run `export DEVELOPER_DIR=/Applications/Xcode-26.1.1.app/Contents/Developer` with your own path before building.
+4. Run `xcodebuild -downloadComponent MetalToolchain` once for that Xcode.
+
+The first launch can stay silent for several minutes while macOS checks the engine's libraries. The build, play, test, verification and performance scripts then work as they do on Linux. On a Mac with 24 GB of memory, `VERIFY_JOBS=2 ./Tools/verify.sh` keeps the parallel probes from competing for memory. [Tools/engine.sh](Tools/engine.sh) holds the paths that differ between the two systems.
 
 ## Play online
 

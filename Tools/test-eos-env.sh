@@ -13,11 +13,11 @@ source "$root/Tools/eos-env.sh"
 echo 'ProductId=only' >>.env.eos
 source "$root/Tools/eos-env.sh"
 [[ ${#eos[@]} == 0 ]]
-sed -n 's/^\([A-Za-z]*\)=$/\1=example-\1\r/p' "$root/.env.eos.example" >.env.eos
+awk -F= '/^[A-Za-z]+=$/ { printf "%s=example-%s\r\n", $1, $1 }' "$root/.env.eos.example" >.env.eos
 printf '%s' 'UNRELATED=$(touch executed)' >>.env.eos
 source "$root/Tools/eos-env.sh"
 ini=Config/Custom/HorseEOS/DefaultEngine.ini
 [[ ${#eos[@]} == 1 && ${eos[0]} == -CustomConfig=HorseEOS ]]
-[[ ! -e executed && $(stat -c %a "$ini") == 600 && $(wc -l < "$ini") == 7 ]]
+[[ ! -e executed && $(stat -c %a "$ini" 2>/dev/null || stat -f %Lp "$ini") == 600 && $(wc -l < "$ini") -eq 7 ]]
 grep -qx 'ClientSecret=example-ClientSecret' "$ini"
 echo "PASS: missing, blank, partial and complete EOS settings"

@@ -173,9 +173,11 @@ class Session:
             raise RuntimeError("unexpected roster change or terrain changed on return")
 
     def profile(self):
-        engine = Path(os.getenv("UE_ROOT", Path.home() / ".local/opt/UnrealEngine-5.9.0"))
+        mac = sys.platform == "darwin"
+        default = Path("/Users/Shared/Epic Games/UE_5.9") if mac else Path.home() / ".local/opt/UnrealEngine-5.9.0"
+        engine = Path(os.getenv("UE_ROOT", default))
         path = re.search(r"Writing CSV to file :\s*([^\r\n]+)", self.text["1"])[1].strip()
-        csv_file = (engine / "Engine/Binaries/Linux" / path).resolve()
+        csv_file = (engine / "Engine/Binaries" / ("Mac" if mac else "Linux") / path).resolve()
         csv.field_size_limit(sys.maxsize)
         frames = []
         with csv_file.open(errors="replace") as log:

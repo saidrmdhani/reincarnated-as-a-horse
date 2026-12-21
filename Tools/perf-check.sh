@@ -4,6 +4,7 @@
 # (every rolling window of 80 consecutive frames <= 1000 ms) over >= 20 seconds of gameplay.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source Tools/engine.sh
 
 export PORT="${PORT:-18778}"
 export BIND=127.0.0.1
@@ -13,7 +14,7 @@ max_fps="${MAX_FPS:-240}"
 min_seconds="${MIN_GAMEPLAY_SECONDS:-20}"
 
 # Fail fast if another rendered Unreal client is contending for the GPU.
-if pgrep -af 'UnrealEditor.*-game' | grep -v -- '-nullrhi' >/dev/null 2>&1; then
+if ps -Ao args= | grep '[U]nrealEditor.*-game' | grep -v -- '-nullrhi' >/dev/null 2>&1; then
   echo "ERROR: Another rendered UnrealEditor client is running and will distort GPU frame times." >&2
   echo "Close or pause the active rendered client before running perf-check.sh (headless servers are fine)." >&2
   exit 2
@@ -78,14 +79,13 @@ if echo "$features" | grep -q "Probe"; then
   grep -aq "PastureProbe PASS" "$logs/peer" || { echo "FAIL: peer client did not log PastureProbe PASS ($logs/peer)" >&2; exit 1; }
 fi
 
-engine="${UE_ROOT:-$HOME/.local/opt/UnrealEngine-5.9.0}/Engine"
 raw_csv=$(sed -n 's/.*Writing CSV to file : *//p' "$logs/rendered" | tail -n 1 | tr -d '\r' || true)
 csv_path=""
 if [ -n "$raw_csv" ]; then
   if [ -f "$raw_csv" ]; then
     csv_path="$raw_csv"
-  elif [ -f "$engine/Binaries/Linux/$raw_csv" ]; then
-    csv_path=$(realpath "$engine/Binaries/Linux/$raw_csv")
+  elif [ -f "$engine/Binaries/$platform/$raw_csv" ]; then
+    csv_path=$(realpath "$engine/Binaries/$platform/$raw_csv")
   fi
 fi
 if [ -z "$csv_path" ] || [ ! -f "$csv_path" ]; then
