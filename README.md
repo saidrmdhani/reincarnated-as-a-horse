@@ -86,6 +86,10 @@ Double-tap Space while moving. The first tap jumps as usual. A second tap within
 
 Run `./Tools/test-unit.sh HorseGame.SpinJump` for the rules and `./Tools/test-server.sh SpinJumpProbe` for a double tap, a late tap and a refused boost on the ground, seen from both clients.
 
+## Look around
+
+Hold the right mouse button and move the mouse to turn Naqeeb's head up to 70 degrees either side, 20 up or 30 down. The head turns first, the ears follow and the body keeps its course. Like Alt, the held button stops the mouse from steering, and the camera swings with the look. Release to ease home. Opening a menu or switching windows also lets go. Friends, including late joiners, see where you are looking. The HorseGaze feature is on by default. See [the gaze guide](Tools/HorseGaze/README.md) for the rules, the server API and the tests.
+
 ## Date grove
 
 Four date palms stand at the far end of the Pine Valley trail, and to the riders' left in the arena. Start the server and every client with `-PastureFeatures=DateGrove`. Walk up to the tray, stand still and press T to eat a date. See [the grove's guide](Tools/DateGrove/README.md) for the rules and tests.
