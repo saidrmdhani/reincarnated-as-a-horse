@@ -13,7 +13,7 @@ EDITOR = ENGINE / "Binaries/Linux/UnrealEditor"
 PROJECT = ROOT / "ReincarnatedAsAHorse.uproject"
 PORT = int(os.environ.get("PROTOCOL_PORT", "19870"))
 COMMON = [
-    "-NoSteam", "-nullrhi", "-nosound", "-unattended", "-NoVerifyGC",
+    "-NoSteam", "-nullrhi", "-nosound", "-unattended", "-DisablePython", "-NoVerifyGC",
     "-NoAssetRegistryCacheWrite", "-stdout", "-FullStdOutLogOutput",
     "-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False",
 ]
