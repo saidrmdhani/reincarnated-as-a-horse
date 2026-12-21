@@ -196,10 +196,14 @@ class STrailMenu final : public SLeafWidget
         return Page == EPage::Join && !Message.IsEmpty() && Typed.IsEmpty();
     }
 #if !UE_BUILD_SHIPPING
+    bool HasSelectedRow(const TCHAR* Id) const
+    {
+        return Rows.IsValidIndex(Selected) && Rows[Selected].Id == Id;
+    }
     bool JoinCorrectionState(const FString& Value, bool bError) const
     {
         return Page == EPage::Join && Typed == Value && (!Message.IsEmpty() == bError) &&
-               Rows.IsValidIndex(Selected) && Rows[Selected].Id == TEXT("TYPED");
+               HasSelectedRow(TEXT("TYPED"));
     }
 #endif
     void Failed(TrailMenu::EFailure Failure, const FString& Status)
@@ -1898,8 +1902,14 @@ void UTrailMenuFeature::RunJoinProbe()
                     PressKey(EKeys::Enter);
                     if (!Menu || Menu->GetPage() != TrailMenu::EPage::Settings)
                         return;
-                    for (int I = 0; I < 7; ++I)
+                    for (int I = 0; I < 8; ++I)
                         PressKey(EKeys::Down);
+                    if (!Menu->HasSelectedRow(TEXT("CONTROLLER VIBRATION")))
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("TrailMenuJoinProbe FAIL: controller navigation missed vibration"));
+                        FPlatformMisc::RequestExit(false);
+                        return;
+                    }
                     PressKey(EKeys::Gamepad_DPad_Right);
                     if (!FMath::IsNearlyEqual(GameFeelFeedback::Strength(), 1.f))
                     {
