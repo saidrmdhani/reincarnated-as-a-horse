@@ -319,6 +319,64 @@ bool FRidingCoyoteCorrection::RunTest(const FString&)
     return true;
 }
 
+// This regression intentionally fails until jump requests have an identity
+// independent of the raw jump bit. It is a development fixture, not a claim
+// that the current correction/retry implementation is reliable.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingJumpRetryCorrection, "HorseGame.RideNaqeeb.JumpRetryCorrection", RidingFlags)
+bool FRidingJumpRetryCorrection::RunTest(const FString&)
+{
+    FRidingWorld Scene;
+    Scene.Move->Activate(true);
+    const FVector Ground = Scene.Horse->GetActorLocation();
+    const uint8 Walking = Scene.Move->PackNetworkMovementMode();
+    auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
+
+    // The local action has already taken off. Record its move in the same
+    // post-CheckJumpInput state in which CMC records a predicted move.
+    Scene.Horse->Jump();
+    Scene.Horse->CheckJumpInput(.01f);
+    if (!TestTrue(TEXT("The original input really took off"), Scene.Move->IsFalling() && Scene.Move->Velocity.Z > 0))
+        return false;
+    const auto Initial = Data->AllocateNewMove();
+    Initial->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    Initial->TimeStamp = 1.f;
+
+    // This later move repeats the already-consumed jump bit while the rider
+    // is falling, as the forgiven-input retry path can do. It is not a fresh
+    // physical press and does not cause another takeoff in the local timeline.
+    Scene.Horse->StopJumping();
+    Scene.Horse->Jump();
+    Scene.Horse->CheckJumpInput(.01f);
+    if (!TestTrue(TEXT("The retry is still in the original airborne flight"), Scene.Move->IsFalling()))
+        return false;
+    const auto Retry = Data->AllocateNewMove();
+    Retry->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    Retry->TimeStamp = 2.f;
+    if (!TestTrue(TEXT("The retry move really carries the jump bit"),
+                  !!(Retry->GetCompressedFlags() & FSavedMove_Character::FLAG_JumpPressed)))
+        return false;
+    Data->SavedMoves.Add(Initial);
+    Data->SavedMoves.Add(Retry);
+    Scene.Horse->StopJumping(); // the live physical input has been released
+
+    // The server landed first and acknowledges only the initiating move. The
+    // retry remains unacknowledged and must replay against that correction.
+    Scene.Move->ClientAdjustPosition_Implementation(1.f, Ground, FVector::ZeroVector,
+        static_cast<FMovementBaseInterfaceData*>(nullptr), NAME_None, false, false,
+        Walking, TOptional<FRotator>());
+    if (!TestTrue(TEXT("A real early-landing correction was applied and queued replay"),
+                  Scene.Move->IsMovingOnGround() && Data->bUpdatePosition))
+        return false;
+    if (!TestTrue(TEXT("The correction acknowledged only the initiating move"),
+                  Data->SavedMoves.Num() == 1 && Data->SavedMoves[0] == Retry))
+        return false;
+    if (!TestTrue(TEXT("The retry was actually replayed"), Scene.Move->ClientUpdatePositionAfterServerUpdate()))
+        return false;
+    TestTrue(TEXT("Replaying a retry cannot produce a second takeoff"),
+             Scene.Move->IsMovingOnGround() && Scene.Horse->GetActorLocation().Z <= Ground.Z + .1);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingGround, "HorseGame.RideNaqeeb.Ground", RidingFlags)
 bool FRidingGround::RunTest(const FString&)
 {
