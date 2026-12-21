@@ -42,6 +42,9 @@ DOC_RE = re.compile(r"^(docs/|\.agents/|Art/References/)|\.md$|^AGENTS|^CLAUDE")
 # behaves, so editing them reuses results instead of invalidating them all.
 GLOBAL_RE = re.compile(r"^(Config/|[^/]+\.uproject$|Source/HorseGame/HorseGame\.Build\.cs$|Source/[^/]+\.Target\.cs$|Plugins/|"
                        r"Tools/(server|test-server|test-unit|perf-check)\.sh$)")
+# Each kind of check also depends on the script that runs it, and only that one.
+RUNNER = {"unit": "Tools/test-unit.sh", "probe": "Tools/test-server.sh", "perf": "Tools/perf-check.sh"}
+RUNNERS = set(RUNNER.values())
 
 
 def git(*args: str) -> str:
@@ -176,7 +179,7 @@ def inputs_for(model: Model, fp: Fingerprints, slices: set[str], extra: set[str]
     for s in observed:
         files |= model.slice_files(s)
     files = model.closure(files)
-    globals_ = {p for p in fp.blob if GLOBAL_RE.search(p)}
+    globals_ = {p for p in fp.blob if GLOBAL_RE.search(p) and p not in RUNNERS}
     content = fp.under(*(f"Content/Features/{s}/" for s in observed))
     return files | globals_ | content | extra
 
@@ -225,7 +228,8 @@ def make_plan(base: str, explain: bool = False, files: list[str] | None = None) 
         return plan
 
     # Unit tests load every class in the module, so they see all runtime inputs.
-    all_runtime = fp.under(f"{SRC}/", "Config/", "Content/") | {p for p in fp.blob if GLOBAL_RE.search(p)}
+    all_runtime = fp.under(f"{SRC}/", "Config/", "Content/") | {p for p in fp.blob if GLOBAL_RE.search(p) and p not in RUNNERS}
+    all_runtime |= {RUNNER["unit"]}
     prefixes = sorted({"HorseGame" if s == "Foundation" or everything else f"HorseGame.{s}" for s in affected})
     if "HorseGame" in prefixes:
         prefixes = ["HorseGame"]
@@ -247,7 +251,7 @@ def make_plan(base: str, explain: bool = False, files: list[str] | None = None) 
         if not reason:
             continue
         because(p["id"], reason)
-        extra = {p["script"]} if p.get("script") else set()
+        extra = ({p["script"]} if p.get("script") else set()) | {RUNNER["probe"]}
         extra |= {f"Tools/{p['slice']}/slice.json"}  # its probe list and PASS counts
         add({"id": p["id"], "kind": "probe", "features": p["features"], "script": p.get("script"), "map": p.get("map"),
              "passes": p.get("passes", 1)},
@@ -262,7 +266,7 @@ def make_plan(base: str, explain: bool = False, files: list[str] | None = None) 
                 continue
             because(p["id"], "runtime or visual change in what it renders")
             add({"id": p["id"], "kind": "perf", "features": p["features"], "map": p.get("map"), "frames": p.get("frames", 6000)},
-                fp.key(p["id"], inputs_for(model, fp, enables, set())))
+                fp.key(p["id"], inputs_for(model, fp, enables, {RUNNER["perf"]})))
     if not explain:
         for c in plan["checks"]:
             c.pop("why", None)
