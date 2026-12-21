@@ -1,0 +1,14 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "keys": [],
+  "reads": [
+    "One",
+    "Two",
+    "Three",
+    "W",
+    "LeftShift",
+    "LeftControl",
+    "SpaceBar"
+  ],
+  "probes": []
+}
