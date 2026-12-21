@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: [PORT=18778] [FEATURES=RailFixture,RailJumpProbe] [CSV_FRAMES=6000] ./Tools/perf-check.sh
+# Usage: [PORT=18778] [FEATURES=RailFixture,RailJumpProbe] [CSV_FRAMES=6000] [MAP=/Game/...] [RIDERS=2] ./Tools/perf-check.sh
 # Runs a reproducible rendered multiplayer gameplay capture and enforces the 80+ FPS floor
 # (every rolling window of 80 consecutive frames <= 1000 ms) over >= 20 seconds of gameplay.
 set -euo pipefail
@@ -68,6 +68,12 @@ grep -q "Welcomed by server" "$logs/rendered"
   -nullrhi -nosound -unattended -stdout -FullStdOutLogOutput \
   -ExecCmds="t.MaxFPS 60" >"$logs/peer" 2>&1 &
 pids+=("$!")
+# RIDERS=4 adds headless riders for scenes whose probe stages more than two horses.
+for extra in $(seq 3 "${RIDERS:-2}"); do
+  ./Tools/server.sh join "127.0.0.1:$PORT" -PastureFeatures="$features" -nullrhi -nosound -unattended -stdout \
+    -FullStdOutLogOutput -ExecCmds="t.MaxFPS 60" >"$logs/peer$extra" 2>&1 &
+  pids+=("$!")
+done
 
 # Wait for rendered client to finish its CSV capture (timeout 180s).
 for _ in $(seq 1 360); do

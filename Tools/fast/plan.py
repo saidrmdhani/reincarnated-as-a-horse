@@ -265,7 +265,8 @@ def make_plan(base: str, explain: bool = False, files: list[str] | None = None) 
             if not hit:
                 continue
             because(p["id"], "runtime or visual change in what it renders")
-            add({"id": p["id"], "kind": "perf", "features": p["features"], "map": p.get("map"), "frames": p.get("frames", 6000)},
+            add({"id": p["id"], "kind": "perf", "features": p["features"], "map": p.get("map"), "frames": p.get("frames", 6000),
+                 "riders": p.get("riders", 2)},
                 fp.key(p["id"], inputs_for(model, fp, enables, {RUNNER["perf"]})))
     if not explain:
         for c in plan["checks"]:

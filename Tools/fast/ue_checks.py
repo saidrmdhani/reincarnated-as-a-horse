@@ -112,6 +112,8 @@ def main() -> int:
         env = {"PORT": str(free_port()), "FEATURES": ",".join(c["features"]), "CSV_FRAMES": str(c.get("frames", 6000))}
         if c.get("map"):
             env["MAP"] = c["map"]
+        if c.get("riders"):
+            env["RIDERS"] = str(c["riders"])
         code, secs = run([str(ROOT / "Tools/perf-check.sh")], log, env)
         verdict = log.read_text(errors="replace").strip().splitlines()[-1:] or [""]
         if code == 2:
