@@ -15,7 +15,7 @@ fi
 "$engine/Binaries/Linux/UnrealEditor" "$PWD/ReincarnatedAsAHorse.uproject" \
     -ExecCmds="Automation Now; RunTests $filter; Quit" -TestExit="Automation Test Queue Empty" \
     -ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False \
-    -nullrhi -nosound -unattended -nosplash -NoSteam -NoVerifyGC -nosourcecontrol "${ar_flag[@]}" -stdout -FullStdOutLogOutput >"$log" 2>&1 || true
+    -nullrhi -nosound -unattended -nosplash -NoSteam -NoVerifyGC -nosourcecontrol -DisablePython "${ar_flag[@]}" -stdout -FullStdOutLogOutput >"$log" 2>&1 || true
 grep -E "Test Completed\. Result=|Error: .*(Expected|failed)" "$log" || true
 passed=$(grep -c "Result={Success}" "$log" || true)
 failed=$(grep -c "Result={Fail" "$log" || true)
