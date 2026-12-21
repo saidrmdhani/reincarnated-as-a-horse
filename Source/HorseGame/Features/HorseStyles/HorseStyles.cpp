@@ -212,7 +212,7 @@ UHorseLookComponent* UHorseStylesFeature::LookOf(const AActor* Horse)
 
 bool UHorseStylesFeature::HasSavedLook()
 {
-    return UHorseLookSave::Exists();
+    return UHorseLookSave::Load().IsSet();
 }
 
 UMaterialInterface* UHorseStylesFeature::CoatMaterial()
@@ -288,7 +288,8 @@ void UHorseStylesFeature::CloseOffice(bool bStamp, const FHorseLook& Draft)
         if (bStamp)
         {
             Look->Request(Draft);
-            UHorseLookSave::Store(Draft);
+            if (!UHorseLookSave::Store(Draft))
+                UE_LOG(LogTemp, Warning, TEXT("HorseStyles could not save the stamped look for the next ride"));
             UE_LOG(LogTemp, Display, TEXT("HorseStyles stamped a new look for %s"), *Draft.Name);
         }
         else
