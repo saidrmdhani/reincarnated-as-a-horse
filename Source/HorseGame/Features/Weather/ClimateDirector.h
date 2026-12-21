@@ -29,6 +29,8 @@ public:
 
     Weather::FNow Showing;
     bool bLive = false;
+    // Set through Weather::SetSkyInputs. Inactive by default.
+    Weather::FSkyInputs Inputs;
 
 private:
     void Capture();

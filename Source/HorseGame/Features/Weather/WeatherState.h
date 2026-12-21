@@ -125,4 +125,25 @@ struct FNow
     float Daylight = 1;
 };
 HORSEGAME_API bool Now(const UWorld* World, FNow& Out);
+
+// Optional physical sky from another feature (LocalSky), applied by the director on rendered peers.
+// While inactive, the default, the director keeps its own hour model, wind and fog unchanged.
+struct FSkyInputs
+{
+    bool bActive = false;
+    float SunElevation = 30; // Degrees above the horizon.
+    float SunYaw = 0;        // World yaw toward the sun.
+    float MoonElevation = -30;
+    float MoonYaw = 0;
+    float MoonLight = 0; // 0..1: lit fraction times height above the horizon.
+    float Dimming = 0;   // 0..1 of the direct sun and skylight removed, as in an eclipse.
+    FVector2D WindDir = FVector2D(1, 0); // World direction the wind blows toward.
+    float ExtraFog = 0;                  // Added to the fog channel: haze, blowing sand, spindrift.
+    FLinearColor FogTint = FLinearColor::White;
+    float FogTintAmount = 0;
+    float FogLimit = 0;   // When positive, the most times the weather may thicken the level's fog.
+    float FlashScale = 1; // Multiplies lightning flashes.
+};
+// No effect where the director does not run (dedicated servers and -nullrhi clients).
+HORSEGAME_API void SetSkyInputs(const UWorld* World, const FSkyInputs& Inputs);
 } // namespace Weather

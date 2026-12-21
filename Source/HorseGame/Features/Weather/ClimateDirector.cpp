@@ -177,8 +177,11 @@ void UClimateDirector::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 
     Showing.Air = Weather::Air(SkyCue, Time);
     const float Hour = Cue.HourAt(Time);
-    const float Elevation = Hour < 0 ? 30 : float(Weather::SunAngles(Hour).X);
-    Showing.Daylight = FMath::Clamp((Elevation + 4) / 10, 0.f, 1.f);
+    const bool bSky = Inputs.bActive;
+    if (bSky)
+        Showing.Air.Fog = FMath::Min(1.f, Showing.Air.Fog + FMath::Max(0.f, Inputs.ExtraFog));
+    const float Elevation = bSky ? Inputs.SunElevation : Hour < 0 ? 30 : float(Weather::SunAngles(Hour).X);
+    Showing.Daylight = FMath::Clamp((Elevation + 4) / 10, 0.f, 1.f) * (bSky ? 1 - 0.85f * FMath::Clamp(Inputs.Dimming, 0.f, 1.f) : 1.f);
     if (Serial != Cue.Serial)
     {
         // Joined late, or the server turned the weather: rebuild the ground from the cue alone.
@@ -190,12 +193,13 @@ void UClimateDirector::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 
     // One gusting wind for every material, slowly veering. The clock advances faster in strong wind
     // so gusts travel quicker without jumping when the wind changes.
-    const float Heading = 1.25f + 0.3f * FMath::Sin(Time * 0.05);
+    const float Heading = bSky ? FMath::Atan2(Inputs.WindDir.Y, Inputs.WindDir.X) + 0.08f * FMath::Sin(Time * 0.05)
+                               : 1.25f + 0.3f * FMath::Sin(Time * 0.05);
     const float Gust = 0.8f + 0.3f * FMath::Sin(Time * 0.21) + 0.2f * FMath::Sin(Time * 0.53 + 1.3);
     Showing.WindDir = FVector2D(FMath::Cos(Heading), FMath::Sin(Heading));
     Showing.WindStrength = Showing.Air.Wind * Gust * 1.6f;
     WindClock = FMath::Fmod(WindClock + DeltaTime * (0.5f + 1.5f * Showing.Air.Wind), 3600.f);
-    Showing.Flash = Weather::Lightning(Time, Showing.Air.Storm) * (Riding::ReducedMotion() ? 0.3f : 1.f);
+    Showing.Flash = Weather::Lightning(Time, Showing.Air.Storm) * (Riding::ReducedMotion() ? 0.3f : 1.f) * (bSky ? Inputs.FlashScale : 1.f);
     bLive = true;
 
     if (Feature && Feature->Climate)
@@ -231,27 +235,34 @@ void UClimateDirector::Light(const FWeatherCue& Cue, double Time, float Dt)
         FRotator Rotation = Authored.SunRotation;
         FLinearColor Color = Authored.SunColor;
         float Intensity = Authored.SunIntensity;
-        if (Hour >= 0)
+        if (Hour >= 0 || Inputs.bActive)
         {
-            // Keep the level's own bearing at 17:00 and swing the sun around it.
-            const FVector2D Angles = Weather::SunAngles(Hour);
+            // Keep the level's own bearing at 17:00 and swing the sun around it, unless another
+            // feature supplies the physical sky.
+            const bool bSky = Inputs.bActive;
+            const FVector2D Angles = bSky ? FVector2D(Inputs.SunElevation, 0) : Weather::SunAngles(Hour);
             const float Offset = Authored.SunRotation.Yaw + 180 - float(Weather::SunAngles(17).Y);
+            const double SunYaw = bSky ? double(Inputs.SunYaw) + 180 : Angles.Y + Offset + 180; // The light travels away from the sun.
             const float Elevation = float(Angles.X);
             Night = FMath::Clamp((-Elevation - 2) / 6, 0.f, 1.f);
             if (Night > 0)
             {
-                // A low moon opposite the sun keeps silhouettes and the trail readable.
-                Rotation = FRotator(-38, Angles.Y + Offset, 0);
+                // A low moon opposite the sun keeps silhouettes and the trail readable. A real moon
+                // above the horizon lights from where it stands, brighter as it fills.
+                const bool bMoon = bSky && Inputs.MoonElevation > 5;
+                Rotation = bMoon ? FRotator(-FMath::Max(Inputs.MoonElevation, 8.f), Inputs.MoonYaw + 180, 0)
+                         : bSky  ? FRotator(-38, Inputs.SunYaw, 0)
+                                 : FRotator(-38, Angles.Y + Offset, 0);
                 Color = Moon;
-                Intensity = Authored.SunIntensity * 0.045f * Night;
+                Intensity = Authored.SunIntensity * 0.045f * Night * (bSky ? 0.35f + 0.65f * FMath::Clamp(Inputs.MoonLight, 0.f, 1.f) : 1.f);
             }
             else
             {
-                Rotation = FRotator(-FMath::Max(Elevation, 1.f), Angles.Y + Offset + 180, 0);
+                Rotation = FRotator(-FMath::Max(Elevation, 1.f), SunYaw, 0);
                 // Low sun is warm, high sun is white. Fade through the horizon.
                 const float Low = FMath::Clamp(1 - Elevation / 35, 0.f, 1.f);
                 Color = Mix(FLinearColor(1.f, 0.96f, 0.9f), FLinearColor(1.f, 0.62f, 0.36f), Low * Low);
-                Intensity *= FMath::Clamp((Elevation + 2) / 6, 0.f, 1.f);
+                Intensity *= FMath::Clamp((Elevation + 2) / 6, 0.f, 1.f) * (bSky ? 1 - FMath::Clamp(Inputs.Dimming, 0.f, 1.f) : 1.f);
             }
         }
         L->SetWorldRotation(Rotation);
@@ -265,7 +276,7 @@ void UClimateDirector::Light(const FWeatherCue& Cue, double Time, float Dt)
     // Open sky fills the shade: cooler and brighter under cloud, a flash lights everything at once.
     if (auto* S = Sky.Get())
     {
-        const float Day = Hour < 0 ? 1 : FMath::Lerp(0.18f, 1.f, Showing.Daylight);
+        const float Day = Hour < 0 && !Inputs.bActive ? 1 : FMath::Lerp(0.18f, 1.f, Showing.Daylight);
         S->SetIntensity(Authored.SkyIntensity * Day * (1 + 0.55f * Veil - 0.25f * A.Storm) * (1 + 3.5f * Showing.Flash));
         S->SetLightColor(Mix(Mix(Authored.SkyColor, FLinearColor(0.86f, 0.9f, 1.f), Veil), Moon, Night * 0.6f));
         Written.SkyIntensity = S->Intensity;
@@ -274,9 +285,14 @@ void UClimateDirector::Light(const FWeatherCue& Cue, double Time, float Dt)
     if (auto* F = Fog.Get())
     {
         // Haze for distance, mist for low ground. Rain greys the distance and shortens the view.
-        F->SetFogDensity(Authored.FogDensity * (1 + 5 * A.Fog + 3 * A.Mist + 2.5f * A.Rain + 4 * A.Snow));
+        float Thicken = 1 + 5 * A.Fog + 3 * A.Mist + 2.5f * A.Rain + 4 * A.Snow;
+        if (Inputs.bActive && Inputs.FogLimit > 0)
+            Thicken = FMath::Min(Thicken, Inputs.FogLimit); // Keep the immediate route visible.
+        F->SetFogDensity(Authored.FogDensity * Thicken);
         F->SetFogHeightFalloff(Authored.FogFalloff * (1 + 1.5f * A.Mist));
-        const FLinearColor Grey = Mix(Authored.FogColor, FLinearColor(0.42f, 0.47f, 0.55f), Veil * 0.8f);
+        FLinearColor Grey = Mix(Authored.FogColor, FLinearColor(0.42f, 0.47f, 0.55f), Veil * 0.8f);
+        if (Inputs.bActive && Inputs.FogTintAmount > 0)
+            Grey = Mix(Grey, Inputs.FogTint * Grey.GetLuminance() * 1.4f, Inputs.FogTintAmount);
         F->SetFogInscatteringColor(Mix(Grey, FLinearColor(0.07f, 0.09f, 0.16f), Night) * (1 + 2.5f * Showing.Flash));
         Written.FogDensity = F->FogDensity;
         Written.FogFalloff = F->FogHeightFalloff;
