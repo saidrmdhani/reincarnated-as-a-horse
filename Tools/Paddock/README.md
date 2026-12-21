@@ -73,3 +73,6 @@ python3 Tools/PaddockField/ride.py --stress --flags=-PaddockGamepad
 under `ValidationCaptures/Local`; screenshot readback makes that run unsuitable
 for performance measurement. These checks simulate input and do not verify a
 physical controller.
+
+`python3 Tools/PaddockField/ride.py --stress --flags='-PaddockGamepad -CheckRumble'`
+also verifies that a successful kick requests vibration for its rider.

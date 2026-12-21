@@ -18,6 +18,7 @@ private:
     float InitialYaw = 0, InitialPitch = 0, MenuYaw = 0, MenuPitch = 0, DriftDistance = -1;
     bool bDriftStarted = false, bRideStarted = false, bLowered = false, bGallop = false, bJump = false, bSpin = false;
     bool bPeerRide = false, bPeerJump = false, bPeerSpin = false, bPitch = false, bView = false, bMenuBlocked = false, bKeyboard = false, bMixed = false;
+    bool bLandingPulse = false, bImpactPulse = false, bPulseStopped = false, bPeerSilent = true, bKeyboardSilent = false;
 };
 
 UCLASS()

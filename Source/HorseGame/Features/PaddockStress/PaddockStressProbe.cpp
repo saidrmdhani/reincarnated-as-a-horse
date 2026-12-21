@@ -1,5 +1,6 @@
 #include "Features/PaddockStress/PaddockStressProbe.h"
 #include "Features/BiomeRecipes/BiomeRecipesActor.h"
+#include "Features/GameFeelFeedback/GameFeelFeedback.h"
 #include "Features/PaddockField/PaddockField.h"
 #include "Features/PaddockExpression/PaddockExpression.h"
 #include "Features/PaddockFlop/PaddockFlop.h"
@@ -122,6 +123,7 @@ void UPaddockStressProbe::Drive(AHorseRunner& Self, float Delta)
     }
     auto Cross = [&](double At) { return Previous < At && Time >= At; };
     const bool Gamepad = FParse::Param(FCommandLine::Get(), TEXT("PaddockGamepad"));
+    const bool CheckRumble = Gamepad && FParse::Param(FCommandLine::Get(), TEXT("CheckRumble"));
     auto* PC = CastChecked<APlayerController>(Self.GetController());
     auto Key = [&](FKey K, EInputEvent E)
     {
@@ -174,6 +176,19 @@ void UPaddockStressProbe::Drive(AHorseRunner& Self, float Delta)
         }
         if (Lane == 2)
         {
+            if (CheckRumble)
+            {
+                const auto* Feedback = Self.FindComponentByClass<UGameFeelFeedback>();
+                if (!Feedback)
+                    return Fail(TEXT("local feedback component missing"));
+                if (Time > 1.2 && Time < 1.6 && !bPulseBaseline)
+                {
+                    BeforeKick = Feedback->PulseCount();
+                    bPulseBaseline = true;
+                }
+                if (Time > 1.6 && Time < 3.5 && bPulseBaseline)
+                    bKickPulse |= Feedback->PulseCount() > BeforeKick;
+            }
             if (Gamepad) Tap(EKeys::Gamepad_FaceButton_Top, 1.6);
             else if (Cross(1.6)) Voice->Kick();
         }
@@ -247,7 +262,8 @@ void UPaddockStressProbe::Drive(AHorseRunner& Self, float Delta)
         bDone = true;
         const FString Result = FString::Printf(TEXT("lane=%d grip=%d drop=%d launch=%d veto=%d reset=%d recovered=%d"),
             Lane, bGrip, bDropped, bLaunched, bVeto, bUpright, bRecovered);
-        if (!bVeto || !bRecovered || (Lane < 2 && !bDropped) || (Lane == 3 && !bLaunched))
+        if (!bVeto || !bRecovered || (Lane < 2 && !bDropped) || (Lane == 3 && !bLaunched) ||
+            (CheckRumble && Lane == 2 && !bKickPulse))
             Fail(Result);
         else
             Pass(Result);

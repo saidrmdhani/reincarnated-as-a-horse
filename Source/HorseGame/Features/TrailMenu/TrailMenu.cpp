@@ -9,6 +9,7 @@
 #include "Engine/NetDriver.h"
 #include "Engine/PendingNetGame.h"
 #include "Engine/World.h"
+#include "Features/GameFeelFeedback/FeedbackPolicy.h"
 #include "Features/HorseStyles/HorseLookComponent.h"
 #include "Features/HorseStyles/HorseStyles.h"
 #include "Features/HorseStyles/RebirthOffice.h"
@@ -282,6 +283,7 @@ class STrailMenu final : public SLeafWidget
             Add(TEXT("STICK DEAD ZONE"), EKind::Field);
             Add(TEXT("STICK LOOK SPEED"), EKind::Field);
             Add(TEXT("INVERT STICK LOOK"), EKind::Field);
+            Add(TEXT("CONTROLLER VIBRATION"), EKind::Field);
             Add(TEXT("BACK"), EKind::Act, true);
             break;
         case EPage::Controls:
@@ -363,6 +365,12 @@ class STrailMenu final : public SLeafWidget
         else if (Id == TEXT("INVERT STICK LOOK"))
         {
             GConfig->SetBool(TEXT("Riding"), TEXT("InvertStickLook"), !FRidingInput::InvertStickLook(), GGameUserSettingsIni);
+            GConfig->Flush(false, GGameUserSettingsIni);
+        }
+        else if (Id == TEXT("CONTROLLER VIBRATION"))
+        {
+            GConfig->SetFloat(TEXT("Feedback"), TEXT("Rumble"),
+                FMath::Clamp(GameFeelFeedback::Strength() + Delta * .25f, 0.f, 1.f), GGameUserSettingsIni);
             GConfig->Flush(false, GGameUserSettingsIni);
         }
         else if (auto* Settings = UGameUserSettings::GetGameUserSettings())
@@ -764,6 +772,8 @@ FString STrailMenu::RowText(const FRow& R) const
         return FString::Printf(TEXT("%.0f%%"), FRidingInput::StickLookSpeed() * 100.f);
     if (R.Id == TEXT("INVERT STICK LOOK"))
         return FRidingInput::InvertStickLook() ? TEXT("ON") : TEXT("OFF");
+    if (R.Id == TEXT("CONTROLLER VIBRATION"))
+        return FString::Printf(TEXT("%.0f%%"), GameFeelFeedback::Strength() * 100.f);
     if (auto* Settings = UGameUserSettings::GetGameUserSettings())
     {
         if (R.Id == TEXT("VSYNC"))
@@ -1673,6 +1683,7 @@ void UTrailMenuFeature::RunJoinProbe()
     // A fresh subsystem is created on every travel. Advance only after possession.
     static int Stage = 0;
     static bool bOfficeChecked = false;
+    static bool bRumbleChecked = false;
     FTimerHandle Timer;
     GetWorld()->GetTimerManager().SetTimer(
         Timer,
@@ -1686,7 +1697,25 @@ void UTrailMenuFeature::RunJoinProbe()
                     FPlatformMisc::RequestExit(false);
                     return;
                 }
-                if (Stage == 0 && Menu && Menu->IsTitle() && TrailMenu::Flag(TEXT("TrailMenuGamepadProbe")) && !bOfficeChecked)
+                if (Stage == 0 && Menu && Menu->IsTitle() && TrailMenu::Flag(TEXT("TrailMenuRumbleProbe")) && !bRumbleChecked)
+                {
+                    Menu->Select(TEXT("SETTINGS"));
+                    PressKey(EKeys::Enter);
+                    if (!Menu || Menu->GetPage() != TrailMenu::EPage::Settings)
+                        return;
+                    for (int I = 0; I < 7; ++I)
+                        PressKey(EKeys::Down);
+                    PressKey(EKeys::Gamepad_DPad_Right);
+                    if (!FMath::IsNearlyEqual(GameFeelFeedback::Strength(), 1.f))
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("TrailMenuJoinProbe FAIL: vibration setting did not change"));
+                        FPlatformMisc::RequestExit(false);
+                        return;
+                    }
+                    PressKey(EKeys::Gamepad_FaceButton_Right);
+                    bRumbleChecked = true;
+                }
+                else if (Stage == 0 && Menu && Menu->IsTitle() && TrailMenu::Flag(TEXT("TrailMenuGamepadProbe")) && !bOfficeChecked)
                 {
                     if (!Restyle([this](bool) { ShowMenu(); }))
                     {

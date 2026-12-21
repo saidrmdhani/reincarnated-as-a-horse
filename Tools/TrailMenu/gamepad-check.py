@@ -2,6 +2,7 @@
 """Drive the rendered trail menu with controller keys through a join and leave."""
 
 import asyncio
+import configparser
 import os
 from pathlib import Path
 import socket
@@ -58,7 +59,8 @@ async def main():
         await asyncio.wait_for(ready, 60)
         client = await start([
             "-game", "-RenderOffscreen", "-windowed", "-ResX=1600", "-ResY=900", "-NoVSync",
-            "-TrailMenuJoinProbe", "-TrailMenuGamepadProbe", f"-TrailProbePort={port}",
+            "-TrailMenuJoinProbe", "-TrailMenuGamepadProbe", "-TrailMenuRumbleProbe",
+            f"-GameUserSettingsINI={log_dir / 'GameUserSettings.ini'}", f"-TrailProbePort={port}",
         ])
         processes.append(client)
         reader = asyncio.create_task(record(client, log_dir / "client", "TrailMenuJoinProbe PASS"))
@@ -66,7 +68,11 @@ async def main():
         await asyncio.wait_for(client.wait(), 120)
         if client.returncode != 0 or not await reader:
             raise RuntimeError(f"controller menu probe failed; see {log_dir / 'client'}")
-        print(f"PASS controller office, menu join, back, open and leave ({log_dir})")
+        saved = configparser.ConfigParser()
+        saved.read(log_dir / "GameUserSettings.ini")
+        if not saved.has_option("Feedback", "Rumble") or abs(saved.getfloat("Feedback", "Rumble") - 1) > .001:
+            raise RuntimeError(f"vibration setting was not saved to the isolated config; see {log_dir}")
+        print(f"PASS controller settings, office, menu join, back, open and leave ({log_dir})")
     finally:
         for process in processes:
             if process.returncode is None:

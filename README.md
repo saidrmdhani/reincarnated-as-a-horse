@@ -47,6 +47,8 @@ Hold Alt to look around without turning. Scroll to zoom and press F5 to cycle th
 
 For riding with a gamepad, use the left stick to move and the right stick to look. D-pad up and down change gait, the bottom face button jumps (tap twice for a spin jump), and clicking the right stick changes view. The menu button opens the trail menu; use the D-pad or left stick to navigate, bottom button to choose and right button to go back. Stick dead zone, look speed and vertical inversion are in Settings. In the Paddock, click the left stick to see the [controller guide](Tools/Paddock/README.md). Other feature controls may still require a keyboard and mouse.
 
+Supported controllers vibrate on landings and successful Paddock kicks. Adjust controller vibration in Settings, including 0% to turn it off.
+
 The server runs through UnrealEditor in headless server mode and binds to loopback on UDP 7777. For a trusted LAN, set `BIND` to the host's LAN IP when starting the server and use `./Tools/server.sh join HOST_IP:7777` from another machine with the same build. Set `PORT` to change the port. Stop the server with Ctrl+C. Sessions are temporary and have no account authentication.
 
 After building, run `./Tools/test-server.sh` for an isolated loopback test on UDP 17777. It starts a dedicated server and two headless clients, checks that each observes its peer galloping and jumping, and stops all three processes. Logs stay under `build/network-*`. Run `./Tools/test-unit.sh` for the automation tests.

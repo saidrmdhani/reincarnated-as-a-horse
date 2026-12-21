@@ -1,4 +1,5 @@
 #include "Features/PaddockExpression/PaddockExpression.h"
+#include "Features/GameFeelFeedback/GameFeelFeedback.h"
 
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -161,6 +162,9 @@ void UPaddockExpressionComponent::Contact_Implementation(bool Hit)
 {
     LastContact = GetWorld()->GetTimeSeconds();
     Connected = Hit;
+    if (Hit)
+        if (auto* Feedback = GetOwner()->FindComponentByClass<UGameFeelFeedback>())
+            Feedback->KickContact();
 }
 
 bool UPaddockExpressionComponent::Strike(AHorseRunner& Horse)
