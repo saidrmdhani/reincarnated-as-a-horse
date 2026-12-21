@@ -19,6 +19,10 @@ extra=()
 if [ -n "${EXTRA_ARGS:-}" ]; then
     read -r -a extra <<<"$EXTRA_ARGS"
 fi
+# The bridge probe breaks and rebuilds a fresh span. Keep it off the persistent ledger.
+if [[ ",$features," == *,BridgeSpanProbe,* ]]; then
+    extra+=(-FieldPatches=3x2 -BridgeSpanNoSave -BridgeSpanTestEvents)
+fi
 mkdir -p build
 logs=$(mktemp -d build/network-XXXXXX)
 echo "Network logs in $logs (features: $features)"
