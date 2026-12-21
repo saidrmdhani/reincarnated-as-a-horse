@@ -19,8 +19,8 @@ Audit checkpoint: source at `24883f2`; items marked `?` have not been assessed, 
 - P — Acceleration curves: gait-dependent acceleration exists; authored curves are not established.
 - ? — Deceleration / friction curves
 - P — Air control: movement uses Unreal air-control rules; tuning and playtest coverage are unclear.
-- ? — Variable jump height
-- ? — Apex hang / gravity modulation
+- P — Variable jump height: holding an accepted jump adds a modest rise; tap, replay and multiplayer probes cover the arc. Player tuning and physical-controller feel remain unverified.
+- P — Apex hang / gravity modulation: an accepted held jump receives reduced gravity near the top of its ascent; broader apex tuning is not assessed.
 - ? — Fast fall
 - ? — Corner correction
 - P — Ledge forgiveness: coyote time exists; broader ledge behavior is unassessed.

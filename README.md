@@ -41,7 +41,7 @@ Use the Linux Unreal Engine 5.9 installation. Set `UE_ROOT` if the installation 
 ./Tools/server.sh run
 ```
 
-Run `./Tools/server.sh join` in a separate terminal for each player. Move the mouse to turn. W and S move forward and backward, A and D sidestep, and Space jumps. Use 1–4 for walk, trot, canter and gallop. Hold Shift to gallop or Ctrl to walk, then release to return to the selected gait.
+Run `./Tools/server.sh join` in a separate terminal for each player. Move the mouse to turn. W and S move forward and backward, A and D sidestep, and Space jumps; hold Space for a little more height. Use 1–4 for walk, trot, canter and gallop. Hold Shift to gallop or Ctrl to walk, then release to return to the selected gait.
 
 Hold Alt to look around without turning. Scroll to zoom and press F5 to cycle through chase, first person and front views. For the original camera and steering, choose Esc → Settings → Riding → Classic. In Classic, hold W to move, A or D to steer while moving, and S to brake.
 

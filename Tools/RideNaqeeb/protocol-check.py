@@ -49,7 +49,7 @@ async def main():
         current = await start("current", [f"127.0.0.1:{PORT}", "-game"], log_dir)
         old = await start("old", [
             f"127.0.0.1:{PORT}", "-game",
-            "-ini:Game:[/Script/EngineSettings.GeneralProjectSettings]:ProjectVersion=1.0.0.0",
+            "-ini:Game:[/Script/EngineSettings.GeneralProjectSettings]:ProjectVersion=1.0.0.1",
         ], log_dir)
         processes.extend((current[0], old[0]))
         await asyncio.wait_for(asyncio.gather(

@@ -13,6 +13,8 @@ class FRidingMove final : public FSavedMove_Character
 public:
     uint8 SavedSpinRequest = 0;
     bool bSavedSpinEdge = false;
+    bool bSavedSustainJump = false;
+    bool bSavedSustainEligible = false;
     virtual void Clear() override
     {
         Super::Clear();
@@ -20,6 +22,8 @@ public:
         SavedCoyoteTime = 0;
         SavedSpin = {};
         bSavedSpinEdge = false;
+        bSavedSustainJump = false;
+        bSavedSustainEligible = false;
     }
     virtual void SetMoveFor(ACharacter* Character, float Delta, const FVector& Accel,
                             FNetworkPredictionData_Client_Character& Data) override
@@ -27,6 +31,8 @@ public:
         Super::SetMoveFor(Character, Delta, Accel, Data);
         const auto* Horse = CastChecked<AHorseRunner>(Character);
         auto* Move = CastChecked<URidingMovement>(Horse->GetCharacterMovement());
+        bSavedSustainJump = Move->bSustainJump;
+        bSavedSustainEligible = Move->bSustainEligible;
         SavedCoyoteTime = Move->bCoyoteSnapshotPending ? Move->CoyoteBeforeJump : Move->CoyoteTimeLeft;
         Move->bCoyoteSnapshotPending = false;
         SavedSpin = {};
@@ -45,6 +51,8 @@ public:
     {
         Super::PrepMoveFor(Character);
         auto* Move = CastChecked<URidingMovement>(Character->GetCharacterMovement());
+        Move->bSustainJump = bSavedSustainJump;
+        Move->bSustainEligible = bSavedSustainEligible;
         Move->CoyoteTimeLeft = Move->IsFalling() ? SavedCoyoteTime : 0.f;
         if (SavedSpin.bValid)
             Move->RestoreSpinPrediction.ExecuteIfBound(SavedSpin);
@@ -58,7 +66,8 @@ public:
     virtual bool CanCombineWith(const FSavedMovePtr& Next, ACharacter* Character, float MaxDelta) const override
     {
         const auto* NextMove = static_cast<const FRidingMove*>(Next.Get());
-        if (SavedCoyoteTime > 0.f || NextMove->SavedCoyoteTime > 0.f || SavedSpinRequest || NextMove->SavedSpinRequest)
+        if (bSavedSustainJump != NextMove->bSavedSustainJump || bSavedSustainEligible != NextMove->bSavedSustainEligible ||
+            SavedCoyoteTime > 0.f || NextMove->SavedCoyoteTime > 0.f || SavedSpinRequest || NextMove->SavedSpinRequest)
             return false;
         return Super::CanCombineWith(Next, Character, MaxDelta);
     }
@@ -76,12 +85,14 @@ void FRidingNetworkMove::ClientFillNetworkMoveData(const FSavedMove_Character& M
 {
     FCharacterNetworkMoveData::ClientFillNetworkMoveData(Move, Type);
     SpinRequest = static_cast<const FRidingMove&>(Move).SavedSpinRequest;
+    bSustainJump = static_cast<const FRidingMove&>(Move).bSavedSustainJump;
 }
 
 bool FRidingNetworkMove::Serialize(UCharacterMovementComponent& Movement, FArchive& Ar,
                                    UPackageMap* Map, ENetworkMoveType Type)
 {
     const bool bBaseOk = FCharacterNetworkMoveData::Serialize(Movement, Ar, Map, Type);
+    Ar.SerializeBits(&bSustainJump, 1);
     uint8 bHasSpin = SpinRequest != 0;
     Ar.SerializeBits(&bHasSpin, 1);
     if (bHasSpin)
@@ -129,10 +140,12 @@ bool URidingMovement::ClientUpdatePositionAfterServerUpdate()
     const EHorseGait CurrentGait = Horse->Gait;
     const int8 CurrentSteering = Steering;
     const bool CurrentFacing = FaceController;
+    const bool CurrentSustain = bSustainJump;
     const bool Replayed = Super::ClientUpdatePositionAfterServerUpdate();
     Horse->RequestGait(CurrentGait);
     Steering = CurrentSteering;
     FaceController = CurrentFacing;
+    bSustainJump = CurrentSustain;
     return Replayed;
 }
 
@@ -142,7 +155,10 @@ void URidingMovement::OnMovementModeChanged(EMovementMode Previous, uint8 Previo
         IsFalling() && CharacterOwner && !CharacterOwner->bPressedJump && Velocity.Z <= 0.f;
     CoyoteTimeLeft = WalkedOff ? CoyoteWindow : 0.f;
     if (!IsFalling())
+    {
         bCoyoteSnapshotPending = false;
+        bSustainEligible = false;
+    }
     Super::OnMovementModeChanged(Previous, PreviousCustom);
 }
 
@@ -151,6 +167,8 @@ bool URidingMovement::DoJump(bool bReplayingMoves, float DeltaTime)
     const bool WasCoyote = CanUseCoyoteJump();
     const float BeforeJump = CoyoteTimeLeft;
     const bool Jumped = Super::DoJump(bReplayingMoves, DeltaTime);
+    if (Jumped)
+        bSustainEligible = true;
     if (Jumped && WasCoyote)
     {
         if (!bReplayingMoves)
@@ -192,8 +210,12 @@ void URidingMovement::UpdateFromCompressedFlags(uint8 Flags)
     Steering = int8(!!(Flags & FSavedMove_Character::FLAG_Custom_3)) - int8(!!(Flags & FSavedMove_Character::FLAG_Custom_2));
     CastChecked<AHorseRunner>(CharacterOwner)->RequestGait(EHorseGait((Flags >> 4) & 3));
     if (CharacterOwner->HasAuthority())
-        if (const auto* Data = static_cast<const FRidingNetworkMove*>(GetCurrentNetworkMoveData()); Data && Data->SpinRequest)
-            ServerSpinMove.Broadcast(Data->SpinRequest);
+        if (const auto* Data = static_cast<const FRidingNetworkMove*>(GetCurrentNetworkMoveData()))
+        {
+            bSustainJump = Data->bSustainJump != 0;
+            if (Data->SpinRequest)
+                ServerSpinMove.Broadcast(Data->SpinRequest);
+        }
 }
 
 void URidingMovement::ReplicateMoveToServer(float Delta, const FVector& Input)
@@ -225,7 +247,13 @@ void URidingMovement::StartNewPhysics(float Delta, int32 Iterations)
             CoyoteTimeLeft = FMath::Max(0.f, CoyoteTimeLeft - Dt);
         if (Steering && !Input.IsNearlyZero())
             Acceleration = FRotator(0, UpdatedComponent->GetComponentRotation().Yaw + Steering * 45., 0).Vector() * Input.Size();
+        // The first part of every takeoff is unchanged. A continued hold eases
+        // gravity only on the way up, and only inside this fixed physics step.
+        const float OriginalGravity = GravityScale;
+        if (IsFalling() && bSustainEligible && bSustainJump && Velocity.Z > 0.f && Velocity.Z < 300.f)
+            GravityScale *= .65f;
         Super::StartNewPhysics(Dt, Iterations);
+        GravityScale = OriginalGravity;
         if (HasValidData() && (IsMovingOnGround() || IsFalling()))
             Super::PhysicsRotation(Dt);
     }

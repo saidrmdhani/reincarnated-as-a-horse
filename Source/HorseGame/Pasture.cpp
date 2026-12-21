@@ -281,12 +281,15 @@ void AHorseRunner::Tick(float DeltaSeconds)
     }
     const bool bCoyote = Movement->CanUseCoyoteJump();
     const bool bJumpPressed = Pressed(EKeys::SpaceBar) || Pressed(EKeys::Gamepad_FaceButton_Bottom);
+    const bool bJumpHeld = Active && (Down(EKeys::SpaceBar) || Down(EKeys::Gamepad_FaceButton_Bottom));
+    Movement->bSustainJump &= bJumpHeld;
     if (bJumpPressed)
         JumpInputPressed.Broadcast();
     if (JumpBuffer.Consume(bJumpPressed,
                            Movement->IsMovingOnGround() || bCoyote, DeltaSeconds, Active))
     {
         Jump();
+        Movement->bSustainJump = bJumpHeld;
         bReleaseBufferedJump = true;
         // Repeat forgiven inputs in several predicted moves so a lost packet or
         // a small server/client landing discrepancy does not erase the jump.

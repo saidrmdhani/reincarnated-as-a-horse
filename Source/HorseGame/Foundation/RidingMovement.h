@@ -7,6 +7,7 @@
 struct FRidingNetworkMove : FCharacterNetworkMoveData
 {
     uint8 SpinRequest = 0;
+    uint8 bSustainJump = 0;
     virtual void ClientFillNetworkMoveData(const FSavedMove_Character& Move, ENetworkMoveType Type) override;
     virtual bool Serialize(UCharacterMovementComponent& Movement, FArchive& Ar, UPackageMap* Map, ENetworkMoveType Type) override;
 };
@@ -54,6 +55,9 @@ public:
     float SpinRepeatTime = 0;
     bool bSpinEdgePending = false;
     bool FaceController = false;
+    // Physical hold for the accepted jump, separate from forgiven jump retries.
+    bool bSustainJump = false;
+    bool bSustainEligible = false;
     int8 Steering = 0;
     virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
     virtual void UpdateFromCompressedFlags(uint8 Flags) override;
