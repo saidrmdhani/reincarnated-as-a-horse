@@ -65,6 +65,9 @@ public:
     // Physical hold for the accepted jump, separate from forgiven jump retries.
     bool bSustainJump = false;
     bool bSustainEligible = false;
+    // Local saved-move bookkeeping only; never sent to or trusted by authority.
+    bool bJumpInitiatedForSavedMove = false;
+    bool bReplayMoveInitiatedJump = false;
     int8 Steering = 0;
     virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
     virtual void UpdateFromCompressedFlags(uint8 Flags) override;

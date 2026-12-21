@@ -17,6 +17,7 @@ public:
     bool bSavedSpinEdge = false;
     bool bSavedSustainJump = false;
     bool bSavedSustainEligible = false;
+    bool bSavedInitiatingJump = false;
     virtual void Clear() override
     {
         Super::Clear();
@@ -26,6 +27,7 @@ public:
         bSavedSpinEdge = false;
         bSavedSustainJump = false;
         bSavedSustainEligible = false;
+        bSavedInitiatingJump = false;
     }
     virtual void SetMoveFor(ACharacter* Character, float Delta, const FVector& Accel,
                             FNetworkPredictionData_Client_Character& Data) override
@@ -35,6 +37,8 @@ public:
         auto* Move = CastChecked<URidingMovement>(Horse->GetCharacterMovement());
         bSavedSustainJump = Move->bSustainJump;
         bSavedSustainEligible = Move->bSustainEligible;
+        bSavedInitiatingJump = Move->bJumpInitiatedForSavedMove;
+        Move->bJumpInitiatedForSavedMove = false;
         SavedCoyoteTime = Move->bCoyoteSnapshotPending ? Move->CoyoteBeforeJump : Move->CoyoteTimeLeft;
         Move->bCoyoteSnapshotPending = false;
         SavedSpin = {};
@@ -53,6 +57,7 @@ public:
     {
         Super::PrepMoveFor(Character);
         auto* Move = CastChecked<URidingMovement>(Character->GetCharacterMovement());
+        Move->bReplayMoveInitiatedJump = bSavedInitiatingJump;
         Move->bSustainJump = bSavedSustainJump;
         Move->bSustainEligible = bSavedSustainEligible;
         Move->CoyoteTimeLeft = Move->IsFalling() ? SavedCoyoteTime : 0.f;
@@ -68,7 +73,8 @@ public:
     virtual bool CanCombineWith(const FSavedMovePtr& Next, ACharacter* Character, float MaxDelta) const override
     {
         const auto* NextMove = static_cast<const FRidingMove*>(Next.Get());
-        if (bSavedSustainJump != NextMove->bSavedSustainJump || bSavedSustainEligible != NextMove->bSavedSustainEligible ||
+        if (bSavedInitiatingJump || NextMove->bSavedInitiatingJump ||
+            bSavedSustainJump != NextMove->bSavedSustainJump || bSavedSustainEligible != NextMove->bSavedSustainEligible ||
             SavedCoyoteTime > 0.f || NextMove->SavedCoyoteTime > 0.f || SavedSpinRequest || NextMove->SavedSpinRequest)
             return false;
         return Super::CanCombineWith(Next, Character, MaxDelta);
@@ -131,6 +137,7 @@ uint8 URidingMovement::QueueSpinMove()
 
 void URidingMovement::ControlledCharacterMove(const FVector& InputVector, float DeltaSeconds)
 {
+    bJumpInitiatedForSavedMove = false;
     BeforeControlledMove.Broadcast();
     Super::ControlledCharacterMove(InputVector, DeltaSeconds);
 }
@@ -183,6 +190,8 @@ bool URidingMovement::DoJump(bool bReplayingMoves, float DeltaTime)
     const bool WasCoyote = CanUseCoyoteJump();
     const float BeforeJump = CoyoteTimeLeft;
     const bool Jumped = Super::DoJump(bReplayingMoves, DeltaTime);
+    if (Jumped && !bReplayingMoves && CharacterOwner && !CharacterOwner->bClientUpdating)
+        bJumpInitiatedForSavedMove = true;
     if (Jumped)
         bSustainEligible = true;
     if (Jumped && WasCoyote)
@@ -221,6 +230,11 @@ FNetworkPredictionData_Client* URidingMovement::GetPredictionData_Client() const
 
 void URidingMovement::UpdateFromCompressedFlags(uint8 Flags)
 {
+    // Forgiven input may keep the jump bit set after its takeoff. If a
+    // correction puts us back on the ground, replaying that retry as a fresh
+    // input would grant a second jump. Preserve actual initiating moves.
+    if (CharacterOwner && CharacterOwner->bClientUpdating && !bReplayMoveInitiatedJump)
+        Flags &= ~FSavedMove_Character::FLAG_JumpPressed;
     Super::UpdateFromCompressedFlags(Flags);
     FaceController = (Flags & FSavedMove_Character::FLAG_Custom_2) && (Flags & FSavedMove_Character::FLAG_Custom_3);
     Steering = int8(!!(Flags & FSavedMove_Character::FLAG_Custom_3)) - int8(!!(Flags & FSavedMove_Character::FLAG_Custom_2));
