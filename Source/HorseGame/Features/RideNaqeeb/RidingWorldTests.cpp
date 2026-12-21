@@ -698,6 +698,9 @@ bool FRidingCamera::RunTest(const FString&)
             {
                 Scene.Reset({-470, Side, 90}, Yaw);
                 State.Offset = FVector(100, -60, 0);
+                State.AllowLead = true;
+                Scene.Move->Velocity = Scene.Horse->GetActorRightVector() * 772;
+                State.Lead = Scene.Horse->GetActorRightVector() * 60;
                 UNaqeebMesh::PositionCamera(*Scene.Horse, State, -10, 1.f / Rate);
                 Boom->TickComponent(1.f / Rate, LEVELTICK_All, &Boom->PrimaryComponentTick);
                 const FTransform Socket = Boom->GetSocketTransform(USpringArmComponent::SocketName);
@@ -708,6 +711,28 @@ bool FRidingCamera::RunTest(const FString&)
                         TestTrue(TEXT("Ultrawide 99 degree near plane outside cabin"),
                                  !Solid.IsInside(Socket.TransformPosition(FVector(10, X * 15.4, Y * 6.6))));
             }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRideCameraTeleport, "HorseGame.RideNaqeeb.CameraTeleport", RidingFlags)
+bool FRideCameraTeleport::RunTest(const FString&)
+{
+    FRidingWorld Scene;
+    Scene.World->GetSubsystem<URideNaqeebFeature>()->HorseReady(*Scene.Horse);
+    auto* Mesh = Scene.Horse->FindComponentByClass<UNaqeebMesh>();
+    if (!TestNotNull(TEXT("Camera mesh"), Mesh))
+        return false;
+    const FVector Start = Scene.Horse->GetActorLocation();
+    Mesh->Follow.Step(Start, 0, 1.f / 60, false);
+    Mesh->Follow.Step(Start, 0, 1.f / 60, false);
+    Mesh->Follow.UpdateLead(FVector(0, 772, 0), FVector::ForwardVector, 1, true);
+    TestTrue(TEXT("Lead exists before teleport"), Mesh->Follow.Lead.Size() > 50);
+    Scene.Horse->SetActorLocation(Start + FVector(60, 0, 0), false, nullptr, ETeleportType::TeleportPhysics);
+    TestTrue(TEXT("Root reports a short teleport"), Mesh->Follow.Teleported);
+    TestTrue(TEXT("Short teleport causes a cut"), Mesh->Follow.Step(Scene.Horse->GetActorLocation(), 0, 1.f / 60, false));
+    TestTrue(TEXT("No stale lead after teleport"), Mesh->Follow.Lead.IsZero());
+    Scene.Horse->SetActorLocation(Start + FVector(61, 0, 0));
+    TestFalse(TEXT("Ordinary movement is not a teleport"), Mesh->Follow.Teleported);
     return true;
 }
 
