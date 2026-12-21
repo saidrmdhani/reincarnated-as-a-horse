@@ -1,7 +1,27 @@
 #pragma once
 
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/CharacterMovementReplication.h"
 #include "RidingMovement.generated.h"
+
+struct FRidingNetworkMove : FCharacterNetworkMoveData
+{
+    uint8 SpinRequest = 0;
+    virtual void ClientFillNetworkMoveData(const FSavedMove_Character& Move, ENetworkMoveType Type) override;
+    virtual bool Serialize(UCharacterMovementComponent& Movement, FArchive& Ar, UPackageMap* Map, ENetworkMoveType Type) override;
+};
+
+struct FRidingMoveDataContainer : FCharacterNetworkMoveDataContainer
+{
+    FRidingMoveDataContainer();
+    FRidingNetworkMove Moves[3];
+};
+
+struct FRidingSpinPrediction
+{
+    float PressTime = -1, TakeoffTime = 0, TakeoffZ = 0;
+    bool bBoosted = false, bJumpTakeoff = false, bValid = false;
+};
 
 // Relative steering and gait are inputs to each predicted move, including server replay.
 UCLASS()
@@ -10,12 +30,28 @@ class URidingMovement : public UCharacterMovementComponent
     GENERATED_BODY()
 public:
     URidingMovement();
+    virtual bool ShouldUsePackedMovementRPCs() const override { return true; }
     virtual float GetMaxAcceleration() const override;
     virtual void OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode) override;
     virtual bool DoJump(bool bReplayingMoves, float DeltaTime) override;
+    virtual void ControlledCharacterMove(const FVector& InputVector, float DeltaSeconds) override;
     bool CanUseCoyoteJump() const { return IsFalling() && CoyoteTimeLeft > 0.f; }
     float CoyoteTimeLeft = 0.f;
     static constexpr float CoyoteWindow = .12f;
+    float CoyoteBeforeJump = 0.f;
+    bool bCoyoteSnapshotPending = false;
+    DECLARE_MULTICAST_DELEGATE_OneParam(FSpinMove, uint8);
+    FSpinMove ServerSpinMove;
+    FSpinMove ReplaySpinMove;
+    FSimpleMulticastDelegate BeforeControlledMove;
+    DECLARE_DELEGATE_OneParam(FGetSpinPrediction, FRidingSpinPrediction&);
+    DECLARE_DELEGATE_OneParam(FSetSpinPrediction, const FRidingSpinPrediction&);
+    FGetSpinPrediction CaptureSpinPrediction;
+    FSetSpinPrediction RestoreSpinPrediction;
+    uint8 QueueSpinMove();
+    uint8 PendingSpinRequest = 0;
+    float SpinRepeatTime = 0;
+    bool bSpinEdgePending = false;
     bool FaceController = false;
     int8 Steering = 0;
     virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
@@ -25,4 +61,7 @@ public:
     virtual void PhysicsRotation(float Delta) override;
     virtual bool MoveUpdatedComponentImpl(const FVector& Delta, const FQuat& Rotation, bool Sweep,
                                           FHitResult* Hit, ETeleportType Teleport) override;
+
+private:
+    FRidingMoveDataContainer MoveData;
 };

@@ -9,14 +9,32 @@ class FRidingMove final : public FSavedMove_Character
     using Super = FSavedMove_Character;
     uint8 Inputs = 0;
     float SavedCoyoteTime = 0.f;
+    FRidingSpinPrediction SavedSpin;
 public:
+    uint8 SavedSpinRequest = 0;
+    bool bSavedSpinEdge = false;
+    virtual void Clear() override
+    {
+        Super::Clear();
+        Inputs = SavedSpinRequest = 0;
+        SavedCoyoteTime = 0;
+        SavedSpin = {};
+        bSavedSpinEdge = false;
+    }
     virtual void SetMoveFor(ACharacter* Character, float Delta, const FVector& Accel,
                             FNetworkPredictionData_Client_Character& Data) override
     {
         Super::SetMoveFor(Character, Delta, Accel, Data);
         const auto* Horse = CastChecked<AHorseRunner>(Character);
-        const auto* Move = CastChecked<URidingMovement>(Horse->GetCharacterMovement());
-        SavedCoyoteTime = Move->CoyoteTimeLeft;
+        auto* Move = CastChecked<URidingMovement>(Horse->GetCharacterMovement());
+        SavedCoyoteTime = Move->bCoyoteSnapshotPending ? Move->CoyoteBeforeJump : Move->CoyoteTimeLeft;
+        Move->bCoyoteSnapshotPending = false;
+        SavedSpin = {};
+        Move->CaptureSpinPrediction.ExecuteIfBound(SavedSpin);
+        SavedSpinRequest = Move->SpinRepeatTime > 0 ? Move->PendingSpinRequest : 0;
+        bSavedSpinEdge = Move->bSpinEdgePending;
+        Move->bSpinEdgePending = false;
+        Move->SpinRepeatTime = FMath::Max(0.f, Move->SpinRepeatTime - Delta);
         const int8 Turn = Move->Steering;
         // Left + right is otherwise impossible. Use it for independent facing.
         Inputs = (uint8(Horse->Gait) << 4) | (Move->FaceController ? FLAG_Custom_2 | FLAG_Custom_3 :
@@ -28,10 +46,19 @@ public:
         Super::PrepMoveFor(Character);
         auto* Move = CastChecked<URidingMovement>(Character->GetCharacterMovement());
         Move->CoyoteTimeLeft = Move->IsFalling() ? SavedCoyoteTime : 0.f;
+        if (SavedSpin.bValid)
+            Move->RestoreSpinPrediction.ExecuteIfBound(SavedSpin);
+        if (bSavedSpinEdge)
+            Move->ReplaySpinMove.Broadcast(SavedSpinRequest);
+    }
+    virtual bool IsImportantMove(const FSavedMovePtr& LastAckedMove) const override
+    {
+        return SavedSpinRequest != 0 || Super::IsImportantMove(LastAckedMove);
     }
     virtual bool CanCombineWith(const FSavedMovePtr& Next, ACharacter* Character, float MaxDelta) const override
     {
-        if (SavedCoyoteTime > 0.f || static_cast<const FRidingMove*>(Next.Get())->SavedCoyoteTime > 0.f)
+        const auto* NextMove = static_cast<const FRidingMove*>(Next.Get());
+        if (SavedCoyoteTime > 0.f || NextMove->SavedCoyoteTime > 0.f || SavedSpinRequest || NextMove->SavedSpinRequest)
             return false;
         return Super::CanCombineWith(Next, Character, MaxDelta);
     }
@@ -45,9 +72,51 @@ public:
 };
 }
 
+void FRidingNetworkMove::ClientFillNetworkMoveData(const FSavedMove_Character& Move, ENetworkMoveType Type)
+{
+    FCharacterNetworkMoveData::ClientFillNetworkMoveData(Move, Type);
+    SpinRequest = static_cast<const FRidingMove&>(Move).SavedSpinRequest;
+}
+
+bool FRidingNetworkMove::Serialize(UCharacterMovementComponent& Movement, FArchive& Ar,
+                                   UPackageMap* Map, ENetworkMoveType Type)
+{
+    const bool bBaseOk = FCharacterNetworkMoveData::Serialize(Movement, Ar, Map, Type);
+    uint8 bHasSpin = SpinRequest != 0;
+    Ar.SerializeBits(&bHasSpin, 1);
+    if (bHasSpin)
+        Ar << SpinRequest;
+    else if (Ar.IsLoading())
+        SpinRequest = 0;
+    return bBaseOk && !Ar.IsError();
+}
+
+FRidingMoveDataContainer::FRidingMoveDataContainer()
+{
+    NewMoveData = &Moves[0];
+    PendingMoveData = &Moves[1];
+    OldMoveData = &Moves[2];
+}
+
 URidingMovement::URidingMovement()
 {
     bTickBeforeOwner = false;
+    SetNetworkMoveDataContainer(MoveData);
+}
+
+uint8 URidingMovement::QueueSpinMove()
+{
+    if (++PendingSpinRequest == 0)
+        ++PendingSpinRequest;
+    bSpinEdgePending = true;
+    SpinRepeatTime = .12f;
+    return PendingSpinRequest;
+}
+
+void URidingMovement::ControlledCharacterMove(const FVector& InputVector, float DeltaSeconds)
+{
+    BeforeControlledMove.Broadcast();
+    Super::ControlledCharacterMove(InputVector, DeltaSeconds);
 }
 
 void URidingMovement::OnMovementModeChanged(EMovementMode Previous, uint8 PreviousCustom)
@@ -55,15 +124,23 @@ void URidingMovement::OnMovementModeChanged(EMovementMode Previous, uint8 Previo
     const bool WalkedOff = (Previous == MOVE_Walking || Previous == MOVE_NavWalking) &&
         IsFalling() && CharacterOwner && !CharacterOwner->bPressedJump && Velocity.Z <= 0.f;
     CoyoteTimeLeft = WalkedOff ? CoyoteWindow : 0.f;
+    if (!IsFalling())
+        bCoyoteSnapshotPending = false;
     Super::OnMovementModeChanged(Previous, PreviousCustom);
 }
 
 bool URidingMovement::DoJump(bool bReplayingMoves, float DeltaTime)
 {
     const bool WasCoyote = CanUseCoyoteJump();
+    const float BeforeJump = CoyoteTimeLeft;
     const bool Jumped = Super::DoJump(bReplayingMoves, DeltaTime);
     if (Jumped && WasCoyote)
     {
+        if (!bReplayingMoves)
+        {
+            CoyoteBeforeJump = BeforeJump;
+            bCoyoteSnapshotPending = true;
+        }
         CoyoteTimeLeft = 0.f;
         CastChecked<AHorseRunner>(CharacterOwner)->CoyoteJumped.Broadcast();
     }
@@ -97,6 +174,9 @@ void URidingMovement::UpdateFromCompressedFlags(uint8 Flags)
     FaceController = (Flags & FSavedMove_Character::FLAG_Custom_2) && (Flags & FSavedMove_Character::FLAG_Custom_3);
     Steering = int8(!!(Flags & FSavedMove_Character::FLAG_Custom_3)) - int8(!!(Flags & FSavedMove_Character::FLAG_Custom_2));
     CastChecked<AHorseRunner>(CharacterOwner)->RequestGait(EHorseGait((Flags >> 4) & 3));
+    if (CharacterOwner->HasAuthority())
+        if (const auto* Data = static_cast<const FRidingNetworkMove*>(GetCurrentNetworkMoveData()); Data && Data->SpinRequest)
+            ServerSpinMove.Broadcast(Data->SpinRequest);
 }
 
 void URidingMovement::ReplicateMoveToServer(float Delta, const FVector& Input)
