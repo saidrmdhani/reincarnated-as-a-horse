@@ -2,7 +2,7 @@
 
 This inventory tracks all 309 original terms and their original first-playtest priorities. It is not a promise to implement every technique: use the [roadmap](roadmap.md), playtesting and measurements to decide what serves the game. The [original priorities](feature-priorities.md) and [9bfdabe audit](feature-audit-9bfdabe.md) are preserved for comparison.
 
-Current source review: `8a60931`; historical observations are identified by revision and do not prove a rendering pass runs on every current map or device. Automated checks do not establish player enjoyment, physical controller behavior, or system-wide correctness.
+Broad source review: `8a60931`; TrailMenu join-error evidence updated at `899db28`. Historical observations are identified by revision and do not prove a rendering pass runs on every current map or device. Automated checks do not establish player enjoyment, physical controller behavior, or system-wide correctness.
 
 **I** = implemented for the described scope; **P** = partial; **M** = no implementation found in inspected project paths; **E** = inherited engine behavior with the scope described, not bespoke implementation; **?** = unverified; **B** = blocked. A finding in one slice does not imply every map enables it. Missing or unverified entries are not automatically worth building.
 
@@ -86,7 +86,7 @@ Run `python3 Tools/check-feature-checklist.py` after editing this inventory to c
 | P1 | Mastery curve | ? | No learning or longitudinal skill data. [Evidence](../docs/paddock/playtest.md) |
 | P1 | Risk vs reward | P | Load and forces create outcomes; perceived stakes and reward unmeasured. [Evidence](../Source/HorseGame/Features/PaddockToys/PaddockToys.cpp) |
 | P1 | Meaningful choice | P | Release, recovery and veto choices exist; player meaning unverified. [Evidence](../Source/HorseGame/Features/PaddockMouth/PaddockMouth.cpp) |
-| P1 | Onboarding / first-time user experience (FTUE) | P | Dismissible controls guide exists; first-visit walkthrough unassessed. [Evidence](../Tools/Paddock/README.md) |
+| P1 | Onboarding / first-time user experience (FTUE) | P | A dismissible controls guide and join-address examples help players start; first-visit learning and the wider walkthrough remain unassessed. [Paddock](../Tools/Paddock/README.md), [join menu](../Tools/TrailMenu/README.md) |
 | P1 | Replayability | ? | Reset exists; voluntary repeat or return unrecorded. [Evidence](../docs/paddock/playtest.md) |
 | P2 | Discoverability / secrets | P | Optional trail-end surprise exists; player discovery untested. [Evidence](../Tools/DateGrove/README.md) |
 | P2 | Difficulty curve / pacing | M | No staged difficulty system found in inspected Paddock source. [Evidence](../docs/paddock/playtest.md) |
@@ -109,8 +109,8 @@ Run `python3 Tools/check-feature-checklist.py` after editing this inventory to c
 | Priority | Original name | Status | Evidence and scope |
 | --- | --- | --- | --- |
 | P0 | Perceived latency | P | Local prediction and gait cues exist; input-to-display and player perception unmeasured. [Evidence](../Source/HorseGame/Foundation/RidingMovement.cpp) |
-| P0 | Instant feedback | P | Local movement and some visual cues respond immediately; whole-game coverage unestablished. [Evidence](../Source/HorseGame/Features/PaddockExpression/PaddockExpression.cpp) |
-| P1 | Graceful degradation | P | Join failures expose retry or manual-address fallback; wider resilience unverified. [Evidence](../Source/HorseGame/Features/TrailMenu/TrailMenu.cpp) |
+| P0 | Instant feedback | P | Local movement and some visual cues respond immediately; invalid join input produces an error that clears when the value changes. Whole-game coverage is unestablished. [Join menu](../Tools/TrailMenu/README.md), [gameplay cues](../Source/HorseGame/Features/PaddockExpression/PaddockExpression.cpp) |
+| P1 | Graceful degradation | P | Join failures expose retry or manual-address fallback; invalid input is retained for correction. Wider resilience is unverified. [Evidence](../Tools/TrailMenu/README.md) |
 | P1 | Debounce / throttle | P | Calls and kicks are rate-limited; no universal input throttle asserted. [Evidence](../Source/HorseGame/Features/PaddockExpression/PaddockExpression.cpp) |
 | P2 | Optimistic UI | M | Join displays progress; no speculative UI commit and rollback found in inspected menu. [Evidence](../Source/HorseGame/Features/TrailMenu/TrailMenu.cpp) |
 | P2 | Prefetching | P | Optional ground streaming requests tiles ahead of rider travel; global coverage unestablished. [Evidence](../Source/HorseGame/Features/GroundStreaming/GroundStreaming.h) |
@@ -122,15 +122,15 @@ Run `python3 Tools/check-feature-checklist.py` after editing this inventory to c
 
 | Priority | Original name | Status | Evidence and scope |
 | --- | --- | --- | --- |
-| P0 | Accessibility (remapping, subtitles, colour-blind modes, motion comfort) | P | Paddock keyboard remapping, reduced motion and haptics settings exist; general remapping and comprehensive subtitles or color modes remain open. [Evidence](../Tools/Paddock/README.md) |
+| P0 | Accessibility (remapping, subtitles, colour-blind modes, motion comfort) | P | Paddock keyboard remapping, reduced motion and haptics settings exist; invalid join input remains editable after rejection. Address entry still requires a keyboard, physical controller use is unverified, and broader remapping, subtitles and color modes remain open. [Paddock](../Tools/Paddock/README.md), [join menu](../Tools/TrailMenu/README.md) |
 | P1 | Progressive disclosure | P | Menu subpages and optional controls guide; full-interface assessment missing. [Evidence](../Source/HorseGame/Features/TrailMenu/TrailMenu.cpp) |
 | P1 | Visual hierarchy | P | Labels, headings and selected rows use different styles; broader usability unassessed. [Evidence](../Source/HorseGame/Features/TrailMenu/TrailMenu.cpp) |
 | P1 | Hick's law | ? | Choices are grouped into pages; decision-time study not found. [Evidence](../Source/HorseGame/Features/TrailMenu/TrailMenu.cpp) |
 | P1 | Recognition over recall | P | Visible controls and contextual guide; effectiveness untested. [Evidence](../Tools/Paddock/README.md) |
 | P1 | Consistency / standards | P | Shared navigation and action labels exist; whole-game consistency unreviewed. [Evidence](../Source/HorseGame/Features/TrailMenu/TrailMenu.cpp) |
 | P1 | Mental model | ? | Prompts and consent exist; player understanding needs observation. [Evidence](../Source/HorseGame/Features/PaddockMouth/PaddockMouth.cpp) |
-| P1 | Contextual prompts | P | Paddock guidance adapts to recovery, grip and device; wider coverage unassessed. [Evidence](../Source/HorseGame/Features/PaddockMouth/PaddockMouth.cpp) |
-| P1 | Focus states / controller navigation | P | Menus support keyboard and controller navigation; physical-device validation remains open. [Evidence](../Tools/TrailMenu/README.md) |
+| P1 | Contextual prompts | P | Paddock guidance adapts to recovery, grip and device; join validation shows correction examples. Wider coverage remains unassessed. [Paddock](../Source/HorseGame/Features/PaddockMouth/PaddockMouth.cpp), [join menu](../Tools/TrailMenu/README.md) |
+| P1 | Focus states / controller navigation | P | Invalid join input returns selection to the retained text field; simulated controller navigation and keyboard correction are probed. Text entry still requires a keyboard, and physical controller validation remains open. [Evidence](../Tools/TrailMenu/README.md) |
 | P1 | Readable text at distance (legibility) | P | View-scaled menu and world-space captions exist; viewing-distance study missing. [Evidence](../Source/HorseGame/Features/TrailMenu/TrailMenu.cpp) |
 | P2 | Information scent | P | Named actions, join states and controls signal destinations; comprehension untested. [Evidence](../Source/HorseGame/Features/TrailMenu/TrailMenu.cpp) |
 | P2 | Gestalt principles | P | Menu uses grouping and repeated styles; player study missing. [Evidence](../Source/HorseGame/Features/TrailMenu/TrailMenu.cpp) |
