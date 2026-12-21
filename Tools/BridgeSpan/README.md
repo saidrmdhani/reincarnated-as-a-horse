@@ -40,7 +40,7 @@ Refused requests change nothing and are not recorded. `Ledger::replay` accepts o
 
 ## Saved file
 
-`Saved/BridgeSpan-SEED.txt`, or `-BridgeSpanFile=path`. The server loads it before any bridge collision exists, and saves after every accepted event.
+`Saved/BridgeSpan-SEED-SITE.txt`, or `-BridgeSpanFile=path`. When the default file is missing, the server copies matching history from the old seed-only file and leaves that original intact. The server loads it before any bridge collision exists, and saves after every accepted event.
 
 ```
 BridgeSpan 1
