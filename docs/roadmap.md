@@ -4,6 +4,8 @@
 
 [Ordered issues and dependencies](backlog.md) · [First playable issues](https://github.com/fbal98/reincarnated-as-a-horse/issues?q=is%3Aissue%20label%3A%2201%20-%20First%20playable%22%20sort%3Acreated-asc) · [Playtest record](paddock/playtest.md) · [Why start with the toy](paddock/research.md)
 
+The [feature checklist](feature-checklist.md) tracks the requested game-development terms and the evidence still needed. Prioritize game feel, movement, physics, animation, camera, emergent play and multiplayer reliability; use rendering techniques when they serve the game.
+
 ## Now — test one evening in the Paddock
 
 The arena already supports Naqeeb's gaits and jump. [Pine Valley](../Tools/PineValley/README.md) and the [planet globe](../Tools/Planet/README.md) are separate experiments. Everything in the table is proposed work. Use the [slice map](module-map.md#first-playtest) to take one outcome.
