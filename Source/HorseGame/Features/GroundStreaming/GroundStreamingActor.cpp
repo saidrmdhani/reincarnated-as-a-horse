@@ -31,6 +31,8 @@ FGroundStreamingOptions FGroundStreamingOptions::FromCommandLine(const TCHAR* Co
     O.bTestEdit = FParse::Param(CommandLine, TEXT("GroundTestEdit"));
     FParse::Value(CommandLine, TEXT("GroundEditsFile="), O.EditsFile);
     O.bNoSave = FParse::Param(CommandLine, TEXT("GroundNoSave"));
+    FParse::Value(CommandLine, TEXT("GroundPoolLimit="), O.PoolLimit);
+    O.PoolLimit = FMath::Clamp(O.PoolLimit, 8, 100000);
     O.DetailBias = FMath::Clamp(O.DetailBias, 0, streaming::kMaxLevel);
     O.ApplyPerFrame = FMath::Clamp(O.ApplyPerFrame, 1, 16);
     O.SlowLoad = FMath::Clamp(O.SlowLoad, 0.f, 10.f);
@@ -111,16 +113,9 @@ void AGroundStreaming::BeginPlay()
     Super::BeginPlay();
     // Each peer reads its own detail, budget and forced delay. Only the server's seed counts.
     Options = FGroundStreamingOptions::FromCommandLine(FCommandLine::Get());
-    streaming::Config Config = streamcourse::config(GetNetMode() == NM_DedicatedServer, Options.DetailBias);
-    Config.applyPerTick = static_cast<size_t>(Options.ApplyPerFrame);
-    Stream = MakeUnique<streaming::Streamer>(Config, streamcourse::field(Seed));
-    if (!Stream->error().empty())
-    {
-        UE_LOG(LogTemp, Error, TEXT("GroundStreaming refused: %s"), UTF8_TO_TCHAR(Stream->error().c_str()));
-        Stream.Reset();
-        return;
-    }
-    Mailbox = MakeShared<FMailbox, ESPMode::ThreadSafe>();
+    if (const UGroundStreamingFeature* Feature = GetWorld()->GetSubsystem<UGroundStreamingFeature>())
+        Source = Feature->GetSource();
+    bSourced = Source.IsSet();
     Paint = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Features/PineValley/Paint.Paint"));
     if (!Paint)
         Paint = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineDebugMaterials/VertexColorMaterial.VertexColorMaterial"));
@@ -130,14 +125,44 @@ void AGroundStreaming::BeginPlay()
             Tint->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.32f, 0.30f, 0.27f));
             Stone = Tint;
         }
+    StartStream();
+}
+
+bool AGroundStreaming::StartStream()
+{
+    genfield::Field Field;
+    if (bSourced)
+    {
+        if (!Source.Field(Field))
+            return false; // Not ready on this peer yet; Tick asks again.
+    }
+    else
+    {
+        Field = streamcourse::field(Seed);
+    }
+    streaming::Config Config = streamcourse::config(GetNetMode() == NM_DedicatedServer, Options.DetailBias);
+    Config.applyPerTick = static_cast<size_t>(Options.ApplyPerFrame);
+    if (bSourced && Source.Tune)
+        Source.Tune(Config);
+    Stream = MakeUnique<streaming::Streamer>(Config, MoveTemp(Field));
+    if (!Stream->error().empty())
+    {
+        UE_LOG(LogTemp, Error, TEXT("GroundStreaming refused: %s"), UTF8_TO_TCHAR(Stream->error().c_str()));
+        Stream.Reset();
+        bStartFailed = true;
+        return false;
+    }
+    Mailbox = MakeShared<FMailbox, ESPMode::ThreadSafe>();
     // The server restores the edits saved by an earlier session; they replicate like new ones.
     if (HasAuthority())
         LoadSavedEdits();
     // A late joiner receives the edits before BeginPlay.
     ApplyReplicatedEdits();
-    UE_LOG(LogTemp, Display, TEXT("GroundStreaming started seed %u detail %d apply %d per frame (budget %.1f ms) slow load %.2f s on %s"),
-           Seed, Options.DetailBias, Options.ApplyPerFrame, Options.ApplyBudgetMs, Options.SlowLoad,
+    UE_LOG(LogTemp, Display, TEXT("GroundStreaming started %s seed %llu detail %d apply %d per frame (budget %.1f ms) slow load %.2f s on %s"),
+           bSourced ? TEXT("another feature's ground") : TEXT("the course"), static_cast<unsigned long long>(Stream->field().seed),
+           Options.DetailBias, Options.ApplyPerFrame, Options.ApplyBudgetMs, Options.SlowLoad,
            GetNetMode() == NM_Client ? TEXT("client") : TEXT("server"));
+    return true;
 }
 
 void AGroundStreaming::EndPlay(const EEndPlayReason::Type Reason)
@@ -150,7 +175,7 @@ void AGroundStreaming::EndPlay(const EEndPlayReason::Type Reason)
 
 void AGroundStreaming::OnRep_Seed()
 {
-    if (Stream && Stream->field().seed != Seed)
+    if (Stream && !bSourced && Stream->field().seed != Seed)
     {
         Stream->setField(streamcourse::field(Seed));
         UE_LOG(LogTemp, Display, TEXT("GroundStreaming moved to seed %u"), Seed);
@@ -186,7 +211,9 @@ FString AGroundStreaming::EditsPath() const
 {
     if (Options.bNoSave)
         return FString();
-    return Options.EditsFile.IsEmpty() ? FPaths::ProjectSavedDir() / FString::Printf(TEXT("GroundStreaming-edits-%u.txt"), Seed)
+    // Another feature's ground has its own field seed, so its edits never load into the course.
+    const unsigned long long FileSeed = bSourced && Stream ? static_cast<unsigned long long>(Stream->field().seed) : Seed;
+    return Options.EditsFile.IsEmpty() ? FPaths::ProjectSavedDir() / FString::Printf(TEXT("GroundStreaming-edits-%llu.txt"), FileSeed)
                                        : Options.EditsFile;
 }
 
@@ -246,11 +273,11 @@ double AGroundStreaming::SurfaceZ(const FVector& World) const
 void AGroundStreaming::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    if (!Stream)
+    if (!Stream && (bStartFailed || !StartStream()))
         return;
     UWorld* World = GetWorld();
     const double Now = World->GetTimeSeconds();
-    if (HasAuthority())
+    if (HasAuthority() && !bSourced)
     {
         if (Options.ReseedAfter > 0 && !bReseeded && Now > Options.ReseedAfter)
         {
@@ -279,7 +306,10 @@ void AGroundStreaming::Tick(float DeltaSeconds)
         if (It->IsLocallyControlled())
             Viewer = It->GetUniqueID();
     }
-    const streaming::Update Changes = Stream->update(Riders, Viewer);
+    std::vector<streaming::Rider> Streamed = Riders;
+    if (bSourced && Source.Anchors)
+        Source.Anchors(Streamed);
+    const streaming::Update Changes = Stream->update(Streamed, Viewer);
     for (const streaming::TileKey& Key : Changes.retired)
         Release(Key);
     for (streaming::Job& Job : Stream->dispatch())
@@ -457,6 +487,19 @@ void AGroundStreaming::Release(streaming::TileKey Key)
     Parts->Boulders->ClearInstances();
     Parts->Surface = 0;
     Parts->bLive = false;
+    // The course has 30 tiles, so its sets stay for the session. Unbounded ground would collect a set
+    // per tile ever visited, so past the limit a retired tile's set goes. Its components take unique
+    // names as they go, so the tile can use its own names again when it returns.
+    if (Tiles.Num() > Options.PoolLimit)
+    {
+        for (UPrimitiveComponent* Part : {static_cast<UPrimitiveComponent*>(Parts->Collision), static_cast<UPrimitiveComponent*>(Parts->Visual),
+                                          static_cast<UPrimitiveComponent*>(Parts->Boulders)})
+        {
+            Part->DestroyComponent();
+            Part->Rename(nullptr, this, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+        }
+        Tiles.Remove(GroundStreamingPoint(Key));
+    }
 }
 
 void AGroundStreaming::UpdateBlockers(const std::vector<streaming::Rider>& Riders)
@@ -490,8 +533,22 @@ void AGroundStreaming::UpdateBlockers(const std::vector<streaming::Rider>& Rider
             BlockerTiles.SetNum(Used + 1);
         BlockerTiles[Used] = Point;
         UBoxComponent* Box = Blockers[Used++];
-        const FVector Centre(L.originX + (double(Key.x) + 0.5) * L.patchSize, L.originY + (double(Key.y) + 0.5) * L.patchSize, L.baseZ + 200);
-        Box->SetBoxExtent(FVector(Half, Half, 300));
+        const double CX = L.originX + (double(Key.x) + 0.5) * L.patchSize, CY = L.originY + (double(Key.y) + 0.5) * L.patchSize;
+        // The course lies on the arena floor. Other ground can stand anywhere and slope, so the box
+        // spans its lowest to highest corner as the course's box spans the floor: 1 m below to 5 m above.
+        double Low = L.baseZ, High = L.baseZ;
+        if (bSourced)
+        {
+            Low = High = genfield::detail::height(Stream->field(), CX, CY);
+            for (const double DX : {-Half, Half})
+                for (const double DY : {-Half, Half})
+                {
+                    const double Z = genfield::detail::height(Stream->field(), CX + DX, CY + DY);
+                    Low = FMath::Min(Low, Z), High = FMath::Max(High, Z);
+                }
+        }
+        const FVector Centre(CX, CY, (Low + High) / 2 + 200);
+        Box->SetBoxExtent(FVector(Half, Half, (High - Low) / 2 + 300));
         Box->SetWorldLocation(Centre);
         Box->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
     }
