@@ -44,6 +44,8 @@ PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=5" ./Tools/verify.sh --slice HorseG
 PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=5 -CoyoteCorrections" ./Tools/verify.sh --slice HorseGame.RideNaqeeb.SpinMove --probe "CoyoteProbe" --no-perf
 ./Tools/verify.sh --slice HorseGame.RideNaqeeb.JumpHeight --probe "JumpReliabilityProbe" --probe "--listen JumpReliabilityProbe" --no-perf
 PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=5 -JumpReliabilityCorrections -JumpReliabilityServerEarly" ./Tools/verify.sh --slice HorseGame.RideNaqeeb.JumpHeight --probe "JumpReliabilityProbe" --probe "--listen JumpReliabilityProbe" --no-perf
+# Optional, strict flag-level observation; it may fail when no qualifying retry arrives.
+PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -JumpReliabilityServerEarly -JumpReliabilityRequireGroundedRetry" ./Tools/verify.sh --slice HorseGame.RideNaqeeb.JumpHeight --probe "JumpReliabilityProbe" --probe "--listen JumpReliabilityProbe" --no-perf
 python3 Tools/RideNaqeeb/protocol-check.py
 ```
 
@@ -88,6 +90,19 @@ arrived at the grounded server. Logs include each sampled edge, owner and server
 movement transitions, counters, ceiling clearance and mode transitions observed
 during replay. Local movement transitions are diagnostic observations: a
 correction can produce one outside the replay flag.
+
+`-JumpReliabilityRequireGroundedRetry` is an opt-in stricter remote-owner check.
+The server arms a baseline before the two buffered-round presses. It must decode
+an actual jump-flagged move while grounded after observing both takeoffs and both
+landings, then report that no additional takeoff occurred after another 0.25 seconds
+of server-simulated movement. The probe fails on its existing 45-second timeout if
+the qualifying flag or confirmation never arrives. The listen host does not send
+remote moves and is exempt; the listen client's remote owner still checks it.
+This is a flag-level observation: it does not identify a jump action or its carrier,
+force loss of the first move, or establish action-ID delivery or deduplication. A
+future deterministic loss test needs an opt-in hook that drops the selected first
+carrier (including both flag and event payload), plus action-ID and authority-result
+observers; the current probe has no such hook.
 
 `-JumpReliabilityCorrections` requests forced corrections, enables Unreal's
 correction logging and requires a remote owner to observe a pending correction.

@@ -112,10 +112,21 @@ void UJumpReliabilityProbe::InputConsumed(bool bBuffered, bool bCoyote)
 
 void UJumpReliabilityProbe::AuthorityMove(float TimeStamp, uint8 Flags)
 {
+    auto* Horse = CastChecked<AHorseRunner>(GetOwner());
+    const auto* Move = CastChecked<URidingMovement>(Horse->GetCharacterMovement());
+    // This observes an actual remote movement flag after both watched landings.
+    // It cannot associate the flag with a particular action or force packet loss.
+    if (bGroundedRetryArmed && !bGroundedRetryObserved &&
+        ServerTakeoffs == RetryBaseTakeoffs + 2 && ServerLandings == RetryBaseLandings + 2 &&
+        Move->IsMovingOnGround() && (Flags & FSavedMove_Character::FLAG_JumpPressed))
+    {
+        bGroundedRetryObserved = true;
+        RetryObservedMoveTime = AuthorityMoveTime(*Horse);
+        Horse->ForceNetUpdate();
+        UE_LOG(LogTemp, Display, TEXT("JumpReliability observed grounded jump flag after watched landings at %.6f"), TimeStamp);
+    }
     if (!FParse::Param(FCommandLine::Get(), TEXT("JumpReliabilityMoves")))
         return;
-    const auto* Horse = CastChecked<AHorseRunner>(GetOwner());
-    const auto* Move = CastChecked<URidingMovement>(Horse->GetCharacterMovement());
     // The movement component emits this after decoding flags and before
     // CheckJumpInput, including moves without a jump flag for context.
     UE_LOG(LogTemp, Display, TEXT("JumpReliability decoded %s timestamp %.6f flags 0x%02x jump %d mode %d Z %.2f Vz %.2f pressed %d wasJumping %d count %d coyote %.3f"),
@@ -132,6 +143,10 @@ void UJumpReliabilityProbe::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
     DOREPLIFETIME(UJumpReliabilityProbe, ServerLandings);
     DOREPLIFETIME(UJumpReliabilityProbe, ServerAirTime);
     DOREPLIFETIME(UJumpReliabilityProbe, bServerCeilingVerified);
+    DOREPLIFETIME(UJumpReliabilityProbe, bGroundedRetryArmed);
+    DOREPLIFETIME(UJumpReliabilityProbe, bGroundedRetryObserved);
+    DOREPLIFETIME(UJumpReliabilityProbe, bGroundedRetryChecked);
+    DOREPLIFETIME(UJumpReliabilityProbe, bGroundedRetryNoExtra);
 }
 
 void UJumpReliabilityProbe::InputEdge()
@@ -216,6 +231,32 @@ void UJumpReliabilityProbe::ServerArmCeiling_Implementation()
     UE_LOG(LogTemp, Display, TEXT("JumpReliability armed ceiling %s at %s; server trace %d"), *GetNameSafe(Ceiling), *At.ToString(), int(bServerCeilingVerified));
 }
 
+void UJumpReliabilityProbe::ServerArmGroundedRetry_Implementation()
+{
+    auto* Horse = CastChecked<AHorseRunner>(GetOwner());
+    if (bGroundedRetryArmed || bServerFlight || !Horse->GetCharacterMovement()->IsMovingOnGround())
+        return;
+    RetryBaseTakeoffs = ServerTakeoffs;
+    RetryBaseLandings = ServerLandings;
+    bGroundedRetryObserved = false;
+    bGroundedRetryArmed = true;
+    Horse->ForceNetUpdate();
+    UE_LOG(LogTemp, Display, TEXT("JumpReliability watching grounded flags after takeoffs %d landings %d"),
+           RetryBaseTakeoffs, RetryBaseLandings);
+}
+
+void UJumpReliabilityProbe::ServerVerifyGroundedRetry_Implementation()
+{
+    auto* Horse = CastChecked<AHorseRunner>(GetOwner());
+    // Wait for subsequent simulated movement so the observed flagged move has
+    // actually been processed and any extra takeoff has had time to register.
+    if (!bGroundedRetryObserved || bGroundedRetryChecked || AuthorityMoveTime(*Horse) - RetryObservedMoveTime < .25)
+        return;
+    bGroundedRetryNoExtra = ServerTakeoffs == RetryBaseTakeoffs + 2 && ServerLandings == RetryBaseLandings + 2;
+    bGroundedRetryChecked = true;
+    Horse->ForceNetUpdate();
+}
+
 float UJumpReliabilityProbe::FixtureClearance(AHorseRunner& Horse) const
 {
     if (!IsValid(Ceiling))
@@ -240,14 +281,15 @@ FString UJumpReliabilityProbe::State(AHorseRunner& Horse) const
     return FString::Printf(TEXT("round %d stage %d age %.3f edge %d/%d consumed %d/%d local takeoff %d/%d land %d/%d "
                                 "server takeoff %d/%d land %d/%d air %.3f/%.3f replay transitions %d "
                                 "corrections %d jump moves pending %d buffered edge %d inactive before request %d owner request %d consumed coyote %d "
-                                "mode %d ceiling %d server trace %d owner gap %.2f expected %.2f"),
+                                "mode %d ceiling %d server trace %d owner gap %.2f expected %.2f retry watch %d observed %d checked %d no extra %d"),
         Round, Stage, StageTime, LocalEdges, BaseEdges, LocalConsumptions, BaseConsumptions,
         LocalTakeoffs, BaseLocalTakeoffs, LocalLandings, BaseLocalLandings,
         ServerTakeoffs, BaseServerTakeoffs, ServerLandings, BaseServerLandings, LocalAirTime, ServerAirTime,
         ReplayTransitions, CorrectionsObserved, CorrectionsWithJumpMove, int(bBufferedEdge), int(bBufferedJumpInactive), int(bBufferedRequest),
         int(bBufferedConsumedCoyote),
         int(Horse.GetCharacterMovement()->MovementMode), int(IsValid(Ceiling)),
-        int(bServerCeilingVerified), FixtureClearance(Horse), DivergentCeiling() && !Horse.HasAuthority() ? 15.f : 2.f);
+        int(bServerCeilingVerified), FixtureClearance(Horse), DivergentCeiling() && !Horse.HasAuthority() ? 15.f : 2.f,
+        int(bGroundedRetryArmed), int(bGroundedRetryObserved), int(bGroundedRetryChecked), int(bGroundedRetryNoExtra));
 }
 
 void UJumpReliabilityProbe::TickComponent(float Delta, ELevelTick Type, FActorComponentTickFunction* Tick)
@@ -357,6 +399,17 @@ void UJumpReliabilityProbe::Drive(AHorseRunner& Self, float Delta)
     {
         if (StageTime < .8f || !Move->IsMovingOnGround() || !HasClearanceFixture(Self))
             return;
+        // Only a remote owner sends movement RPCs. Wait for authority to arm
+        // the watch before either of the two buffered-round presses.
+        if (FParse::Param(FCommandLine::Get(), TEXT("JumpReliabilityRequireGroundedRetry")) && !Self.HasAuthority() && !bGroundedRetryArmed)
+        {
+            if (Elapsed - LastRetryRequest > 1.f)
+            {
+                ServerArmGroundedRetry();
+                LastRetryRequest = Elapsed;
+            }
+            return;
+        }
         BaseEdges = LocalEdges;
         BaseConsumptions = LocalConsumptions;
         BaseLocalTakeoffs = LocalTakeoffs;
@@ -418,6 +471,18 @@ void UJumpReliabilityProbe::Drive(AHorseRunner& Self, float Delta)
             return;
         if (ServerAirTime > .135f || ServerAirTime < 0 || !HasClearanceFixture(Self))
             return Fail(TEXT("buffered takeoff did not land early under the ceiling: ") + State(Self));
+        if (FParse::Param(FCommandLine::Get(), TEXT("JumpReliabilityRequireGroundedRetry")) && !Self.HasAuthority())
+        {
+            if (bGroundedRetryObserved && !bGroundedRetryChecked && Elapsed - LastRetryRequest > .5f)
+            {
+                ServerVerifyGroundedRetry();
+                LastRetryRequest = Elapsed;
+            }
+            if (!bGroundedRetryArmed || !bGroundedRetryObserved || !bGroundedRetryChecked)
+                return; // The outer 45-second deadline fails if evidence never arrives.
+            if (!bGroundedRetryNoExtra)
+                return Fail(TEXT("grounded jump flag caused an extra authoritative takeoff: ") + State(Self));
+        }
         UE_LOG(LogTemp, Display, TEXT("JumpReliability buffered jump complete %s"), *State(Self));
         bBufferedDone = true;
         Stage = 0;
