@@ -165,14 +165,18 @@ void revisitShelf()
 // (sinking reeds), and floating leaves left hanging in the air or under water as it moves.
 void anchoredThroughATide()
 {
-    auto g = buildAuthored();
+    genfield::Field f;
+    f.layout.patchesX = 4, f.layout.patchesY = 4;
+    const coast::Built built = coast::build(f, coast::authored());
+    auto g = built.ground;
     const auto cs = flatten(shallows::planAll(g, {}));
     int rooted = 0, floating = 0, floated = 0, stranded = 0;
     for (const auto& c : cs)
     {
         const bool isRooted = shallows::niche(c.kind).anchor == shallows::Anchor::Rooted;
         rooted += isRooted, floating += !isRooted;
-        expect(c.z == g->builtHeight(c.x, c.y), "root on the built ground", shallows::name(c.kind));
+        // The field's own surface (the mesh horses stand on), sampled independently of the coast's cache.
+        expect(std::abs(c.z - genfield::surfaceHeight(built.field, c.x, c.y)) < 0.5, "root on the field's surface", shallows::name(c.kind));
         lowpoly::Shape tris;
         shallows::shape(tris, c, c.z, shallows::Detail::Near);
         double lo = 1e300, hi = -1e300;
@@ -197,10 +201,11 @@ void anchoredThroughATide()
                 continue;
             }
             const stream::Water w = g->waterAt(c.x, c.y, step);
+            const double ground = genfield::surfaceHeight(built.field, c.x, c.y);
             if (w.wet)
-                ++floated, expect(z == std::max(c.z, w.level), "floating leaf on the water", fmt("step %g", double(step)));
+                ++floated, expect(std::abs(z - w.level) < 0.01 && z >= ground - 0.5, "floating leaf on the water", fmt("step %g", double(step)));
             else
-                ++stranded, expect(z == c.z, "stranded leaf on the mud", fmt("step %g", double(step)));
+                ++stranded, expect(std::abs(z - ground) < 0.5, "stranded leaf on the mud", fmt("step %g", double(step)));
         }
     expect(rooted > 300 && floating > 0 && floated > 0, "anchoring check is not vacuous", fmt("%g rooted, %g floating", rooted, floating));
     std::printf("anchoring: %d rooted, %d floating colonies; %d floating and %d stranded showings over a cycle\n", rooted, floating, floated, stranded);

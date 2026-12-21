@@ -50,7 +50,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShallowsAnchoredTest, "HorseGame.Shallows.Root
 
 bool FShallowsAnchoredTest::RunTest(const FString& Parameters)
 {
-    const auto Coast = ShallowsTestCoast();
+    genfield::Field F;
+    F.layout.patchesX = 4, F.layout.patchesY = 4;
+    const coast::Built Built = coast::build(F, coast::authored());
+    const auto Coast = Built.ground;
     int32 Moved = 0, Off = 0, Rooted = 0;
     const int64 Start = Coast->tide().springLow();
     for (const auto& P : shallows::planAll(Coast, {}))
@@ -58,12 +61,14 @@ bool FShallowsAnchoredTest::RunTest(const FString& Parameters)
         {
             const bool bRooted = shallows::niche(C.kind).anchor == shallows::Anchor::Rooted;
             Rooted += bRooted;
-            Off += C.z != Coast->builtHeight(C.x, C.y);
+            // The field's own surface, sampled independently of the coast's corner cache.
+            const double Ground = genfield::surfaceHeight(Built.field, C.x, C.y);
+            Off += FMath::Abs(C.z - Ground) >= 0.5;
             for (int64 Step = Start; Step <= Start + coast::kCycle; Step += 4)
             {
                 const double Z = shallows::shownZ(*Coast, C, Step);
                 const stream::Water W = Coast->waterAt(C.x, C.y, Step);
-                Moved += bRooted ? Z != C.z : (W.wet ? Z != FMath::Max(C.z, W.level) : Z != C.z);
+                Moved += bRooted ? FMath::Abs(Z - Ground) >= 0.5 : (W.wet ? FMath::Abs(Z - W.level) >= 0.01 : FMath::Abs(Z - Ground) >= 0.5);
             }
         }
     TestEqual(TEXT("Every root is on the built ground"), Off, 0);

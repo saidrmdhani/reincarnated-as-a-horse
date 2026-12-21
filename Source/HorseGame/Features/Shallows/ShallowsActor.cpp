@@ -132,6 +132,14 @@ void AShallows::Publish(const FShallowsPlanned& Planned) { ServerPlanned = Plann
 
 void AShallows::OnRep_Request() { bHasRequest = true; }
 
+void AShallows::BeginPlay()
+{
+    Super::BeginPlay();
+    // A client has its initial replicated values by now. A request equal to the defaults (no
+    // -Shallows flags) never calls OnRep_Request, so it counts as arrived here.
+    bHasRequest = true;
+}
+
 void AShallows::OnRep_Planned()
 {
     if (UShallowsFeature* Feature = GetWorld() ? GetWorld()->GetSubsystem<UShallowsFeature>() : nullptr)
@@ -142,7 +150,7 @@ void AShallows::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     // The request replicates with the actor's first bunch; a server has it from Configure.
-    bHasRequest |= HasAuthority();
+    bHasRequest |= HasAuthority() || HasActorBegunPlay();
     if (UShallowsFeature* Feature = GetWorld()->GetSubsystem<UShallowsFeature>())
         Feature->Pump(*this);
 }
@@ -151,7 +159,11 @@ void AShallows::ClearTrunks()
 {
     for (UCapsuleComponent* Trunk : Trunks)
         if (Trunk)
+        {
+            // Free the name first: a replan reuses the same ids, and so the same names.
+            Trunk->Rename(nullptr, nullptr, REN_DontCreateRedirectors | REN_NonTransactional);
             Trunk->DestroyComponent();
+        }
     Trunks.Reset();
 }
 
@@ -214,7 +226,10 @@ void AShallowsKit::Build(std::shared_ptr<const coast::Ground> InCoast, std::shar
 {
     for (UProceduralMeshComponent* Mesh : Meshes)
         if (Mesh)
+        {
+            Mesh->Rename(nullptr, nullptr, REN_DontCreateRedirectors | REN_NonTransactional);
             Mesh->DestroyComponent();
+        }
     Meshes.Reset();
     Patches.Reset();
     FloatZ.Reset();
@@ -401,7 +416,10 @@ void UShallowsFeature::Pump(AShallows& InDefinition)
     if (Def.ground.get() != static_cast<const genfield::Ground*>(CoastFeature->GetCoast()))
         return;
     std::shared_ptr<const coast::Ground> Coast = std::static_pointer_cast<const coast::Ground>(Def.ground);
-    const shallows::Settings Next = ShallowsArt::SettingsFor(InDefinition.GetRequest(), Def.seed, *Coast, GetWorld());
+    // With PlanetGround listed, wait for its climate rather than plan the authored one first.
+    if (const UPlanetGroundFeature* Planet = GetWorld()->GetSubsystem<UPlanetGroundFeature>(); Planet && !Planet->IsReady())
+        return;
+    const shallows::Settings& Next = SettingsNow(InDefinition, Coast, Def.seed);
     const uint64 Key = ShallowsSettingsKey(Next);
     if (Pending && Pending->Task.IsCompleted())
     {
@@ -428,6 +446,19 @@ void UShallowsFeature::Pump(AShallows& InDefinition)
     }
     if (Kit && Plans)
         Kit->Show(CoastFeature->GetStep());
+}
+
+const shallows::Settings& UShallowsFeature::SettingsNow(const AShallows& InDefinition, const std::shared_ptr<const coast::Ground>& Coast, uint64 FieldSeed)
+{
+    const UPlanetGroundFeature* Planet = GetWorld()->GetSubsystem<UPlanetGroundFeature>();
+    const void* PlanetWorld = Planet && Planet->IsReady() ? Planet->GetSnapshot().world.get() : nullptr;
+    if (CurrentFor != Coast.get() || CurrentPlanet != PlanetWorld)
+    {
+        // SettingsFor scans the planet's cells: once per coast and snapshot, not every tick.
+        Current = ShallowsArt::SettingsFor(InDefinition.GetRequest(), FieldSeed, *Coast, GetWorld());
+        CurrentFor = Coast.get(), CurrentPlanet = PlanetWorld;
+    }
+    return Current;
 }
 
 void UShallowsFeature::Apply(AShallows& InDefinition, std::vector<shallows::PatchPlan>&& Result)

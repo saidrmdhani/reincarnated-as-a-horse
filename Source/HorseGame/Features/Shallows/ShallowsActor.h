@@ -55,6 +55,7 @@ class HORSEGAME_API AShallows : public AActor
     GENERATED_BODY()
 public:
     AShallows();
+    virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
@@ -175,6 +176,7 @@ public:
 
 private:
     void Apply(AShallows& Definition, std::vector<shallows::PatchPlan>&& Result);
+    const shallows::Settings& SettingsNow(const AShallows& Definition, const std::shared_ptr<const coast::Ground>& Coast, uint64 FieldSeed);
 
     bool bServer = false;
     bool bEnabled = true;
@@ -182,6 +184,10 @@ private:
     FShallowsPlanned ServerPlanned;
     shallows::Settings Settings;
     uint64 SettingsKey = 0;
+    // The settings for the coast and planet as they are now, worked out once per change.
+    shallows::Settings Current;
+    const coast::Ground* CurrentFor = nullptr;
+    const void* CurrentPlanet = nullptr;
     uint64 Digest = 0;
     shallows::Census Counts;
     std::shared_ptr<const coast::Ground> PlannedOn;
