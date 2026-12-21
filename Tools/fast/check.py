@@ -284,8 +284,18 @@ def main() -> int:
     width = max((len(u.name) for u in units), default=10)
     with cf.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         futures = {pool.submit(run_unit, u, keys, env, not args.no_cache, args.timeout): u for u in units}
-        verdicts = [f.result() for f in cf.as_completed(futures)]
+        verdicts = []
+        first_failure = None
+        for f in cf.as_completed(futures):
+            v = f.result()
+            v["done_at"] = time.perf_counter() - t_start
+            verdicts.append(v)
+            # Report a failure the moment it is known; the slower dependents keep running.
+            if not v["ok"] and first_failure is None:
+                first_failure = v["done_at"]
+                print(f"FAIL  {v['unit']} after {first_failure:.2f}s; details below once the other units finish", flush=True)
     verdicts.sort(key=lambda v: v["unit"])
+    report["first_failure_s"] = first_failure
     ran = 0
     for v in verdicts:
         p = v["primary"]
@@ -309,7 +319,7 @@ def main() -> int:
                 print(f"      {line}")
             if p["stage"] == "run" and "reproduce:" not in out:
                 print(f"      reproduce: HORSE_SEED={args.seed} Tools/check {v['unit']}")
-        report["units"].append({k: v[k] for k in ("unit", "ok", "cached")})
+        report["units"].append({**{k: v[k] for k in ("unit", "ok", "cached")}, "done_at": round(v["done_at"], 3)})
     elapsed = time.perf_counter() - t_start
     print(f"{'PASS' if ok else 'FAIL'}  {len(verdicts)} units ({len(verdicts) - ran} reused, {ran} run), seed {args.seed}, "
           f"{elapsed:.2f}s")

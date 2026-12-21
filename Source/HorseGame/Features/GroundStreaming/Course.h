@@ -9,7 +9,7 @@
 //         (-2000, -4300). Its outer 1.5 m fades to the arena floor, and outside it the floor is
 //         the ground, so the streamer only streams inside the strip.
 #include "Features/GroundStreaming/GroundStreaming.h"
-#include "Foundation/HorseRules.h"
+#include "Foundation/HorseGaits.h"
 #include "Foundation/ProbeRules.h"
 
 // Placement thresholds must round the same on every peer: no FMA contraction (DetMath.h).

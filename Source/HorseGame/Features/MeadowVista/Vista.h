@@ -8,7 +8,7 @@
 //
 // The three parts stand alone: the light needs no farm, the farm no backdrop.
 #include "Features/GenerationField/Field.h"
-#include "Foundation/HorseRules.h"
+#include "Foundation/HorseBody.h"
 
 // Placement thresholds must round the same on every peer: no FMA contraction (DetMath.h).
 GENFIELD_EXACT_BEGIN

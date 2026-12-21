@@ -69,6 +69,11 @@ MERGE_FILES = [
 ]
 
 
+# The same work without the five files in slices that run in every session (SpinJump, HorseStyles,
+# TrailMenu, RideNaqeeb, PineValley): those changes soundly require every gate probe again.
+OPT_IN_FILES = [f for f in MERGE_FILES if not any(s in f for s in ("SpinJump", "HorseStyles", "TrailMenu", "RideNaqeeb", "PineValley"))]
+
+
 def touch(wt: Path, rel: str, k: int) -> None:
     p = wt / rel
     p.write_text(p.read_text() + f"\n// bench PR {k}\n")
@@ -112,11 +117,11 @@ def main() -> int:
             results["noop"] = {"check_median_s": round(statistics.median(runs), 3), "plan_median_s": round(statistics.median(plan_s), 3)}
             print(f"noop     Tools/check {statistics.median(runs):.3f}s, plan {statistics.median(plan_s):.3f}s (median of {args.repeat})")
         if want("rule"):
-            rules = wt / "Source/HorseGame/Foundation/HorseRules.h"
+            rules = wt / "Source/HorseGame/Foundation/HorseGaits.h"
             find = "{153.f, 348.f, 486.67f, 772.f}"
             out = {}
             for label, value, expect in (("broken", "200.f", 1), ("harmless", "780.f", 0)):
-                times, verdicts = [], []
+                times, verdicts, first = [], [], []
                 for i in range(args.repeat):
                     original = edit(rules, find, find.replace("772.f", value))
                     # Unique per repeat so no result from the previous repeat is reused.
@@ -125,13 +130,17 @@ def main() -> int:
                     rules.write_text(original)
                     times.append(secs)
                     verdicts.append(code)
+                    if rep.get("first_failure_s") is not None:
+                        first.append(rep["first_failure_s"])
                     failed = sorted(u["unit"] for u in rep["units"] if not u["ok"])
                 out[label] = {"median_s": round(statistics.median(times), 3), "min_s": round(min(times), 3), "max_s": round(max(times), 3),
                               "verdict_correct": all((c != 0) == bool(expect) for c in verdicts), "failed_units": failed,
-                              "units_rerun": sum(1 for u in rep["units"] if not u["cached"])}
+                              "units_rerun": sum(1 for u in rep["units"] if not u["cached"]),
+                              "first_failure_median_s": round(statistics.median(first), 3) if first else None}
                 print(f"rule     gallop -> {value:<6} {statistics.median(times):.2f}s median ({min(times):.2f}-{max(times):.2f}), "
                       f"{'FAIL as expected' if expect else 'PASS as expected'}: {out[label]['verdict_correct']}, "
-                      f"{out[label]['units_rerun']} unit(s) rebuilt")
+                      f"{out[label]['units_rerun']} unit(s) rebuilt"
+                      + (f", first failure reported after {statistics.median(first):.2f}s" if first else ""))
             results["rule"] = out
         if want("legacy"):
             t0 = time.perf_counter()
@@ -142,37 +151,38 @@ def main() -> int:
             secs = time.perf_counter() - t0
             results["legacy"] = {"seconds": round(secs, 2), "scripts": len(scripts), "passed": ok}
             print(f"legacy   {len(scripts)} Tools/*/build.sh run one after another: {secs:.2f}s ({ok} passed)")
-        if want("merge"):
-            base_plan_ids = None
-            pr_native_secs, pr_native_runs, proven_keys = [], [], set()
-            for k, rel in enumerate(MERGE_FILES):
-                original = (wt / rel).read_text()
-                touch(wt, rel, k)
-                secs, rep, code = check_report(wt, env)
-                plan = plan_keys(wt)
-                proven_keys |= {c["key"] for c in plan["checks"]}
-                pr_native_secs.append(secs)
-                pr_native_runs.append(sum(1 for u in rep["units"] if not u["cached"]))
-                pr_ue = len(plan["checks"])
-                (wt / rel).write_text(original)
-                print(f"merge    PR {k + 1:2d} {rel.split('/')[-1]:<24} native {secs:5.2f}s ({pr_native_runs[-1]} unit(s) run), "
-                      f"Unreal checks {pr_ue}")
-            for k, rel in enumerate(MERGE_FILES):
-                touch(wt, rel, k)
-            secs, rep, code = check_report(wt, env)
-            plan = plan_keys(wt)
-            ue_total = len(plan["checks"])
-            ue_new = [c["id"] for c in plan["checks"] if c["key"] not in proven_keys]
-            native_new = [u["unit"] for u in rep["units"] if not u["cached"]]
-            results["merge"] = {
-                "prs": len(MERGE_FILES),
-                "pr_native_seconds_median": round(statistics.median(pr_native_secs), 2),
-                "pr_native_seconds_total": round(sum(pr_native_secs), 2),
-                "merge_native_seconds": round(secs, 2), "merge_native_units_rerun": native_new,
-                "merge_ue_checks_needed": ue_total, "merge_ue_checks_rerun": ue_new,
-            }
-            print(f"merge    all {len(MERGE_FILES)} merged: native {secs:.2f}s, {len(native_new)} unit(s) rerun {native_new}; "
-                  f"Unreal {len(ue_new)} of {ue_total} checks rerun {ue_new}")
+        for scenario, files in (("merge", MERGE_FILES), ("merge-optin", OPT_IN_FILES)):
+          if want(scenario):
+              base_plan_ids = None
+              pr_native_secs, pr_native_runs, proven_keys = [], [], set()
+              for k, rel in enumerate(files):
+                  original = (wt / rel).read_text()
+                  touch(wt, rel, k)
+                  secs, rep, code = check_report(wt, env)
+                  plan = plan_keys(wt)
+                  proven_keys |= {c["key"] for c in plan["checks"]}
+                  pr_native_secs.append(secs)
+                  pr_native_runs.append(sum(1 for u in rep["units"] if not u["cached"]))
+                  pr_ue = len(plan["checks"])
+                  (wt / rel).write_text(original)
+                  print(f"{scenario:<8} PR {k + 1:2d} {rel.split('/')[-1]:<24} native {secs:5.2f}s ({pr_native_runs[-1]} unit(s) run), "
+                        f"Unreal checks {pr_ue}")
+              for k, rel in enumerate(files):
+                  touch(wt, rel, k)
+              secs, rep, code = check_report(wt, env)
+              plan = plan_keys(wt)
+              ue_total = len(plan["checks"])
+              ue_new = [c["id"] for c in plan["checks"] if c["key"] not in proven_keys]
+              native_new = [u["unit"] for u in rep["units"] if not u["cached"]]
+              results[scenario] = {
+                  "prs": len(files),
+                  "pr_native_seconds_median": round(statistics.median(pr_native_secs), 2),
+                  "pr_native_seconds_total": round(sum(pr_native_secs), 2),
+                  "merge_native_seconds": round(secs, 2), "merge_native_units_rerun": native_new,
+                  "merge_ue_checks_needed": ue_total, "merge_ue_checks_rerun": ue_new,
+              }
+              print(f"{scenario:<8} all {len(files)} merged: native {secs:.2f}s, {len(native_new)} unit(s) rerun {native_new}; "
+                    f"Unreal {len(ue_new)} of {ue_total} checks rerun {ue_new}")
     finally:
         sh(["git", "worktree", "remove", "--force", str(wt)], ROOT)
         shutil.rmtree(tmp, ignore_errors=True)

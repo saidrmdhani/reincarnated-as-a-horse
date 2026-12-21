@@ -7,8 +7,8 @@
 
 Each regression is applied to a private copy of Source/ and Tools/ (the checkout is never touched),
 then that copy's Tools/check runs. The proof holds when the run fails AND every expected check
-(`lint:<rule>` or `unit:<name>`) is among the failures. Unchanged units are reused from the shared
-result cache, so each proof only rebuilds what the mutation touched.
+(`lint:<rule>` or `unit:<name>`) is among the failures. Each proof uses a private cache primed with the
+unmutated tree, so it rebuilds exactly what the mutation touched.
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def prove(reg: dict, work: Path) -> dict:
     target.write_text(text.replace(reg["find"], reg["replace"]))
     t0 = time.perf_counter()
     run = subprocess.run([sys.executable, str(dest / "Tools/fast/check.py"), "--json", str(dest / "report.json")],
-                         capture_output=True, text=True, cwd=dest)
+                         capture_output=True, text=True, cwd=dest, env={**os.environ, "HORSE_CACHE": str(work / "cache")})
     seconds = time.perf_counter() - t0
     report = json.loads((dest / "report.json").read_text())
     failed = {f"unit:{u['unit']}" for u in report["units"] if not u["ok"]}
@@ -51,7 +51,16 @@ def prove(reg: dict, work: Path) -> dict:
     missing = [c for c in reg["caught_by"] if c not in failed]
     ok = run.returncode != 0 and not missing
     why = "" if ok else (f"expected {', '.join(missing)} to fail" if missing else "the suite passed with the bug in place")
-    return {**reg, "ok": ok, "why": why, "seconds": seconds, "failed": sorted(failed), "output": run.stdout}
+    first = report.get("first_failure_s")
+    if report["lint"]:
+        first = 0.0 if first is None else first  # Lint reports before any unit runs.
+        first = min(first, seconds) if first else seconds_lint(run.stdout, seconds)
+    return {**reg, "ok": ok, "why": why, "seconds": seconds, "first_failure_s": first, "failed": sorted(failed), "output": run.stdout}
+
+
+def seconds_lint(stdout: str, fallback: float) -> float:
+    m = re.search(r"lint .*\((\d+) ms\)", stdout)
+    return int(m.group(1)) / 1000 if m else fallback
 
 
 def main() -> int:
@@ -61,19 +70,23 @@ def main() -> int:
     ap.add_argument("--jobs", type=int, default=4)
     args = ap.parse_args()
     regs = [r for r in json.loads((ROOT / "Tools/fast/regressions.json").read_text()) if r["id"].startswith(args.prefix)]
-    # Warm the shared cache with the unmutated tree so each proof rebuilds only what its mutation touches.
-    base = subprocess.run([sys.executable, str(ROOT / "Tools/fast/check.py")], capture_output=True, text=True, cwd=ROOT)
-    if base.returncode != 0:
-        print("The unmutated tree fails Tools/check; fix that first.\n" + base.stdout[-2000:])
-        return 1
     with tempfile.TemporaryDirectory(prefix="horse-prove-") as tmp:
+        # A private cache, primed with the unmutated tree: each proof rebuilds exactly what its bug
+        # touches, never reuses an earlier proof's result, and the timings are honest.
+        base = subprocess.run([sys.executable, str(ROOT / "Tools/fast/check.py")], capture_output=True, text=True, cwd=ROOT,
+                              env={**os.environ, "HORSE_CACHE": str(Path(tmp) / "cache")})
+        if base.returncode != 0:
+            print("The unmutated tree fails Tools/check; fix that first.\n" + base.stdout[-2000:])
+            return 1
         with cf.ThreadPoolExecutor(max_workers=args.jobs) as pool:
             results = list(pool.map(lambda r: prove(r, Path(tmp)), regs))
     width = max(len(r["id"]) for r in results)
     for r in results:
         caught = ", ".join(c.split(":", 1)[1] for c in r["caught_by"])
         if r["ok"]:
-            print(f"CAUGHT  {r['id']:<{width}}  {r['seconds']:5.2f}s  by {caught}  (was: {r['found_by']})")
+            first = r.get("first_failure_s")
+            print(f"CAUGHT  {r['id']:<{width}}  reported {first if first is not None else r['seconds']:5.2f}s, suite done {r['seconds']:5.2f}s"
+                  f"  by {caught}  (was: {r['found_by']})")
         else:
             print(f"MISSED  {r['id']:<{width}}  {r.get('why')}")
             for line in r.get("output", "").splitlines()[-15:]:

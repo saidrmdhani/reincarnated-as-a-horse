@@ -1,6 +1,6 @@
 #include "Features/WoodlandCover/WoodlandCoverProbe.h"
 
-#include "Foundation/HorseRules.h"
+#include "Foundation/HorseBody.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"

@@ -1,6 +1,6 @@
 #include "Features/RockCover/RockCoverActor.h"
 
-#include "Foundation/HorseRules.h"
+#include "Foundation/HorseBody.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"

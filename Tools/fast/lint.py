@@ -103,7 +103,7 @@ def rule_capsule_as_body(path: Path, text: str, code: str, lines: list[str]) -> 
         ln = line_of(code, m.start())
         if not allowed(lines, ln, "capsule-as-body"):
             out.append(f"{path}:{ln}: capsule-as-body: the capsule is not the horse's body; use horse::reach() from "
-                       "Foundation/HorseRules.h, or mark a real capsule query with `// lint-ok: capsule-as-body <why>`")
+                       "Foundation/HorseBody.h, or mark a real capsule query with `// lint-ok: capsule-as-body <why>`")
     return out
 
 
@@ -112,7 +112,7 @@ BODY_LITERAL_RE = re.compile(r"(?<![\w.])156(?:\.0*)?(?![\w.])")
 
 def rule_body_literal(path: Path, text: str, code: str, lines: list[str]) -> list[str]:
     """#76, #79: the body's 156 cm reach was copied into four files and drifted from the sweep."""
-    if path.name == "HorseRules.h":
+    if path.name in ("HorseRules.h", "HorseBody.h"):
         return []
     out = []
     for m in BODY_LITERAL_RE.finditer(code):
@@ -127,7 +127,7 @@ GAIT_LITERAL_RE = re.compile(r"(?<![\w.])(772|486\.67)(?:\.0*)?f?(?![\w.])")
 
 def rule_gait_literal(path: Path, text: str, code: str, lines: list[str]) -> list[str]:
     """A copied gait speed silently stops matching when a designer retunes the gallop."""
-    if path.name == "HorseRules.h" or path.name.endswith("Tests.cpp"):
+    if path.name in ("HorseRules.h", "HorseGaits.h") or path.name.endswith("Tests.cpp"):
         return []
     out = []
     for m in GAIT_LITERAL_RE.finditer(code):

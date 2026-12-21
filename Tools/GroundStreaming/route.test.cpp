@@ -3,6 +3,7 @@
 #include "horsetest.h"
 
 #include "Features/GroundStreaming/Course.h"
+#include "Foundation/HorseBody.h"
 
 namespace
 {

@@ -3,7 +3,7 @@
 #include "horsetest.h"
 
 #include "Features/DateGrove/GroveRoute.h"
-#include "Foundation/HorseRules.h"
+#include "Foundation/HorseBody.h"
 
 namespace
 {
