@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify that matching clients join and the old movement protocol is rejected."""
+"""Verify matching clients join and earlier incompatible protocols are rejected."""
 
 import asyncio
 import os
@@ -47,16 +47,20 @@ async def main():
         await asyncio.wait_for(wait_for(*host, f"listening on port {PORT}"), 45)
 
         current = await start("current", [f"127.0.0.1:{PORT}", "-game"], log_dir)
-        old = await start("old", [
-            f"127.0.0.1:{PORT}", "-game",
-            "-ini:Game:[/Script/EngineSettings.GeneralProjectSettings]:ProjectVersion=1.0.0.2",
-        ], log_dir)
-        processes.extend((current[0], old[0]))
+        processes.append(current[0])
+        old_clients = []
+        for version in ("1.0.0.2", "1.0.0.3"):
+            old = await start(f"old-{version}", [
+                f"127.0.0.1:{PORT}", "-game",
+                f"-ini:Game:[/Script/EngineSettings.GeneralProjectSettings]:ProjectVersion={version}",
+            ], log_dir)
+            processes.append(old[0])
+            old_clients.append(old)
         await asyncio.wait_for(asyncio.gather(
             wait_for(*current, "Welcomed by server"),
-            wait_for(*old, "Server is incompatible with the local version of the game"),
+            *(wait_for(*old, "Server is incompatible with the local version of the game") for old in old_clients),
         ), 45)
-        print(f"PASS matching client joined and old protocol was rejected ({log_dir})")
+        print(f"PASS matching client joined and old protocols were rejected ({log_dir})")
     finally:
         for process in processes:
             if process.returncode is None:

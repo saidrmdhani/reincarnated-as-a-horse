@@ -8,30 +8,27 @@ Naqeeb rolls at the pelvis with delayed folding legs and a waving tail. This kee
 
 ## Checks
 
-Include this pair in the integrated verification run.
+Check the ordinary and rapid interactions together:
 
 ```sh
 ./Tools/verify.sh --slice HorseGame.PaddockFlop --no-perf \
-  --probe "PaddockField PaddockMouth PaddockFlop PaddockFlopProbe"
+  --probe 'PaddockField PaddockMouth PaddockFlop PaddockFlopProbe' \
+  --probe 'PROBE_FPS=60 EXTRA_ARGS="-PktLag=150 -FlopRequireStale" PaddockField PaddockMouth PaddockFlop PaddockFlopRapidProbe' \
+  --probe 'PROBE_FPS=60 EXTRA_ARGS="-PktLag=150 -FlopRequireStale" --listen PaddockField PaddockMouth PaddockFlop PaddockFlopRapidProbe'
 ```
 
 The probe drives the ordinary controls on two clients. Both see the offers, cancel, test the protection interval, brace, get up and ride away. The automation test exercises motion bounds, friction, slack, occupied offers and cycles.
 
-```sh
-./Tools/test-server.sh PaddockField PaddockMouth PaddockFlop PaddockFlopProbe
-```
-
 The rapid-toggle probe presses the mapped flop key twice before the first posture
-can return to the owner, samples both authoritative transitions, and then checks
-a slower flop visible to the peer. It fails if the stale-view precondition is not
-met on a remote client. Run it on dedicated and listen servers:
+can return to the remote owner, samples both authoritative transitions, checks
+a slower flop visible to the peer, and rejects a queued flop after self-rescue.
+It fails if the stale-view precondition is not met on a remote client. The listen
+host checks ordinary rapid toggles; its remote peer also checks the stale cases.
+The unit test exercises the same external recovery operation used by the bounds
+guard, without running a bounds-timer multiplayer scenario.
 
-```sh
-PROBE_FPS=60 EXTRA_ARGS="-PktLag=150 -FlopRequireStale" ./Tools/test-server.sh PaddockField PaddockMouth PaddockFlop PaddockFlopRapidProbe
-PROBE_FPS=60 EXTRA_ARGS="-PktLag=150 -FlopRequireStale" ./Tools/test-server.sh --listen PaddockField PaddockMouth PaddockFlop PaddockFlopRapidProbe
-```
-
-Also run a 30 FPS, 80 ms, 5% loss case without `-FlopRequireStale`; whether
-the posture arrives before the second press depends on the actual scheduling.
+Also repeat the two rapid probes with `PROBE_FPS=30` and
+`EXTRA_ARGS="-PktLag=80 -PktLoss=5"`, without `-FlopRequireStale`; whether the
+posture arrives before the second press depends on the actual scheduling.
 
 For the social check, let the second player approach the raised tail without prompting. Note what they thought it meant, whether they found release without help and whether they could decline a second tow. Repeat with a disconnect during the tow and with a rider standing on the opposite side of the plank. In a silent round, record whether the tucked pose was distinguishable from an ordinary flop and whether the rider regained control after launch. Leave the observations blank until a real session.

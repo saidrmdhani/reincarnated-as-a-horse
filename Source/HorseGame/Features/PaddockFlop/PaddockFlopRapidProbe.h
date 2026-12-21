@@ -16,13 +16,14 @@ protected:
 
 private:
     UFUNCTION(Server, Reliable)
-    void ServerSample(uint8 Check);
+    void ServerSample(uint8 Check, uint32 BeforeRescue);
 
     UPROPERTY(Replicated)
     uint8 Samples = 0;
     int32 Stage = 0;
     float Since = 0;
     bool bReleased = false, bSampled = false, bPeerDown = false;
+    uint32 RescueRound = 0;
 };
 
 UCLASS()
