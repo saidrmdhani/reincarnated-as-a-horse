@@ -18,7 +18,7 @@ Audit checkpoint: source at `24883f2`; items marked `?` have not been assessed, 
 - I — Camera damping / smoothing: local follow and collision recovery are implemented and tested.
 - P — Acceleration curves: gait-dependent acceleration exists; authored curves are not established.
 - ? — Deceleration / friction curves
-- P — Air control: movement uses Unreal air-control rules; tuning and playtest coverage are unclear.
+- P — Air control: riding uses a bounded air-steering setting with trajectory and momentum tests; player tuning and physical-controller feel remain unverified.
 - P — Variable jump height: holding an accepted jump adds a modest rise; tap, replay and multiplayer probes cover the arc. Player tuning and physical-controller feel remain unverified.
 - P — Apex hang / gravity modulation: an accepted held jump receives reduced gravity near the top of its ascent; broader apex tuning is not assessed.
 - ? — Fast fall
@@ -51,7 +51,7 @@ Audit checkpoint: source at `24883f2`; items marked `?` have not been assessed, 
 - P — Core loop: Paddock interactions exist; the four-friend playtest is still required.
 - ? — Meta loop
 - ? — Flow
-- P — Emergence: physical toys and reversible interactions exist; player-created outcomes need observation.
+- P — Emergence: physical toys, reversible interactions and a bounded standing-rider nudge exist; player-created outcomes need observation.
 - P — Systemic design: shared grip, kick and recovery rules exist; wider systemic coverage is unassessed.
 - ? — Affordance
 - ? — Signifiers
@@ -83,7 +83,7 @@ Audit checkpoint: source at `24883f2`; items marked `?` have not been assessed, 
 
 ## Responsiveness
 
-- ? — Perceived latency
+- P — Perceived latency: riding predicts locally, and bite presses are resolved in server order even before grip replication; responsiveness across the game remains unassessed.
 - ? — Optimistic UI
 - ? — Graceful degradation
 - ? — Progressive enhancement
@@ -137,7 +137,7 @@ Audit checkpoint: source at `24883f2`; items marked `?` have not been assessed, 
 - ? — Deadlock freedom
 - ? — Livelock
 - ? — Starvation
-- ? — Race conditions
+- P — Race conditions: contested grips and rapid bite/release ordering have targeted checks; other systems remain unassessed.
 - ? — Linearizability
 - ? — Serializability
 - ? — Eventual consistency

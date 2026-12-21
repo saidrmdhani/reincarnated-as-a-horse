@@ -43,6 +43,7 @@ bool FPaddockNudge::RunTest(const FString& Parameters)
     auto* Body = NewObject<UPaddockFlop>(Target);
     Body->RegisterComponent();
     auto* Move = Target->GetCharacterMovement();
+    Move->Activate(true);
     Move->SetMovementMode(MOVE_Walking);
 
     TestFalse(TEXT("A horse cannot nudge itself"), Body->TryNudge(Target, FVector::ForwardVector));
@@ -53,17 +54,21 @@ bool FPaddockNudge::RunTest(const FString& Parameters)
     Kicker->SetActorLocation(FVector(220, 0, 0));
     TestFalse(TEXT("A standing rider has not consented to a launch"), Body->TryLaunch(Kicker, FVector::ForwardVector));
     TestTrue(TEXT("A grounded standing rider receives a nudge"), Body->TryNudge(Kicker, FVector::ForwardVector));
-    TestTrue(TEXT("The impulse is horizontal and bounded"), Move->PendingImpulseToApply.Equals(FVector(280, 0, 0), .01));
+    Move->ApplyAccumulatedForces(1.f / 60.f);
+    TestTrue(TEXT("The impulse is horizontal and bounded"), Move->Velocity.Equals(FVector(280, 0, 0), .01));
     TestTrue(TEXT("The rider stays standing and can move"), !Body->IsDown() && Move->IsMovingOnGround());
     TestFalse(TEXT("A different kicker cannot bypass target protection"), Body->TryNudge(Other, FVector::ForwardVector));
-    TestTrue(TEXT("The second attempt added no impulse"), Move->PendingImpulseToApply.Equals(FVector(280, 0, 0), .01));
+    Move->ApplyAccumulatedForces(1.f / 60.f);
+    TestTrue(TEXT("The second attempt added no impulse"), Move->Velocity.Equals(FVector(280, 0, 0), .01));
 
     Body->RequestLaunch();
     TestTrue(TEXT("The rider can still opt in to a launch"), Body->IsLaunchReady());
     TestFalse(TEXT("A braced rider is not given the ordinary nudge"), Body->TryNudge(Kicker, FVector::ForwardVector));
     TestTrue(TEXT("The opted-in launch remains available"), Body->TryLaunch(Kicker, FVector::ForwardVector));
+    Move->Velocity = FVector::ZeroVector;
     Body->Rescue();
-    TestTrue(TEXT("Recovery clears queued forces"), Move->PendingImpulseToApply.IsZero());
+    Move->ApplyAccumulatedForces(1.f / 60.f);
+    TestTrue(TEXT("Recovery clears queued forces"), Move->Velocity.IsZero());
     Move->SetMovementMode(MOVE_Walking);
     TestFalse(TEXT("Recovery protects against an immediate nudge"), Body->TryNudge(Kicker, FVector::ForwardVector));
     World->DestroyWorld(false);

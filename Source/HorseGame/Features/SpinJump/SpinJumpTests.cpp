@@ -9,10 +9,10 @@ bool FSpinJumpProtocol::RunTest(const FString&)
 {
     const FString Version = FNetworkVersion::GetProjectVersion();
     const uint32 Current = FNetworkVersion::GetLocalNetworkVersion();
-    FNetworkVersion::SetProjectVersion(TEXT("1.0.0.1"));
+    FNetworkVersion::SetProjectVersion(TEXT("1.0.0.2"));
     const uint32 Previous = FNetworkVersion::GetLocalNetworkVersion();
     FNetworkVersion::SetProjectVersion(*Version);
-    TestNotEqual(TEXT("Packed jump movement uses a new game version"), Version, FString(TEXT("1.0.0.1")));
+    TestNotEqual(TEXT("Movement tuning uses a new game version"), Version, FString(TEXT("1.0.0.2")));
     TestNotEqual(TEXT("The old movement protocol has a different network checksum"), Current, Previous);
     return true;
 }
