@@ -1,0 +1,74 @@
+#include "Features/PaddockExpression/PaddockExpressionProbe.h"
+#include "Features/PaddockExpression/PaddockExpression.h"
+#include "EngineUtils.h"
+#include "Pasture.h"
+
+void UPaddockExpressionProbe::Drive(AHorseRunner& Self, float DeltaTime)
+{
+    auto* Actions = Self.FindComponentByClass<UPaddockExpressionComponent>();
+    if (!Actions)
+        return;
+    if (Start < 0)
+    {
+        for (TActorIterator<AHorseRunner> It(GetWorld()); It; ++It)
+            if (*It != &Self && It->FindComponentByClass<UPaddockExpressionComponent>())
+                Start = Elapsed;
+        return;
+    }
+    const float T = Elapsed - Start;
+    if (Stage == 0 && T > .75f)
+    {
+        Actions->SetGaze(120);
+        Actions->BeginCall();
+        ++Stage;
+    }
+    else if (Stage == 1 && T > 1.6f)
+    {
+        Actions->CancelCall();
+        Actions->SetGaze(-120);
+        ++Stage;
+    }
+    else if (Stage == 2 && T > 2.5f)
+    {
+        Actions->BeginCall();
+        Actions->FinishCall();
+        Actions->SetGaze(0);
+        ++Stage;
+    }
+    else if (Stage == 3 && T > 3.5f)
+    {
+        Actions->BeginCall();
+        ++Stage;
+    }
+    else if (Stage == 4 && T > 4.75f)
+    {
+        Actions->FinishCall();
+        Actions->BeginCall(); // A repeat arriving during cooldown may not sound.
+        Actions->FinishCall();
+        ++Stage;
+    }
+}
+
+void UPaddockExpressionProbe::Watch(AHorseRunner& Peer, float DeltaTime)
+{
+    const auto* Actions = Peer.FindComponentByClass<UPaddockExpressionComponent>();
+    if (!Actions)
+    {
+        if (Elapsed > 15)
+            Fail(TEXT("Missing PaddockExpression"));
+        return;
+    }
+    Right |= Actions->GazeSide() == 1;
+    Left |= Actions->GazeSide() == -1;
+    Held |= Actions->Calling() && Actions->CallsHeard() == 0;
+    Cancelled |= Held && !Actions->Calling() && Actions->CallsHeard() == 0;
+    ShortCall |= Actions->CallsHeard() == 1 && Actions->LastStrength() < .1f;
+    if (Actions->CallsHeard() > 2)
+        Fail(TEXT("Cancelled or repeated call sounded"));
+    if (Right && Left && Cancelled && ShortCall && Actions->GazeSide() == 0 && !Actions->Calling() &&
+        Actions->CallsHeard() == 2 && Actions->LastStrength() > .95f)
+        Pass(TEXT("Observed both gaze limits, release, cancelled breath, tap and sustained neigh"));
+    if (Elapsed > 18)
+        Fail(FString::Printf(TEXT("Gaze %d/%d, cancelled %d, tap %d, calls %u, strength %.2f"),
+                             int(Right), int(Left), int(Cancelled), int(ShortCall), Actions->CallsHeard(), Actions->LastStrength()));
+}

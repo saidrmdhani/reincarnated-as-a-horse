@@ -1,0 +1,20 @@
+# Flop and rescue
+
+On the Paddock, **F** drops your grip and rolls onto your side. Press it again to get up. **T** offers your tail from a limp pose. The other rider approaches from behind, presses **G** and backs up. Either player can press **X**. An offer ends on release and cannot restart for 0.8 seconds. **Y** tucks the legs and rolls the belly upward to invite a single rear kick. **R** returns you to safe ground.
+
+The server keeps one swept character capsule, preserves speed at collapse and projects gravity along the slope. A slack tail has no push. Drag, a pull limit and a 13.6 m/s speed cap bound the slide. The rider receives the authoritative position while normal local movement is suspended. A stand request checks the capsule and chest at the current spot, then two nearby rings, then the field's safe starts. It never pushes another horse out of the way.
+
+Naqeeb rolls at the pelvis with delayed folding legs and a waving tail. This keeps the horizon steady and the animation independent of gameplay collision. A full skeletal simulation could make individual hooves conform to uneven ground, but would require joint constraints and cross-client pose correction. The prototype deliberately keeps a single body. Check hoof and shoulder contact on the steepest part of the hill before deciding whether to add terrain-dependent limb posing.
+
+## Checks
+
+Include this pair in the integrated verification run.
+
+```sh
+./Tools/verify.sh --slice HorseGame.PaddockFlop --no-perf \
+  --probe "PaddockField PaddockMouth PaddockFlop PaddockFlopProbe"
+```
+
+The probe drives the ordinary controls on two clients. Both see the offers, cancel, test the protection interval, brace, get up and ride away. The automation test exercises motion bounds, friction, slack, occupied offers and cycles.
+
+For the social check, let the second player approach the raised tail without prompting. Note what they thought it meant, whether they found release without help and whether they could decline a second tow. Repeat with a disconnect during the tow and with a rider standing on the opposite side of the plank. In a silent round, record whether the tucked pose was distinguishable from an ordinary flop and whether the rider regained control after launch. Leave the observations blank until a real session.

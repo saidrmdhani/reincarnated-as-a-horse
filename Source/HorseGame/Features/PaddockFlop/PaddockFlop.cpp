@@ -1,0 +1,327 @@
+#include "Features/PaddockFlop/PaddockFlop.h"
+
+#include "Components/CapsuleComponent.h"
+#include "Engine/World.h"
+#include "Features/PaddockField/PaddockField.h"
+#include "Features/PaddockFlop/FlopMotion.h"
+#include "Features/PaddockMouth/PaddockMouth.h"
+#include "Features/PaddockMouth/PaddockRules.h"
+#include "Features/RideNaqeeb/RideNaqeeb.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "Net/UnrealNetwork.h"
+#include "Pasture.h"
+
+void UPaddockFlopFeature::HorseReady(AHorseRunner& Horse)
+{
+    AddReplicatedComponent<UPaddockFlop>(Horse);
+}
+
+UPaddockFlop::UPaddockFlop()
+{
+    PrimaryComponentTick.bCanEverTick = true;
+}
+
+void UPaddockFlop::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(UPaddockFlop, Posture);
+    DOREPLIFETIME(UPaddockFlop, Puller);
+    DOREPLIFETIME_CONDITION(UPaddockFlop, DownAt, COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(UPaddockFlop, DownYaw, COND_OwnerOnly);
+}
+
+AHorseRunner* UPaddockFlop::Holder() const { return Puller.Get(); }
+
+void UPaddockFlop::RequestFlop()
+{
+    ServerPose(IsDown() ? EPaddockPosture::Standing : EPaddockPosture::Limp, Paddock::Epoch(*CastChecked<AHorseRunner>(GetOwner())));
+}
+
+void UPaddockFlop::RequestOffer()
+{
+    ServerPose(IsOffered() || Holder() ? EPaddockPosture::Limp : EPaddockPosture::Tail, Paddock::Epoch(*CastChecked<AHorseRunner>(GetOwner())));
+}
+
+void UPaddockFlop::RequestLaunch()
+{
+    ServerPose(IsLaunchReady() ? EPaddockPosture::Limp : EPaddockPosture::Braced, Paddock::Epoch(*CastChecked<AHorseRunner>(GetOwner())));
+}
+
+void UPaddockFlop::OnRep_Posture()
+{
+    auto& Horse = *CastChecked<AHorseRunner>(GetOwner());
+    auto* Move = Horse.GetCharacterMovement();
+    if (IsDown())
+    {
+        Horse.StopJumping();
+        Move->DisableMovement();
+    }
+    else if (Move->MovementMode == MOVE_None)
+        Move->SetMovementMode(MOVE_Falling);
+}
+
+void UPaddockFlop::ServerPose_Implementation(EPaddockPosture Wanted, uint32 Epoch)
+{
+    auto& Horse = *CastChecked<AHorseRunner>(GetOwner());
+    if (Wanted == EPaddockPosture::Standing)
+    {
+        if (IsDown())
+            Stand(Horse);
+        return;
+    }
+    if (Epoch != Paddock::Epoch(Horse) ||
+        (Wanted != EPaddockPosture::Limp && Wanted != EPaddockPosture::Tail && Wanted != EPaddockPosture::Braced))
+        return;
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (Wanted == EPaddockPosture::Limp && IsDown())
+    {
+        BreakContact();
+        return;
+    }
+    if (Now < NextPose || (Wanted != EPaddockPosture::Limp && Now < ProtectedUntil))
+        return;
+    if (!IsDown())
+    {
+        Paddock::Release(Horse);
+        SlideVelocity = Horse.GetVelocity().GetClampedToMaxSize(1250.);
+        DownAt = Horse.GetActorLocation();
+        DownYaw = Horse.GetActorRotation().Yaw;
+        Loose = 1;
+    }
+    if (Holder())
+    {
+        BreakContact();
+        return;
+    }
+    NextPose = Now + .2;
+    Posture = Wanted;
+    OnRep_Posture();
+    Horse.ForceNetUpdate();
+}
+
+bool UPaddockFlop::TryTow(AHorseRunner* Rider)
+{
+    auto& Horse = *CastChecked<AHorseRunner>(GetOwner());
+    if (!Horse.HasAuthority() || !IsValid(Rider) || Rider == &Horse ||
+        !PaddockFlopMotion::CanTow(Posture, Paddock::Down(*Rider), Horse.GetDistanceTo(Rider),
+                                   ProtectedUntil - GetWorld()->GetTimeSeconds()))
+        return false;
+    Puller = Rider;
+    Posture = EPaddockPosture::Towed;
+    Horse.ForceNetUpdate();
+    return true;
+}
+
+bool UPaddockFlop::TryLaunch(AHorseRunner* Kicker, FVector Direction)
+{
+    auto& Horse = *CastChecked<AHorseRunner>(GetOwner());
+    if (!Horse.HasAuthority() || !IsLaunchReady() || !IsValid(Kicker) || Kicker == &Horse ||
+        Paddock::Down(*Kicker) || Horse.GetDistanceTo(Kicker) > 500 || Direction.ContainsNaN())
+        return false;
+    const FVector Aim = Direction.GetSafeNormal2D();
+    if (Aim.IsZero())
+        return false;
+    BreakContact();
+    SlideVelocity = Aim * 740 + FVector(0, 0, 570);
+    return true;
+}
+
+void UPaddockFlop::BreakContact()
+{
+    if (!GetOwner()->HasAuthority() || !IsDown() || Posture == EPaddockPosture::Limp)
+        return;
+    Puller = nullptr;
+    ProtectedUntil = GetWorld()->GetTimeSeconds() + .8;
+    Posture = EPaddockPosture::Limp;
+    GetOwner()->ForceNetUpdate();
+}
+
+void UPaddockFlop::Rescue()
+{
+    if (!GetOwner()->HasAuthority())
+        return;
+    BreakContact();
+    SlideVelocity = FVector::ZeroVector;
+    NextPose = 0;
+    Posture = EPaddockPosture::Standing;
+    OnRep_Posture();
+    GetOwner()->ForceNetUpdate();
+}
+
+void UPaddockFlop::Stand(AHorseRunner& Horse)
+{
+    const auto* Capsule = Horse.GetCapsuleComponent();
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PaddockRise), true, &Horse);
+    const FVector Here = Horse.GetActorLocation();
+    const FQuat Facing = Horse.GetActorQuat();
+    bool bFound = false;
+    // First try the current footprint. Search short rings for a floor, testing the upright
+    // chest too, so getting up under the edge of a tilted plank cannot pin a rider.
+    for (int32 I = 0; I <= 24; ++I)
+    {
+        const double Radius = I == 0 ? 0. : I <= 8 ? 130. : 280.;
+        const double Yaw = I <= 8 ? 45. * I : 22.5 * I;
+        const FVector Test = Here + FRotator(0, Yaw, 0).Vector() * Radius;
+        FHitResult Floor;
+        if (!GetWorld()->LineTraceSingleByChannel(Floor, Test + FVector(0, 0, 40), Test - FVector(0, 0, 450), ECC_Pawn, Query)
+            || Floor.ImpactNormal.Z < .74 || !Floor.GetComponent() || Floor.GetComponent()->IsSimulatingPhysics())
+            continue;
+        const FVector At = Floor.ImpactPoint + FVector(0, 0, Capsule->GetScaledCapsuleHalfHeight() + 4.);
+        if (GetWorld()->OverlapBlockingTestByChannel(At, Facing, ECC_Pawn, Capsule->GetCollisionShape(), Query) ||
+            GetWorld()->OverlapBlockingTestByChannel(At + FVector(0, 0, 46), Facing, ECC_Pawn,
+                                                      FCollisionShape::MakeBox(FVector(156, 42, 66)), Query))
+            continue;
+        Horse.SetActorLocation(At, false, nullptr, ETeleportType::TeleportPhysics);
+        bFound = true;
+        break;
+    }
+    Rescue();
+    if (!bFound)
+        UPaddockFieldFeature::Rescue(Horse);
+    ClientRecovered(Horse.GetActorLocation(), Horse.GetActorRotation().Yaw);
+}
+
+void UPaddockFlop::ClientRecovered_Implementation(FVector_NetQuantize10 At, float Yaw)
+{
+    auto& Horse = *CastChecked<AHorseRunner>(GetOwner());
+    Horse.SetActorLocationAndRotation(At, FRotator(0, Yaw, 0), false, nullptr, ETeleportType::TeleportPhysics);
+}
+
+void UPaddockFlop::Slide(AHorseRunner& Horse, float Delta)
+{
+    FVector Muzzle = FVector::ZeroVector;
+    if (Posture == EPaddockPosture::Towed)
+    {
+        if (!IsValid(Puller.Get()) || !Puller->GetController() || Paddock::Down(*Puller) || Horse.GetDistanceTo(Puller) > 610)
+            BreakContact();
+        else
+            Muzzle = Paddock::Mouth(Puller->GetActorLocation(), Puller->GetActorForwardVector());
+    }
+
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PaddockFloor), true, &Horse);
+    const FCollisionShape Capsule = Horse.GetCapsuleComponent()->GetCollisionShape();
+    const FVector TailOffset = Horse.GetActorForwardVector() * -132.;
+    const double Interval = FMath::Min(Delta, .1f);
+    const int32 Steps = FMath::Max(1, FMath::CeilToInt(Interval * 90.));
+    const double Dt = Interval / Steps;
+    for (int32 Step = 0; Step < Steps; ++Step)
+    {
+        const FVector Here = Horse.GetActorLocation();
+        FHitResult Ground;
+        const bool bFloor = GetWorld()->SweepSingleByChannel(Ground, Here, Here - FVector(0, 0, 6),
+                                                             FQuat::Identity, ECC_Pawn, Capsule, Query)
+                         && Ground.ImpactNormal.Z > .55;
+        const FVector Pull = Puller ? Muzzle - Here - TailOffset : FVector::ZeroVector;
+        SlideVelocity = PaddockFlopMotion::Advance(SlideVelocity, bFloor ? FVector(Ground.ImpactNormal) : FVector::ZeroVector,
+                                                    Pull, GetWorld()->GetGravityZ(), Dt);
+        if (SlideVelocity.IsNearlyZero())
+            break;
+        FHitResult Hit;
+        Horse.AddActorWorldOffset(SlideVelocity * Dt, true, &Hit);
+        if (Hit.IsValidBlockingHit())
+        {
+            const FVector Tangent = FVector::VectorPlaneProject(SlideVelocity, Hit.Normal);
+            SlideVelocity = Tangent;
+            Horse.AddActorWorldOffset(Tangent * (Dt * (1. - Hit.Time)), true);
+        }
+    }
+    DownAt = Horse.GetActorLocation();
+}
+
+void UPaddockFlop::TickComponent(float Delta, ELevelTick Type, FActorComponentTickFunction* Tick)
+{
+    Super::TickComponent(Delta, Type, Tick);
+    auto& Horse = *CastChecked<AHorseRunner>(GetOwner());
+    if (Horse.IsLocallyControlled() && Paddock::InputActive(Horse))
+    {
+        if (auto* PC = Cast<APlayerController>(Horse.GetController()); PC &&
+            !PC->WasInputKeyJustPressed(EKeys::X) && !PC->WasInputKeyJustPressed(EKeys::R))
+        {
+            if (PC->WasInputKeyJustPressed(EKeys::F))
+                RequestFlop();
+            else if (PC->WasInputKeyJustPressed(EKeys::T))
+                RequestOffer();
+            else if (PC->WasInputKeyJustPressed(EKeys::Y))
+                RequestLaunch();
+        }
+    }
+    if (IsDown())
+    {
+        if (Horse.HasAuthority())
+            Slide(Horse, Delta);
+        else if (Horse.IsLocallyControlled())
+        {
+            const FVector From = Horse.GetActorLocation();
+            const FVector At = FVector::DistSquared(From, DownAt) > 400. * 400. ? FVector(DownAt)
+                : FMath::VInterpTo(From, DownAt, Delta, 26.f);
+            Horse.SetActorLocationAndRotation(At, FRotator(0, DownYaw, 0));
+        }
+    }
+    if (GetNetMode() != NM_DedicatedServer && (IsDown() || Roll > 0))
+        Animate(Horse, Delta);
+}
+
+void UPaddockFlop::Animate(AHorseRunner& Horse, float Delta)
+{
+    if (!Visual.IsValid())
+    {
+        Visual = Horse.FindComponentByClass<UNaqeebMesh>();
+        if (!Visual.IsValid())
+            return;
+        Visual->AddTickPrerequisiteComponent(this);
+    }
+    using namespace lowpoly;
+    static const FName Layer(TEXT("PaddockFlop"));
+    if (IsDown() && Roll == 0)
+        Loose = 1.f;
+    Roll = FMath::FInterpConstantTo(Roll, IsDown() ? 1.f : 0.f, Delta, IsDown() ? 2.85f : 2.4f);
+    if (Roll <= 0)
+    {
+        Visual->SetTurns(Layer, {});
+        Brace = Tail = 0;
+        return;
+    }
+    Tail = FMath::FInterpConstantTo(Tail, IsOffered() || Holder() ? 1.f : 0.f, Delta, 4.f);
+    Brace = FMath::FInterpConstantTo(Brace, IsLaunchReady() ? 1.f : 0.f, Delta, 5.f);
+    Loose = FMath::Max(0.f, Loose - Delta * .85f);
+    const double Time = GetWorld()->GetTimeSeconds();
+    const double Weight = FMath::SmoothStep(0.f, 1.f, Roll);
+    const double Wobble = Loose * std::sin((1 - Loose) * 15.);
+    const double Rock = 1.6 * std::sin(Time * 2.3);
+    const Quat Side = about({1, 0, 0}, Weight * (90 + Rock + Wobble * 6 + 18 * Brace));
+    std::vector<BoneTurn> Turns;
+    Turns.reserve(24);
+    auto Add = [&](FName Name, Quat Q, Vec Offset = Vec{})
+    {
+        const int32 Joint = Visual->GetBoneIndex(Name);
+        if (Joint != INDEX_NONE)
+            Turns.push_back({Joint, Q, Offset, Weight});
+    };
+
+    // Rotate just the skeleton around its pelvis. Keep the legs clear through the arc,
+    // settle onto the barrel and let the joints trail the shoulder on impact.
+    const double Drop = 80. * Weight * Weight;
+    Add(TEXT("Pelvis"), Side, {0, -26. * Weight, -Drop});
+    auto Bend = [&](FName Name, double Angle)
+    {
+        Add(Name, Side * about({0, 1, 0}, Weight * Angle) * Side.inverse());
+    };
+    Bend(TEXT("Neck"), -10 + Rock + 15 * Brace);
+    Bend(TEXT("Head"), 9 - 8 * Brace);
+    Bend(TEXT("Tail1"), -64 * Tail - Wobble * 10);
+    Bend(TEXT("Tail2"), -23 * Tail);
+    Bend(TEXT("Tail3"), Tail * (12 + 12 * std::sin(Time * 6)));
+    for (int32 I = 0; I < 2; ++I)
+    {
+        const double Flutter = (I ? 1 : -1) * (5 * Wobble + 2 * std::sin(Time * 3));
+        const double Gather = 1 + .9 * Brace;
+        Bend(I ? TEXT("UpperArm_R") : TEXT("UpperArm_L"), 14 * Gather + Flutter);
+        Bend(I ? TEXT("Forearm_R") : TEXT("Forearm_L"), 13 * Gather - Flutter);
+        Bend(I ? TEXT("Cannon_F_R") : TEXT("Cannon_F_L"), -36 * Gather + Flutter);
+        Bend(I ? TEXT("Thigh_R") : TEXT("Thigh_L"), 18 * Gather - Flutter);
+        Bend(I ? TEXT("Gaskin_R") : TEXT("Gaskin_L"), -30 * Gather + Flutter);
+        Bend(I ? TEXT("Cannon_H_R") : TEXT("Cannon_H_L"), 19 * Gather - Flutter);
+    }
+    Visual->SetTurns(Layer, Turns);
+}
