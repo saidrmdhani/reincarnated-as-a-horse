@@ -45,6 +45,7 @@ private:
     float Stuck = 0;
     int32 Lane = 0;
     int32 CrossingPoint = 0;
+    int32 CrossingParkingSide = 0;
     bool bWadedFord = false;
     bool bCrossedHighSpan = false;
     void RideCrossing(AHorseRunner& Horse, APlayerController& Controller, float DeltaTime);

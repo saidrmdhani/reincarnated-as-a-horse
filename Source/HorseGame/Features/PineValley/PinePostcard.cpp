@@ -82,9 +82,11 @@ void UPineGuide::RideCrossing(AHorseRunner& Horse, APlayerController& Controller
         FordTrail[0], FordTrail[1], FordTrail[2], FordTrail[3], {-410, 1200}, FordTrail[5], FordTrail[6],
         HighTrail[10], HighTrail[9], HighTrail[8], HighTrail[7], {-400, 2700}, HighTrail[6], HighTrail[5],
         HighTrail[4], HighTrail[3], HighTrail[2], HighTrail[1], HighTrail[0], FordTrail[1],
-        FordTrail[0],
+        FordTrail[0], {-1550, 0},
     };
     const FVector At = Horse.GetActorLocation();
+    if (!CrossingParkingSide)
+        CrossingParkingSide = At.Y < 0 ? -1 : 1;
     const float Foot = At.Z - Horse.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
     if (FMath::Abs(At.X + 400) < 90 && Horse.GetCharacterMovement()->IsMovingOnGround())
     {
@@ -93,9 +95,14 @@ void UPineGuide::RideCrossing(AHorseRunner& Horse, APlayerController& Controller
     }
     if (CrossingPoint >= UE_ARRAY_COUNT(Points))
         return;
-    // Leave enough room at the shared finish for the second rider to return beside the first.
-    const float Arrival = CrossingPoint == UE_ARRAY_COUNT(Points) - 1 ? 215.f : 75.f;
-    if (FVector2D::Distance(FVector2D(At), Points[CrossingPoint]) < Arrival)
+    const auto Waypoint = [&] {
+        FVector2D Target = Points[CrossingPoint];
+        // Clear the shared return junction before parking on separate sides of the old trail.
+        if (CrossingPoint == UE_ARRAY_COUNT(Points) - 1)
+            Target.Y += 155 * CrossingParkingSide;
+        return Target;
+    };
+    if (FVector2D::Distance(FVector2D(At), Waypoint()) < 75)
     {
         if (bCapture)
         {
@@ -133,7 +140,7 @@ void UPineGuide::RideCrossing(AHorseRunner& Horse, APlayerController& Controller
         CrossingPoint = UE_ARRAY_COUNT(Points);
         return;
     }
-    const FVector Direction((Points[CrossingPoint] - FVector2D(At)).GetSafeNormal(), 0);
+    const FVector Direction((Waypoint() - FVector2D(At)).GetSafeNormal(), 0);
     const FRotator Target = Direction.Rotation();
     const FRotator Turn = FMath::RInterpConstantTo(Controller.GetControlRotation(), Target, DeltaTime, 160);
     Controller.SetControlRotation(Turn);
