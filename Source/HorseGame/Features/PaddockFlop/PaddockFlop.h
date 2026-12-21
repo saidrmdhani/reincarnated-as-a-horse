@@ -20,6 +20,30 @@ public:
 UENUM()
 enum class EPaddockPosture : uint8 { Standing, Limp, Tail, Towed, Braced };
 
+// Recovery generation and posture must reach an owner as one replication value.
+USTRUCT()
+struct FPaddockPostureState
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    EPaddockPosture Posture = EPaddockPosture::Standing;
+    UPROPERTY()
+    uint32 Recovery = 0;
+
+    bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
+    bool operator==(const FPaddockPostureState& Other) const
+    {
+        return Posture == Other.Posture && Recovery == Other.Recovery;
+    }
+};
+
+template<>
+struct TStructOpsTypeTraits<FPaddockPostureState> : public TStructOpsTypeTraitsBase2<FPaddockPostureState>
+{
+    enum { WithNetSerializer = true, WithIdenticalViaEquality = true };
+};
+
 // The capsule is the only moving body. Neither the spring arm nor a held prop inherits the roll.
 UCLASS()
 class UPaddockFlop : public UActorComponent
@@ -30,9 +54,9 @@ public:
     virtual void TickComponent(float Delta, ELevelTick Type, FActorComponentTickFunction* Tick) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-    bool IsDown() const { return Posture != EPaddockPosture::Standing; }
-    bool IsOffered() const { return Posture == EPaddockPosture::Tail; }
-    bool IsLaunchReady() const { return Posture == EPaddockPosture::Braced; }
+    bool IsDown() const { return Pose.Posture != EPaddockPosture::Standing; }
+    bool IsOffered() const { return Pose.Posture == EPaddockPosture::Tail; }
+    bool IsLaunchReady() const { return Pose.Posture == EPaddockPosture::Braced; }
     AHorseRunner* Holder() const;
 
     void RequestFlop();
@@ -47,8 +71,9 @@ public:
     void Rescue();
 
 private:
+    friend class FPaddockFlopRecovery;
     UPROPERTY(ReplicatedUsing=OnRep_Posture)
-    EPaddockPosture Posture = EPaddockPosture::Standing;
+    FPaddockPostureState Pose;
     UPROPERTY(Replicated)
     TObjectPtr<AHorseRunner> Puller;
     // Unreal normally predicts an autonomous character locally. The server drives it while limp.
@@ -60,13 +85,14 @@ private:
     UFUNCTION()
     void OnRep_Posture();
     UFUNCTION(Server, Reliable)
-    void ServerToggleFlop(uint32 Epoch, bool bClientSawDown);
+    void ServerToggleFlop(uint32 Epoch, uint32 Recovery, bool bClientSawDown);
     UFUNCTION(Server, Reliable)
-    void ServerPose(EPaddockPosture Wanted, uint32 Epoch);
+    void ServerPose(EPaddockPosture Wanted, uint32 Epoch, uint32 Recovery);
     UFUNCTION(Client, Reliable)
     void ClientRecovered(FVector_NetQuantize10 At, float Yaw);
 
     void Stand(AHorseRunner& Horse);
+    void ResetBody(bool bInvalidatePending);
     void Slide(AHorseRunner& Horse, float Delta);
     void Animate(AHorseRunner& Horse, float Delta);
 
