@@ -5,6 +5,7 @@ public class HorseGame : ModuleRules
     public HorseGame(ReadOnlyTargetRules Target) : base(Target)
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+        RuntimeDependencies.Add("$(ProjectDir)/Content/Features/Neigh/*.pcm", StagedFileType.UFS);
         PrivateDependencyModuleNames.AddRange(new[] { "Slate", "SlateCore", "ApplicationCore", "ProceduralMeshComponent", "PhysicsCore", "EngineSettings", "RenderCore", "RHI" });
         // Feature code includes shared headers by module-relative path, e.g. "Foundation/PastureFeature.h".
         PublicIncludePaths.Add(ModuleDirectory);
