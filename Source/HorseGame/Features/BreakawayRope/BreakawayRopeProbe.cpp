@@ -42,7 +42,7 @@ void UBreakawayRopeProbe::Ready_Implementation()
     }
     if (Horses.Num() != 2) return;
     Horses.Sort([](const AHorseRunner& A, const AHorseRunner& B) { return A.GetPlayerState()->GetPlayerId() < B.GetPlayerState()->GetPlayerId(); });
-    for (TActorIterator<APaddockToy> It(GetWorld()); It; ++It) return; // run with PaddockToys disabled
+    if (TActorIterator<APaddockToy>(GetWorld())) return; // run with PaddockToys disabled
     for (int32 I = 0; I < 2; ++I)
     {
         auto* Probe = Horses[I]->FindComponentByClass<UBreakawayRopeProbe>();
@@ -60,7 +60,7 @@ void UBreakawayRopeProbe::CheckRejection_Implementation()
 {
     auto* Rope = GetOwner()->FindComponentByClass<UBreakawayRopeComponent>();
     if (Role != 0 || !Rope || !Rope->HasPending()) return;
-    for (TActorIterator<ABreakawayRope> It(GetWorld()); It; ++It) return;
+    if (TActorIterator<ABreakawayRope>(GetWorld())) return;
     bRejected = true;
     GetOwner()->ForceNetUpdate();
 }

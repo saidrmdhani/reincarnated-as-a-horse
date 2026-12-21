@@ -67,9 +67,9 @@ void UTrialInteractionComponent::ServerUse_Implementation(uint32 Epoch)
     ClientFeedback(TEXT("Hold a barrel, bucket or apple first."));
 }
 
-void ATrialShelfObject::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const
+void ATrialShelfObject::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-    Super::GetLifetimeReplicatedProps(Out);
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ATrialShelfObject, Wearer);
     DOREPLIFETIME(ATrialShelfObject, bEaten);
     DOREPLIFETIME(ATrialShelfObject, bRecovering);

@@ -129,7 +129,7 @@ void UBreakawayRopeComponent::ServerSelect_Implementation(bool bSelf, uint32 Epo
     if (!Horse || Epoch != Paddock::Epoch(*Horse) || !Horse->IsPlayerControlled() || Paddock::Down(*Horse)) return;
     SyncEpoch(Epoch);
     // Exactly one rope in this experiment; this also rules out networks and loops.
-    for (TActorIterator<ABreakawayRope> It(GetWorld()); It; ++It)
+    if (TActorIterator<ABreakawayRope>(GetWorld()))
     {
         ClientFeedback(TEXT("The field already has a rope."));
         return;

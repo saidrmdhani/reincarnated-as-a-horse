@@ -321,8 +321,8 @@ void UPaddockMouth::UpdateHud()
         }
         else if (GetWorld()->GetTimeSeconds() < Until)
             Text = Message;
-        else if (const auto* Rope = GetOwner()->FindComponentByClass<UBreakawayRopeComponent>(); Rope && !Rope->Feedback().IsEmpty())
-            Text = Rope->Feedback();
+        else if (const auto* RopeNote = GetOwner()->FindComponentByClass<UBreakawayRopeComponent>(); RopeNote && !RopeNote->Feedback().IsEmpty())
+            Text = RopeNote->Feedback();
         else if (const auto* Trial = GetOwner()->FindComponentByClass<UTrialInteractionComponent>(); Trial && !Trial->Feedback().IsEmpty())
             Text = Trial->Feedback();
         else if (Body && Body->IsDown())

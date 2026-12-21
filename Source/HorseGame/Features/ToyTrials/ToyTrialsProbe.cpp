@@ -33,9 +33,9 @@ void UToyTrialsProbeFeature::HorseReady(AHorseRunner& Horse)
     }
 }
 
-void UToyTrialsProbe::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const
+void UToyTrialsProbe::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-    Super::GetLifetimeReplicatedProps(Out);
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(UToyTrialsProbe, Fixture);
 }
 
