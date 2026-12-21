@@ -21,7 +21,8 @@ if [ -z "${HORSE_GPU_LOCKED:-}" ]; then
 fi
 
 # Fail fast if another rendered Unreal client is contending for the GPU.
-if pgrep -af 'UnrealEditor.*-game' | grep -v -- '-nullrhi' >/dev/null 2>&1; then
+# Match the process name, not any command line that merely mentions it (a shell running this check did).
+if pgrep -a -x UnrealEditor | grep -- ' -game' | grep -v -- '-nullrhi' >/dev/null 2>&1; then
   echo "ERROR: Another rendered UnrealEditor client is running and will distort GPU frame times." >&2
   echo "Close or pause the active rendered client before running perf-check.sh (headless servers are fine)." >&2
   exit 2
