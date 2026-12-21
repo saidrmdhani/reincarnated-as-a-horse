@@ -267,7 +267,9 @@ inline Region refused(std::string why)
 inline constexpr double kRouteAhead = 6000;  // The route ends this far beyond the edge.
 inline constexpr double kStartBack = 6000;   // The nominal start: this far before the edge.
 inline constexpr double kStartSearch = 16000; // Starts are searched up to this far before the edge.
-inline constexpr double kLane = 200;         // The two starts stand this far either side of the track.
+inline constexpr double kLane = 200;         // Starts stand this far either side of the track.
+inline constexpr double kStartRowSpacing = 500;
+inline constexpr size_t kStartCount = 4;
 inline constexpr double kLaneClear = 100;    // Boulders keep at least this far beyond each lane.
 inline constexpr double kFlatRadius = 200;   // Footprint checked around a start.
 inline constexpr double kFlatRange = 30;     // Most relief allowed in it, cm.
@@ -363,20 +365,22 @@ inline Region regionAt(const planetground::Snapshot& snap, const Settings& setti
     const genfield::Field f = fieldFor(r);
     if (std::string e = genfield::validate(f); !e.empty())
         return r.error = e, r;
-    // Starts: both lanes flat and dry, searched back from the nominal start in 5 m steps.
+    // A pair of lanes at each row keeps four riders facing the route with room to move.
     if (r.ground->faceAt(-100, 0) != r.faces.a || r.ground->faceAt(100, 0) != r.faces.b)
         return r.error = "the chart does not cross from face a to face b at x = 0", r;
-    for (double x = -kStartBack; x >= -kStartSearch && r.starts.empty(); x -= 500)
+    for (double x = -kStartBack; x >= -kStartSearch && r.starts.size() < kStartCount; x -= kStartRowSpacing)
     {
         double za = 0, zb = 0;
-        if (flatAndDry(f, x, -kLane, &za) && flatAndDry(f, x, kLane, &zb) && r.ground->faceAt(x, 0) == r.faces.a)
-            r.starts = {{x, -kLane, za, 0}, {x, kLane, zb, 0}};
+        if (flatAndDry(f, x, -kLane, &za) && flatAndDry(f, x, kLane, &zb) && r.ground->faceAt(x, 0) == r.faces.a &&
+            checkRoute(f, x, r.starts.empty() ? kRouteAhead : r.starts.back().x).empty())
+        {
+            r.starts.push_back({x, -kLane, za, 0});
+            r.starts.push_back({x, kLane, zb, 0});
+        }
     }
-    if (r.starts.empty())
-        return r.error = "no flat, dry start for two riders within 160 m of the edge", r;
-    r.routeFrom = r.starts.front().x, r.routeTo = kRouteAhead;
-    if (std::string e = checkRoute(f, r.routeFrom, r.routeTo); !e.empty())
-        return r.error = e, r;
+    if (r.starts.size() != kStartCount)
+        return r.error = "no connected, flat, dry starts for four riders within 160 m of the edge", r;
+    r.routeFrom = r.starts.back().x, r.routeTo = kRouteAhead;
     return r;
 }
 

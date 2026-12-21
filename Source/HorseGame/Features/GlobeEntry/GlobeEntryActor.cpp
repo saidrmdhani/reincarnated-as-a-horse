@@ -3,7 +3,9 @@
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Features/GlobeEntry/GlobeEntryFord.h"
 #include "Features/GroundStreaming/GroundStreamingActor.h"
+#include "Features/StreamFord/StreamFordActor.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
@@ -27,6 +29,11 @@ GlobeEntryArt::FRequest GlobeEntryArt::FromCommandLine(const TCHAR* CommandLine)
     FParse::Value(CommandLine, TEXT("PlanetStep="), Step);
     FParse::Value(CommandLine, TEXT("GlobeRadiusKm="), RadiusKm);
     FParse::Value(CommandLine, TEXT("GlobeRelief="), Relief);
+    Request.bFord = FParse::Param(CommandLine, TEXT("GlobeFord"));
+    const StreamFordArt::FRequest FordOptions = StreamFordArt::FromCommandLine(CommandLine);
+    Request.bFordClosed = FordOptions.bClosed;
+    Request.Flood = FordOptions.Flood;
+    Request.FordShift = FordOptions.FordShift;
     S.seed = Seed;
     S.depth = FMath::Clamp(Depth, 1, 5); // Depth 5 holds 10,242 cells; more takes too long to simulate.
     S.step = FMath::Clamp(Step, 0, 2000);
@@ -47,19 +54,9 @@ GlobeEntryArt::FRequest GlobeEntryArt::FromCommandLine(const TCHAR* CommandLine)
     return Request;
 }
 
-globeentry::Start GlobeEntryArt::StartFor(const globeentry::Region& Region, int32 Slot)
+const globeentry::Start* GlobeEntryArt::StartFor(const globeentry::Region& Region, int32 Slot)
 {
-    if (Region.starts.size() < 2)
-        return {};
-    Slot = FMath::Max(Slot, 0);
-    globeentry::Start S = Region.starts[size_t(Slot % 2)];
-    if (Slot >= 2)
-    {
-        // Later riders queue behind the two checked starts, on the same lanes.
-        S.x -= 500 * (Slot / 2);
-        S.z = genfield::surfaceHeight(globeentry::fieldFor(Region), S.x, S.y);
-    }
-    return S;
+    return Slot >= 0 && size_t(Slot) < Region.starts.size() ? &Region.starts[size_t(Slot)] : nullptr;
 }
 
 namespace
@@ -72,6 +69,22 @@ UGlobeEntryFeature* GlobeEntryFeatureOf(const UWorld* World)
 constexpr double GlobeEntryFarRecentre = 15000; // cm the viewer may move before the far field follows.
 constexpr double GlobeEntryFarSnap = 5000;      // Far-field centres sit on a 50 m lattice.
 constexpr uint32 GlobeEntryAnchorId = 0x7fff0000u;
+constexpr double GlobeEntryStartLease = 15.0;
+constexpr double GlobeEntryStartRetry = 0.25;
+
+bool GlobeEntryStartOccupied(const UWorld& World, const AHorseRunner& Arriving, const globeentry::Start& Start)
+{
+    // A returning player may inherit a released slot while another horse is riding through it.
+    const FVector2D At(Start.x, Start.y);
+    for (TActorIterator<AHorseRunner> It(const_cast<UWorld*>(&World)); It; ++It)
+    {
+        const FVector Other = It->GetActorLocation();
+        if (*It != &Arriving && FMath::Abs(Other.Z - Start.z) < 250 &&
+            FVector2D::DistSquared(FVector2D(Other), At) < FMath::Square(350.0))
+            return true;
+    }
+    return false;
+}
 } // namespace
 
 // ---------------------------------------------------------------------------------------------
@@ -97,6 +110,11 @@ void AGlobeEntryRegion::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
     DOREPLIFETIME_CONDITION(AGlobeEntryRegion, Edge, COND_InitialOnly);
     DOREPLIFETIME_CONDITION(AGlobeEntryRegion, WorldDigest, COND_InitialOnly);
     DOREPLIFETIME_CONDITION(AGlobeEntryRegion, RegionDigest, COND_InitialOnly);
+    DOREPLIFETIME_CONDITION(AGlobeEntryRegion, bFord, COND_InitialOnly);
+    DOREPLIFETIME_CONDITION(AGlobeEntryRegion, bFordClosed, COND_InitialOnly);
+    DOREPLIFETIME_CONDITION(AGlobeEntryRegion, Flood, COND_InitialOnly);
+    DOREPLIFETIME_CONDITION(AGlobeEntryRegion, FordShift, COND_InitialOnly);
+    DOREPLIFETIME_CONDITION(AGlobeEntryRegion, FordDigest, COND_InitialOnly);
 }
 
 AGlobeEntryRegion* AGlobeEntryRegion::Find(const UWorld* World)
@@ -126,6 +144,10 @@ void AGlobeEntryRegion::Configure(const GlobeEntryArt::FRequest& Request)
     Step = S.step;
     RadiusMetres = S.scale.radiusMetres;
     Relief = S.scale.reliefScale;
+    bFord = Request.bFord;
+    bFordClosed = Request.bFordClosed;
+    Flood = Request.Flood;
+    FordShift = Request.FordShift;
     // The server simulates here, before the actor first replicates, because the region and the
     // digests go out in the initial bunch. That happens once at startup.
     const double Start = FPlatformTime::Seconds();
@@ -146,6 +168,12 @@ void AGlobeEntryRegion::Configure(const GlobeEntryArt::FRequest& Request)
         Cell = Simulated.Region.cell;
         Edge = Simulated.Region.edge;
         RegionDigest = uint64(globeentry::digest(Simulated.Region));
+        if (bFord)
+        {
+            Simulated.Ford = globeentry::buildFord(Simulated.Region, bFordClosed, Flood, FordShift);
+            if (Simulated.Ford.ground)
+                FordDigest = uint64(stream::digest(*Simulated.Ford.ground));
+        }
     }
     else
     {
@@ -186,12 +214,16 @@ void AGlobeEntryRegion::BeginPlay()
     // that captures only the numbers it needs, then rebuilds the server's region from cell and edge.
     const globeentry::Settings S = MakeSettings();
     const int32 C = Cell, E = Edge;
+    const bool bBuildFord = bFord, bClosed = bFordClosed;
+    const float WaterRise = Flood, Shift = FordShift;
     Simulation = UE::Tasks::Launch(
         UE_SOURCE_LOCATION,
-        [S, C, E] {
+        [S, C, E, bBuildFord, bClosed, WaterRise, Shift] {
             FPrepared Out;
             Out.Snap = planetground::simulate(S.seed, S.depth, S.step);
             Out.Region = globeentry::regionAt(Out.Snap, S, C, E);
+            if (bBuildFord && Out.Region.ok())
+                Out.Ford = globeentry::buildFord(Out.Region, bClosed, WaterRise, Shift);
             return Out;
         },
         UE::Tasks::ETaskPriority::BackgroundNormal);
@@ -202,6 +234,8 @@ void AGlobeEntryRegion::EndPlay(const EEndPlayReason::Type Reason)
     // Running tasks own copies of what they read; their results are dropped.
     Simulation = {};
     FarBuild = {};
+    if (WaterActor)
+        WaterActor->Destroy();
     Super::EndPlay(Reason);
 }
 
@@ -238,13 +272,29 @@ void AGlobeEntryRegion::Finish(FPrepared Prepared, double Seconds)
                MyWorld, MyRegion, WorldDigest, RegionDigest);
         return Feature->Refuse(TEXT("desync"));
     }
+    const auto& Carved = Prepared.Ford.ground;
+    if (bFord && (!Carved || FordDigest == 0))
+        return Feature->Refuse(FString::Printf(TEXT("ford unavailable: %s"), UTF8_TO_TCHAR(Prepared.Ford.error.c_str())));
+    if (Carved && bClient && uint64(stream::digest(*Carved)) != FordDigest)
+        return Feature->Refuse(TEXT("ford desync"));
+    if (Carved)
+    {
+        UE_LOG(LogTemp, Display, TEXT("GlobeEntry ford: %s, flood %.0f cm, digest %016llx on %s"),
+               Carved->design().fordClosed ? TEXT("closed") : TEXT("open"), Flood, FordDigest, bClient ? TEXT("client") : TEXT("server"));
+        if (Far)
+        {
+            WaterActor = GetWorld()->SpawnActor<AStreamWater>(AStreamWater::StaticClass(), FTransform::Identity);
+            if (WaterActor)
+                WaterActor->Build(Carved, Prepared.Ford.field);
+        }
+    }
     const globeentry::Region& R = Prepared.Region;
     UE_LOG(LogTemp, Display,
            TEXT("GlobeEntry region: cell %d (%.0f m, %.1f C, rain %.3f, %d upstream cells, drains to %d) on the edge from face %d to face %d; ")
                TEXT("starts (%.0f, %.0f, %.0f) and (%.0f, %.0f, %.0f); route x %.0f to %.0f"),
            R.cell, R.elevation, R.temperature, R.rain, R.area, R.down, R.faces.a, R.faces.b, R.starts[0].x, R.starts[0].y, R.starts[0].z,
            R.starts[1].x, R.starts[1].y, R.starts[1].z, R.routeFrom, R.routeTo);
-    Feature->Install(MoveTemp(Prepared.Region));
+    Feature->Install(MoveTemp(Prepared.Region), Carved);
 }
 
 void AGlobeEntryRegion::UpdateFar()
@@ -286,8 +336,11 @@ void AGlobeEntryRegion::UpdateFar()
     const double CX = FMath::RoundToDouble(Viewer.X / GlobeEntryFarSnap) * GlobeEntryFarSnap;
     const double CY = FMath::RoundToDouble(Viewer.Y / GlobeEntryFarSnap) * GlobeEntryFarSnap;
     std::shared_ptr<const globeentry::ChartGround> Ground = Feature->GetRegion().ground;
+    globeentry::FarSpec Spec;
+    if (const stream::Ground* Carved = Feature->GetFord())
+        Spec.sink = FMath::Max(Spec.sink, Ground->broadHeight(0, 0) - Carved->lowestBed() + 250);
     FarBuild = UE::Tasks::Launch(
-        UE_SOURCE_LOCATION, [Ground, CX, CY] { return globeentry::farField(*Ground, CX, CY); }, UE::Tasks::ETaskPriority::BackgroundLow);
+        UE_SOURCE_LOCATION, [Ground, CX, CY, Spec] { return globeentry::farField(*Ground, CX, CY, Spec); }, UE::Tasks::ETaskPriority::BackgroundLow);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -303,20 +356,15 @@ void UGlobeEntryRider::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(UGlobeEntryRider, Slot);
+    DOREPLIFETIME(UGlobeEntryRider, ReservationRevision);
     DOREPLIFETIME(UGlobeEntryRider, bPlaced);
 }
 
-void UGlobeEntryRider::BeginPlay()
+void UGlobeEntryRider::ServerGroundReady_Implementation(int32 ReadySlot, uint32 ReadyRevision)
 {
-    Super::BeginPlay();
-    if (GetOwner()->HasAuthority())
-        if (UGlobeEntryFeature* Feature = GlobeEntryFeatureOf(GetWorld()))
-            Slot = Feature->ClaimSlot();
-}
-
-void UGlobeEntryRider::ServerGroundReady_Implementation()
-{
-    bClientReady = true;
+    if (Slot != INDEX_NONE && Slot == ReadySlot && ReservationRevision == ReadyRevision &&
+        !bPlaced && GetWorld()->GetTimeSeconds() < ReservationExpires)
+        bClientReady = true;
 }
 
 void UGlobeEntryRider::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -326,9 +374,39 @@ void UGlobeEntryRider::TickComponent(float DeltaTime, ELevelTick TickType, FActo
     const UGlobeEntryFeature* Feature = GlobeEntryFeatureOf(GetWorld());
     const AGroundStreaming* Ground = AGroundStreaming::Find(GetWorld());
     const streaming::Streamer* Stream = Ground ? Ground->Streamer() : nullptr;
-    if (!Horse || bArrived || Slot == INDEX_NONE || !Feature || !Feature->IsReady() || !Stream)
+    if (!Horse || bArrived || !Feature || !Feature->IsReady())
         return;
-    const globeentry::Start Start = GlobeEntryArt::StartFor(Feature->GetRegion(), Slot);
+    if (Horse->HasAuthority() && !bPlaced)
+    {
+        const double Now = GetWorld()->GetTimeSeconds();
+        const auto* Start = GlobeEntryArt::StartFor(Feature->GetRegion(), Slot);
+        if (Start && (Now >= ReservationExpires || (bClientReady && GlobeEntryStartOccupied(*GetWorld(), *Horse, *Start))))
+        {
+            Slot = INDEX_NONE;
+            bClientReady = false;
+            NextReservationTry = Now + (Now >= ReservationExpires ? 1.0 : GlobeEntryStartRetry);
+        }
+        if (Slot == INDEX_NONE && Now >= NextReservationTry)
+        {
+            NextReservationTry = Now + GlobeEntryStartRetry;
+            Slot = Feature->AvailableStart(*Horse);
+            if (Slot != INDEX_NONE)
+            {
+                ++ReservationRevision;
+                ReservationExpires = Now + GlobeEntryStartLease;
+                bLoggedWaiting = false;
+            }
+            else if (!bLoggedWaiting)
+            {
+                UE_LOG(LogTemp, Display, TEXT("GlobeEntry: %s waits in Entry for a free start"), *Horse->GetName());
+                bLoggedWaiting = true;
+            }
+        }
+    }
+    const globeentry::Start* Reserved = GlobeEntryArt::StartFor(Feature->GetRegion(), Slot);
+    if (!Reserved || !Stream)
+        return;
+    const globeentry::Start& Start = *Reserved;
     if (bPlaced)
     {
         // bPlaced can reach a client a frame before the move does. Keep the start streamed (see the
@@ -342,17 +420,19 @@ void UGlobeEntryRider::TickComponent(float DeltaTime, ELevelTick TickType, FActo
     if (!Horse->HasAuthority())
     {
         // The owning client reports once it has collision at the start.
-        if (Horse->IsLocallyControlled() && !bReported)
+        if (Horse->IsLocallyControlled() && ReservationRevision &&
+            (ReportedSlot != Slot || ReportedRevision != ReservationRevision))
         {
-            bReported = true;
-            ServerGroundReady();
+            ReportedSlot = Slot;
+            ReportedRevision = ReservationRevision;
+            ServerGroundReady(Slot, ReservationRevision);
         }
         return;
     }
     // A listen server's own horse, or one no remote player controls, needs no report.
     if (const AController* Controller = Horse->GetController(); Controller && (!Controller->IsPlayerController() || Controller->IsLocalController()))
         bClientReady = true;
-    if (!bClientReady)
+    if (!bClientReady || GlobeEntryStartOccupied(*GetWorld(), *Horse, Start))
         return;
     const float Half = Horse->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
     const FRotator Facing(0, Start.yaw, 0);
@@ -387,7 +467,7 @@ void UGlobeEntryFeature::Initialize(FSubsystemCollectionBase& Collection)
     Source.Field = [this](genfield::Field& Out) {
         if (!IsReady())
             return false;
-        Out = globeentry::fieldFor(Region);
+        Out = StreamField;
         return true;
     };
     Source.Tune = [](streaming::Config& Config) { globeentry::tune(Config); };
@@ -397,11 +477,9 @@ void UGlobeEntryFeature::Initialize(FSubsystemCollectionBase& Collection)
         if (!IsReady())
             return;
         for (TActorIterator<AHorseRunner> It(GetWorld()); It; ++It)
-            if (const UGlobeEntryRider* Rider = It->FindComponentByClass<UGlobeEntryRider>(); Rider && !Rider->HasArrived() && Rider->Slot != INDEX_NONE)
-            {
-                const globeentry::Start S = GlobeEntryArt::StartFor(Region, Rider->Slot);
-                Riders.push_back({GlobeEntryAnchorId + uint32(Rider->Slot), S.x, S.y, 0, 0});
-            }
+            if (const UGlobeEntryRider* Rider = It->FindComponentByClass<UGlobeEntryRider>(); Rider && !Rider->HasArrived())
+                if (const globeentry::Start* S = GlobeEntryArt::StartFor(Region, Rider->Slot))
+                    Riders.push_back({GlobeEntryAnchorId + uint32(Rider->Slot), S->x, S->y, 0, 0});
     };
     Streaming->SetSource(MoveTemp(Source));
 }
@@ -432,15 +510,31 @@ void UGlobeEntryFeature::HorseReady(AHorseRunner& Horse)
     AddReplicatedComponent<UGlobeEntryRider>(Horse);
 }
 
-void UGlobeEntryFeature::Install(globeentry::Region InRegion)
+int32 UGlobeEntryFeature::AvailableStart(const AHorseRunner& Arriving) const
+{
+    TBitArray<> Reserved(false, int32(Region.starts.size()));
+    for (TActorIterator<AHorseRunner> It(GetWorld()); It; ++It)
+        if (const UGlobeEntryRider* Rider = It->FindComponentByClass<UGlobeEntryRider>(); Rider && Reserved.IsValidIndex(Rider->Slot))
+            Reserved[Rider->Slot] = true;
+    for (int32 Slot = 0; Slot < Reserved.Num(); ++Slot)
+        if (!Reserved[Slot] && !GlobeEntryStartOccupied(*GetWorld(), Arriving, Region.starts[size_t(Slot)]))
+            return Slot;
+    return INDEX_NONE;
+}
+
+void UGlobeEntryFeature::Install(globeentry::Region InRegion, std::shared_ptr<const stream::Ground> InFord)
 {
     Region = MoveTemp(InRegion);
+    Ford = MoveTemp(InFord);
+    StreamField = globeentry::fieldWithFord(Region, Ford);
     bRefused = false;
 }
 
 void UGlobeEntryFeature::Refuse(const FString& Why)
 {
     Region = {};
+    Ford.reset();
+    StreamField = {};
     Region.error = TCHAR_TO_UTF8(*Why);
     bRefused = true;
     UE_LOG(LogTemp, Warning, TEXT("GlobeEntry refused on this peer (%s): its ground will not stream"), *Why);
@@ -455,7 +549,7 @@ void UGlobeEntryFeature::LogReadout(const FVector& World) const
     }
     const globeentry::Region& R = Region;
     const planetground::Readout P = R.ground->readout(World.X, World.Y);
-    const genfield::Field Field = globeentry::fieldFor(R);
+    const genfield::Field& Field = StreamField;
     const genfield::Sample S = genfield::sample(Field, World.X, World.Y);
     const streaming::TileKey Key = streaming::tileAt(Field, World.X, World.Y);
     int32 Level = -1;

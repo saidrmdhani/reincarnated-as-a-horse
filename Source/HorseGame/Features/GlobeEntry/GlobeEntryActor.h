@@ -3,12 +3,14 @@
 #include "Components/ActorComponent.h"
 #include "CoreMinimal.h"
 #include "Features/GlobeEntry/GlobeEntry.h"
+#include "Features/StreamFord/StreamFord.h"
 #include "Foundation/PastureFeature.h"
 #include "GameFramework/Actor.h"
 #include "Tasks/Task.h"
 #include "GlobeEntryActor.generated.h"
 
 class AHorseRunner;
+class AStreamWater;
 class UProceduralMeshComponent;
 class UMaterialInterface;
 
@@ -22,11 +24,15 @@ struct FRequest
     globeentry::Settings Settings;
     int32 Cell = INDEX_NONE;
     int32 Edge = INDEX_NONE;
+    bool bFord = false;
+    bool bFordClosed = false;
+    float Flood = 0;
+    float FordShift = 0;
 };
 HORSEGAME_API FRequest FromCommandLine(const TCHAR* CommandLine);
 
-// The start a horse in this slot takes: the two checked starts, then pairs queued 5 m behind them.
-HORSEGAME_API globeentry::Start StartFor(const globeentry::Region& Region, int32 Slot);
+// The validated start reserved for this slot, or null if no start is assigned.
+HORSEGAME_API const globeentry::Start* StartFor(const globeentry::Region& Region, int32 Slot);
 } // namespace GlobeEntryArt
 
 // The chosen region, replicated once. The server simulates the snapshot, picks the region and
@@ -69,6 +75,16 @@ private:
     uint64 WorldDigest = 0;
     UPROPERTY(Replicated)
     uint64 RegionDigest = 0;
+    UPROPERTY(Replicated)
+    bool bFord = false;
+    UPROPERTY(Replicated)
+    bool bFordClosed = false;
+    UPROPERTY(Replicated)
+    float Flood = 0;
+    UPROPERTY(Replicated)
+    float FordShift = 0;
+    UPROPERTY(Replicated)
+    uint64 FordDigest = 0;
 
     // Client only: the far field around this player's horse, rebuilt on a background task when the
     // horse moves away from its centre. Visual only, no collision.
@@ -77,11 +93,14 @@ private:
 
     UPROPERTY()
     TObjectPtr<UMaterialInterface> Paint = nullptr;
+    UPROPERTY()
+    TObjectPtr<AStreamWater> WaterActor = nullptr;
 
     struct FPrepared
     {
         planetground::Snapshot Snap;
         globeentry::Region Region;
+        stream::Built Ford;
     };
     globeentry::Settings MakeSettings() const;
     void Finish(FPrepared Prepared, double Seconds);
@@ -103,20 +122,21 @@ class HORSEGAME_API UGlobeEntryRider : public UActorComponent
     GENERATED_BODY()
 public:
     UGlobeEntryRider();
-    virtual void BeginPlay() override;
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
     // Which start this horse takes, from 0. INDEX_NONE until the server assigns it.
     UPROPERTY(Replicated)
     int32 Slot = INDEX_NONE;
+    UPROPERTY(Replicated)
+    uint32 ReservationRevision = 0;
 
     // True once the server has moved the horse to its start.
     UPROPERTY(Replicated)
     bool bPlaced = false;
 
     UFUNCTION(Server, Reliable)
-    void ServerGroundReady();
+    void ServerGroundReady(int32 ReadySlot, uint32 ReadyRevision);
 
     // This peer has seen the horse at its start after the server placed it.
     bool HasArrived() const { return bArrived; }
@@ -124,7 +144,11 @@ public:
 private:
     bool bArrived = false;     // Every peer, local only.
     bool bClientReady = false; // Server: the owning client has ground at the start.
-    bool bReported = false;    // Owning client: ServerGroundReady sent.
+    bool bLoggedWaiting = false;
+    int32 ReportedSlot = INDEX_NONE;
+    uint32 ReportedRevision = 0;
+    double ReservationExpires = 0;
+    double NextReservationTry = 0;
 };
 
 // Opt-in: -PastureFeatures=GroundStreaming,GlobeEntry on the server and every client, on the
@@ -142,22 +166,24 @@ public:
     virtual void HorseReady(AHorseRunner& Horse) override;
 
     // Called by the region actor on each peer once it holds the region.
-    void Install(globeentry::Region InRegion);
+    void Install(globeentry::Region InRegion, std::shared_ptr<const stream::Ground> InFord);
     // Called instead of Install when this peer's world or region differs from the server's.
     void Refuse(const FString& Why);
 
     bool IsReady() const { return Region.ok() && Region.ground != nullptr; }
     bool IsRefused() const { return bRefused; }
     const globeentry::Region& GetRegion() const { return Region; }
+    const stream::Ground* GetFord() const { return Ford.get(); }
 
-    // Server: the next free start slot.
-    int32 ClaimSlot() { return NextSlot++; }
+    // Server: find a validated start that no live rider has reserved.
+    int32 AvailableStart(const AHorseRunner& Arriving) const;
 
     // Logs what the planet says at a world position: the developer readout.
     void LogReadout(const FVector& World) const;
 
 private:
     globeentry::Region Region;
+    genfield::Field StreamField;
+    std::shared_ptr<const stream::Ground> Ford;
     bool bRefused = false;
-    int32 NextSlot = 0;
 };

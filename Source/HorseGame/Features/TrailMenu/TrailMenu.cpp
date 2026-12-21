@@ -1,4 +1,5 @@
 #include "Features/TrailMenu/TrailMenu.h"
+#include "Algo/IndexOf.h"
 #include "Foundation/RidingInput.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -24,6 +25,7 @@
 #include "GameFramework/GameUserSettings.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "IPAddress.h"
 #include "Kismet/GameplayStatics.h"
@@ -40,6 +42,36 @@ const FLinearColor Lime(.63f, 1.f, .003f);
 const FLinearColor Dim(1, 1, 1, .62f);
 const FLinearColor Panel(0, .006f, .005f, .78f);
 constexpr double NoticeLife = 4.2, ChipLife = 12, JoinTimeout = 20;
+constexpr int32 FrameLimits[] = {30, 60, 120, 0};
+constexpr int32 DefaultFrameLimitIndex = 2;
+constexpr TCHAR GraphicsPrefs[] = TEXT("TrailMenu.Graphics");
+constexpr TCHAR HasFrameLimitChoice[] = TEXT("HasFrameLimitChoice");
+
+void ApplyFrameLimitDefault()
+{
+    auto* Settings = UGameUserSettings::GetGameUserSettings();
+    if (!Settings || !FApp::CanEverRender() || Settings->GetFrameRateLimit() > 0)
+        return;
+    bool bChoseLimit = false;
+    GConfig->GetBool(GraphicsPrefs, HasFrameLimitChoice, bChoseLimit, GGameUserSettingsIni);
+    if (bChoseLimit)
+        return;
+    // Older profiles saved Unreal's previous default of zero. Upgrade those without replacing
+    // an explicit Unlimited choice or a command-line performance override.
+    Settings->SetFrameRateLimit(FrameLimits[DefaultFrameLimitIndex]);
+    const IConsoleVariable* Limit = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS"));
+    if (Limit && (Limit->GetFlags() & ECVF_SetByMask) < ECVF_SetByCommandline)
+        GEngine->SetMaxFPS(Settings->GetFrameRateLimit());
+}
+
+void ChangeFrameLimit(UGameUserSettings& Settings, int32 Delta)
+{
+    const int32 Current = Algo::IndexOf(FrameLimits, FMath::RoundToInt(Settings.GetFrameRateLimit()));
+    const int32 Index = Current == INDEX_NONE ? DefaultFrameLimitIndex : Current;
+    const int32 Count = UE_ARRAY_COUNT(FrameLimits);
+    Settings.SetFrameRateLimit(FrameLimits[(Index + Delta + Count) % Count]);
+    GConfig->SetBool(GraphicsPrefs, HasFrameLimitChoice, true, GGameUserSettingsIni);
+}
 
 FExit& LastExit()
 {
@@ -279,6 +311,7 @@ class STrailMenu final : public SLeafWidget
             Add(TEXT("STAY"), EKind::Act);
             break;
         case EPage::Settings:
+            Add(TEXT("FPS LIMIT"), EKind::Field);
             Add(TEXT("VSYNC"), EKind::Field);
             Add(TEXT("SHADOWS"), EKind::Field);
             Add(TEXT("REDUCED MOTION"), EKind::Field);
@@ -390,13 +423,21 @@ class STrailMenu final : public SLeafWidget
         }
         else if (auto* Settings = UGameUserSettings::GetGameUserSettings())
         {
-            if (Id == TEXT("VSYNC"))
+            if (Id == TEXT("FPS LIMIT"))
+                TrailMenu::ChangeFrameLimit(*Settings, Delta);
+            else if (Id == TEXT("VSYNC"))
                 Settings->SetVSyncEnabled(!Settings->IsVSyncEnabled());
             else if (Id == TEXT("SHADOWS"))
                 Settings->SetShadowQuality((Settings->GetShadowQuality() + Delta + 5) % 5);
             else
                 return;
+            const IConsoleVariable* Limit = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS"));
+            const bool bKeepOverride = Id != TEXT("FPS LIMIT") && Limit &&
+                (Limit->GetFlags() & ECVF_SetByMask) >= ECVF_SetByCommandline;
+            const float PreviousLimit = bKeepOverride ? Limit->GetFloat() : 0.f;
             Settings->ApplyNonResolutionSettings();
+            if (bKeepOverride)
+                GEngine->SetMaxFPS(PreviousLimit);
             Settings->SaveSettings();
         }
         Message.Empty();
@@ -866,6 +907,11 @@ FString STrailMenu::RowText(const FRow& R) const
         return FString::Printf(TEXT("%.0f%%"), GameFeelFeedback::Strength() * 100.f);
     if (auto* Settings = UGameUserSettings::GetGameUserSettings())
     {
+        if (R.Id == TEXT("FPS LIMIT"))
+        {
+            const int32 Limit = FMath::RoundToInt(Settings->GetFrameRateLimit());
+            return Limit > 0 ? FString::Printf(TEXT("%d FPS"), Limit) : FString(TEXT("UNLIMITED"));
+        }
         if (R.Id == TEXT("VSYNC"))
             return Settings->IsVSyncEnabled() ? TEXT("ON") : TEXT("OFF");
         if (R.Id == TEXT("SHADOWS"))
@@ -1365,6 +1411,7 @@ void UTrailMenuFeature::Attach()
     if (!PC || !PC->IsLocalController() || !PC->GetPawn() || !PC->InputComponent || !GetWorld()->GetGameViewport())
         return;
     Player = PC;
+    TrailMenu::ApplyFrameLimitDefault();
     // The viewport survives client travel and may still be in the title screen input mode.
     PC->SetShowMouseCursor(false);
     PC->SetInputMode(FInputModeGameOnly());

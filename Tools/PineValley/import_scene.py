@@ -3,8 +3,10 @@ from pathlib import Path
 import unreal as u
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Weather"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "StreamFord"))
 import shading as sh  # noqa: E402
 import motion  # noqa: E402
+from apply_flow import apply_stream_flow  # noqa: E402
 
 root = "/Game/Features/PineValley"
 tools = u.AssetToolsHelpers.get_asset_tools()
@@ -57,17 +59,19 @@ def material(name, **props):
 
 
 # Shared live parameters: wind for everything that sways and up to four nearby hooves.
-mpc = tools.create_asset(
-    "Weather", root, u.MaterialParameterCollection, u.MaterialParameterCollectionFactoryNew()
-)
-vectors = []
-for key, value in motion.WEATHER_PARAMS:
-    param = u.CollectionVectorParameter()
-    param.set_editor_property("parameter_name", key)
-    param.set_editor_property("default_value", u.LinearColor(*value))
-    vectors.append(param)
-mpc.set_editor_property("vector_parameters", vectors)
-assets.save_loaded_asset(mpc, False)
+def create_weather_collection():
+    collection_asset = tools.create_asset(
+        "Weather", root, u.MaterialParameterCollection, u.MaterialParameterCollectionFactoryNew()
+    )
+    vectors = []
+    for key, value in motion.WEATHER_PARAMS:
+        param = u.CollectionVectorParameter()
+        param.set_editor_property("parameter_name", key)
+        param.set_editor_property("default_value", u.LinearColor(*value))
+        vectors.append(param)
+    collection_asset.set_editor_property("vector_parameters", vectors)
+    assets.save_loaded_asset(collection_asset, False)
+    return collection_asset
 
 
 def collection(mat, key, x=-900, y=0):
@@ -92,11 +96,7 @@ def paint(mat):
     return color, normal
 
 
-assert level.new_level(root + "/PineTrail")
-MESHES = ["Valley", "Grove", "Foliage", "Sails", "Clouds", "Current", "Water", "Leaves", "Birds", "Tuft", "Droplet", "Puff", "Ring", "Smoke"]
-# Import first. Building meshes while new shaders compile needs an editor window.
-imported = {}
-for name in MESHES:
+def import_mesh(name):
     task = u.AssetImportTask()
     task.filename = str(
         Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir()))
@@ -106,6 +106,7 @@ for name in MESHES:
     task.destination_path = root
     task.automated = True
     task.replace_existing = True
+    task.replace_existing_settings = True
     ui = u.FbxImportUI()
     ui.import_materials = False
     ui.import_textures = False
@@ -119,7 +120,30 @@ for name in MESHES:
     data.normal_import_method = u.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS
     task.options = ui
     tools.import_asset_tasks([task])
-    imported[name] = task.get_objects()[0]
+    return task.get_objects()[0]
+
+
+def update_crossing():
+    for name, material_name in [("Valley", "Paint"), ("Grove", "Paint"), ("Foliage", "Breeze")]:
+        mesh = import_mesh(name)
+        mesh.set_material(0, assets.load_asset(root + "/" + material_name))
+        mesh.get_editor_property("body_setup").set_editor_property(
+            "collision_trace_flag", u.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE
+        )
+        assert assets.save_loaded_asset(mesh, False), name
+    u.log("Pine Valley crossing meshes saved")
+
+
+_, switches, _ = u.SystemLibrary.parse_command_line(u.SystemLibrary.get_command_line())
+if any(switch.casefold() == "pinecrossingmeshes" for switch in switches):
+    update_crossing()
+    raise SystemExit(0)
+
+mpc = create_weather_collection()
+assert level.new_level(root + "/PineTrail")
+MESHES = ["Valley", "Grove", "Foliage", "Sails", "Clouds", "Current", "Water", "Leaves", "Birds", "Tuft", "Droplet", "Puff", "Ring", "Smoke"]
+# Import first. Building meshes while new shaders compile needs an editor window.
+imported = {name: import_mesh(name) for name in MESHES}
 # Painted surfaces share the Weather slice's shading: each family soaks, shines and holds snow in
 # its own way, and the stream banks carry a dark wet band just above the waterline.
 mat = material("Paint", tangent_space_normal=False)
@@ -243,6 +267,7 @@ wire(water, custom(water, "return 0.05 + Air.y * 0.12 + saturate(length(P - Cam)
                    {"Air": cp["Air"], "P": position, "Cam": npins["Cam"]}, u.CustomMaterialOutputType.CMOT_FLOAT1, y=450), P.MP_ROUGHNESS)
 wire(water, const(water, 0.9, -300, 510), P.MP_SPECULAR)
 wire(water, const(water, 1.03, -300, 570), P.MP_REFRACTION)
+apply_stream_flow(water)
 assets.save_loaded_asset(water, False)
 
 # Cut-paper clouds: cream where the sun reaches, sky blue underneath. Gathering weather turns them
@@ -347,7 +372,7 @@ meshes = {
 for name, surface in meshes.items():
     mesh = imported[name]
     mesh.set_material(0, surface)
-    if name == "Valley":
+    if name in ("Valley", "Grove", "Foliage"):
         mesh.get_editor_property("body_setup").set_editor_property(
             "collision_trace_flag", u.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE
         )

@@ -146,10 +146,12 @@ static void startsAreDryAndFlat()
         if (!r.ok())
             continue;
         const genfield::Field f = fieldFor(r);
-        CHECK(r.starts.size() == 2);
-        if (r.starts.size() != 2)
+        CHECK(r.starts.size() == kStartCount);
+        if (r.starts.size() != kStartCount)
             continue;
-        CHECK(std::hypot(r.starts[0].x - r.starts[1].x, r.starts[0].y - r.starts[1].y) >= 2 * kLane - 1);
+        for (size_t i = 0; i < r.starts.size(); ++i)
+            for (size_t j = 0; j < i; ++j)
+                CHECK(std::hypot(r.starts[i].x - r.starts[j].x, r.starts[i].y - r.starts[j].y) >= 2 * kLane);
         for (const Start& s : r.starts)
         {
             // Dry: well above the sea in the simulation itself, not only by the weight.

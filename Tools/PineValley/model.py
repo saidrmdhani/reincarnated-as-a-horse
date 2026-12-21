@@ -1,8 +1,11 @@
 """Build the valley in metres and export batches by collision policy."""
 
-import bpy, random
+import bpy, random, sys
 from math import sin, cos, pi
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import crossing
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 random.seed(461)
@@ -142,7 +145,7 @@ def block(x, y, z, w, d, h, c, tilt=0):
     face(b, c)
 
 
-def taper(x, y, z, w, t, h, c, n=7, rough=0.1):
+def taper(x, y, z, w, t, h, c, n=7, rough=0.1, emit=True):
     angles = [2 * pi * i / n for i in range(n)]
 
     def ring(rad, z):
@@ -156,20 +159,47 @@ def taper(x, y, z, w, t, h, c, n=7, rough=0.1):
         ]
 
     a, b = ring(w, z), ring(t, z + h)
-    strip(a, b, c)
-    face(a[::-1], c)
-    face(b, c)
+    if emit:
+        strip(a, b, c)
+        face(a[::-1], c)
+        face(b, c)
 
 
 def path(x):
     return 0 if x < 4 else 6 * sin((x - 4) * 0.095) ** 2
 
 
+def trail_sign(x, y, text, width, color):
+    z = 1.53
+    block(x, y, 0.77, 0.14, 0.14, 1.54, wood)
+    block(x, y, z, width, 0.13, 0.42, "663728")
+    block(x, y + 0.052, z - 0.17, width - 0.08, 0.035, 0.039, color)
+    # Bake the painted letters into the board batch, facing the rider coming from the fork.
+    font = bpy.data.curves.new(text, "FONT")
+    font.body = text
+    font.align_x = "CENTER"
+    font.size = 0.29
+    label = bpy.data.objects.new(text, font)
+    bpy.context.collection.objects.link(label)
+    mesh = label.to_mesh()
+    for poly in mesh.polygons:
+        face([(x - mesh.vertices[i].co.x, y + 0.071, z - 0.073 + mesh.vertices[i].co.y)
+              for i in poly.vertices], "ffe5ac")
+    label.to_mesh_clear()
+    bpy.data.objects.remove(label, do_unlink=True)
+    bpy.data.curves.remove(font)
+
+
 wood = "663728"
-# Stepped banks leave a channel under the deck.
-for x in [-39, 31]:
-    block(x, 0, -1, 64, 130, 2, "78a543")
+# Stepped banks leave a channel under the deck and a cut for the lower ford.
+for x, outside in [(-39, -40), (31, 32.5)]:
+    for start, end in [(-65, -16), (-8, 65)]:
+        block(x, (start + end) / 2, -1, 64, end - start, 2, "78a543")
+    inner = -10 if x < 0 else 2
+    block(outside, -12, -1, 2 * abs(inner - outside), 8, 2, "78a543")
 block(-4, 0, -1.5, 6, 130, 2, "b59a6a")
+crossing.draw_ford(face)
+crossing.draw_high_span(face, block)
 # Pebbles use their own draws so the forest keeps its layout.
 state = random.getstate()
 random.seed(17)
@@ -235,10 +265,11 @@ for i in range(640):
     ):
         continue
     h = r(4, 12)
+    clear = not crossing.near_route(x, y, 4.2)
     FAM = BARK
-    taper(x, y, -0.1, h * 0.036, h * 0.018, h * 0.66, wood)
+    taper(x, y, -0.1, h * 0.036, h * 0.018, h * 0.66, wood, emit=clear)
     FAM = None
-    trees.append((x, y, h))
+    trees.append((x, y, h, clear))
 # Broken snow lines follow the same ridges as the rock below.
 for i in range(32):
     a = i * 2 * pi / 32
@@ -272,11 +303,24 @@ for x in [-7, -1]:
         taper(x, y, 2.68, 0.42, 0.08, 0.27, "374455", 6)
         taper(x, y, 2.95, 0.075, 0.03, 0.16, "dfa342")
 # Frame the entrance with a pair of old firs.
-for x, y, h in [(-17, 5.6, 13), (-15, -5.9, 12), (-11, 6.3, 8), (-10, -8, 9)]:
+for x, y, h in [(-17, 5.6, 13), (-15, -5.9, 12), (-11, 6.3, 8), (-7.8, -6.1, 9)]:
     FAM = BARK
     taper(x, y, -0.1, 0.41, 0.14, h * 0.7, wood)
     FAM = None
-    trees.append((x, y, h))
+    trees.append((x, y, h, True))
+# The fork is framed with painted markers and the high span with two lamp posts.
+state = random.getstate()
+for x, y, color in [(-12.25, -2.45, "dfa342"), (-7.1, -9.5, "77d5cd"),
+                    (5.1, -6.3, "77d5cd"), (-16.5, -10.8, "dfa342"),
+                    (8.7, -12, "dfa342"), (-8.45, -29.15, "dfa342"), (0.5, -24.85, "dfa342")]:
+    z = crossing.high_deck(x) if y < -24 else 0
+    block(x, y, z + 0.76, 0.16, 0.16, 1.52, wood)
+    block(x, y, z + 1.13, 0.33, 0.33, 0.11, color)
+    block(x, y, z + 1.45, 0.25, 0.25, 0.31, "ffbc45")
+    taper(x, y, z + 1.61, 0.31, 0.07, 0.19, "374455", 6, 0.03)
+trail_sign(-8.55, -8.05, "FORD", 1.06, "77d5cd")
+trail_sign(-15.55, -11.05, "HIGH TRAIL", 1.77, "dfa342")
+random.setstate(state)
 # A mill above the hairpin gives the rider a bearing from either bank.
 state = random.getstate()
 taper(22, 0.6, 0, 2.5, 1.54, 8.6, "f1d89c", 12, 0.02)
@@ -303,7 +347,7 @@ random.setstate(state)
 export("Sails")
 
 
-def crown(x, y, z, w, h, color):
+def crown(x, y, z, w, h, color, emit=True):
     # Alternate tips and recesses in each whorl. Dark undersides catch the low sun.
     rim = []
     for i in range(16):
@@ -317,18 +361,19 @@ def crown(x, y, z, w, h, color):
             )
         )
     tip = (x + w * 0.08, y - w * 0.06, z + h)
-    for i in range(16):
-        face([rim[i - 1], rim[i], tip], color)
-        face([rim[i], rim[i - 1], (x, y, z + 0.13 * h)], "163e38")
+    if emit:
+        for i in range(16):
+            face([rim[i - 1], rim[i], tip], color)
+            face([rim[i], rim[i - 1], (x, y, z + 0.13 * h)], "163e38")
 
 
-def clump(x, y, z, w, h, c):
-    taper(x, y, z, w * 0.65, w, h * 0.54, c, 7, 0.18)
-    taper(x, y, z + h * 0.5, w, w * 0.36, h * 0.5, c, 7, 0.16)
+def clump(x, y, z, w, h, c, emit=True):
+    taper(x, y, z, w * 0.65, w, h * 0.54, c, 7, 0.18, emit)
+    taper(x, y, z + h * 0.5, w, w * 0.36, h * 0.5, c, 7, 0.16, emit)
 
 
-for x, y, h in trees:
-    if (x in [-11, -10]) or (abs(y) > 10 and r(0, 1) < 0.09):
+for x, y, h, emit in trees:
+    if (x in [-11, -7.8]) or (abs(y) > 10 and r(0, 1) < 0.09):
         for j in range(8):
             a = j * 2.4
             clump(
@@ -338,6 +383,7 @@ for x, y, h in trees:
                 h * 0.17,
                 h * 0.28,
                 pick(["e99424", "e77718", "f8be32", "f3ab22"]),
+                emit,
             )
         continue
     palette = pick(
@@ -348,7 +394,7 @@ for x, y, h in trees:
         ]
     )
     for j, c in enumerate(palette):
-        crown(x, y, h * (0.25 + j * 0.145), h * (0.215 - 0.032 * j), h * 0.355, c)
+        crown(x, y, h * (0.25 + j * 0.145), h * (0.215 - 0.032 * j), h * 0.355, c, emit)
 
 
 # Save crowns separately while the ground geometry is generated.
@@ -373,6 +419,8 @@ for x in range(-65, 60):
         ["a59f47", "c79751", "e8b775", "dba960", "e8b775", "c79751", "a59f47"]
     ):
         face([edge(x, i), edge(x + 1, i), edge(x + 1, i + 1), edge(x, i + 1)], c)
+for route, high in [(crossing.FORD, False), (crossing.HIGH, True)]:
+    crossing.draw_trail(face, route, high)
 for i in range(950):
     x = r(-32, 38)
     if -7.2 < x < -0.9:
@@ -421,8 +469,26 @@ for i in range(490):
         foliage = verts, faces, colors
         verts, faces, colors = ground
         w = r(0.19, 0.65)
-        clump(x, y, -0.08, w, w * 0.83, pick(["787779", "92918a", "767d76"]))
+        clump(x, y, -0.08, w, w * 0.83, pick(["787779", "92918a", "767d76"]),
+              not crossing.near_route(x, y, 2.8))
         verts, faces, colors = foliage
+state = random.getstate()
+random.seed(348)
+# Taller bank grasses and flowers in drifts. Open gaps leave both approaches readable.
+for x, y, color in [(-12.5, -17, "fcf3ce"), (-9.4, -16, "ae78ee"), (-12, -29.6, "ffd447"),
+                    (-15.5, -29.7, "ae78ee"), (0.6, -15, "ffd447"), (2, -23, "fcf3ce"),
+                    (4.8, -30.25, "ae78ee"), (8.5, -29.2, "ffd447"), (3, -8.3, "ae78ee")]:
+    for i in range(45):
+        a, b = x + r(-1.45, 1.45), y + r(-1.15, 1.15)
+        if crossing.near_route(a, b, 2.05) or -7.2 < a < -0.8:
+            continue
+        h = r(0.16, 0.51)
+        drift = r(0.08, 0.17)
+        face([(a - .065, b, 0), (a + .06, b, 0), (a + drift, b + .1, h)], "95b52f")
+        face([(a, b - .065, 0), (a, b + .06, 0), (a + drift, b + .1, h)], "50852b")
+        if i % 3 == 0:
+            taper(a + drift, b + .1, h - .035, .032, .091, .071, color, 5)
+random.setstate(state)
 export("Foliage")
 verts, faces, colors = ground
 for s in [-1, 1]:
@@ -432,7 +498,19 @@ for s in [-1, 1]:
             continue
         x = -4 + s * r(2.42, 3.25)
         w = r(0.26, 0.91)
-        clump(x, y, -0.58, w, w * 1.18, pick(["647679", "879193", "6c767a"]))
+        color = pick(["647679", "879193", "6c767a"])
+        clump(x, y, -0.58, w, w * 1.18, color, not crossing.near_route(x, y, 3.8))
+state = random.getstate()
+random.seed(881)
+# The stream exposes these broad shelves under the pines. All solid pieces stay off-path.
+for x, y, width, height in [(-8.8, -17.9, 1.7, 1.1), (-9.9, -18.4, 1.8, 1.5),
+                           (-8, -20, 1.4, 0.9), (1.8, -17, 1.7, 1.3),
+                           (2.35, -19.3, 2.05, 1.7), (0.1, -21, 1.25, 1.1),
+                           (-9.9, -30.7, 2.05, 1.8), (-12.4, -31, 1.35, 1.6),
+                           (2.6, -31.5, 2.1, 1.75), (4.9, -30.4, 1.6, 1.15)]:
+    taper(x, y, -0.12, width, width * 0.70, height, "647679", 7, 0.23)
+    taper(x, y, height - 0.13, width * 0.7, width * 0.62, 0.15, "879193", 7, 0.15)
+random.setstate(state)
 export("Grove")
 # A repeating ten-metre stretch allows the current to wrap outside both banks.
 for i in range(34):

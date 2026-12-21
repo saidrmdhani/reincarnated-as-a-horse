@@ -31,6 +31,7 @@ public:
     bool bStream = false;
     bool bShots = false;
     bool bCapture = true;
+    bool bCrossing = false;
     // Loop the route until the process exits.
     bool bRepeat = false;
 
@@ -43,5 +44,10 @@ private:
     FVector LastAt = FVector::ZeroVector;
     float Stuck = 0;
     int32 Lane = 0;
+    int32 CrossingPoint = 0;
+    int32 CrossingParkingSide = 0;
+    bool bWadedFord = false;
+    bool bCrossedHighSpan = false;
+    void RideCrossing(AHorseRunner& Horse, APlayerController& Controller, float DeltaTime);
     void Shoot(AHorseRunner& Horse, float T);
 };

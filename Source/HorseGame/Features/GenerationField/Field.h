@@ -62,6 +62,12 @@ struct Layout
 
 struct Sample;
 
+struct Rgb
+{
+    uint8_t r = 0, g = 0, b = 0;
+    bool operator==(const Rgb&) const = default;
+};
+
 // An outside source of ground, such as a planet snapshot (PlanetGround). When a Field has one, the
 // source supplies every height and weight, and the preset, runout and fixture features are unused.
 // Surfaces, colours and placement candidates still come from Field.h, so callers do not change.
@@ -71,6 +77,8 @@ struct Ground
     virtual ~Ground() = default;
     virtual double height(double x, double y) const = 0;               // World Z, cm.
     virtual void weights(double x, double y, Sample& out) const = 0;   // soil, wetness, path, exclusion.
+    virtual Rgb colour(double, double, Rgb base) const { return base; }
+    virtual bool allowsSolid(double, double, double) const { return true; }
 };
 
 struct Field
@@ -80,12 +88,6 @@ struct Field
     Preset preset = Preset::Hill;
     Layout layout;
     std::shared_ptr<const Ground> ground; // Optional. Null uses the preset.
-};
-
-struct Rgb
-{
-    uint8_t r = 0, g = 0, b = 0;
-    bool operator==(const Rgb&) const = default;
 };
 
 struct Sample
@@ -390,6 +392,12 @@ inline Rgb surfaceColour(const Sample& s, double faceNz = 1)
     return detail::paint(c.rgb[0], c.rgb[1], c.rgb[2]);
 }
 
+inline Rgb surfaceColour(const Field& f, double x, double y, double faceNz)
+{
+    const Rgb base = surfaceColour(sample(f, x, y), faceNz);
+    return f.ground ? f.ground->colour(x, y, base) : base;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Surfaces. Collision and rendering both use these triangles, so they cannot disagree.
 
@@ -512,8 +520,9 @@ inline Surface build(const Field& f, const Region& r, const std::vector<Occluder
         {
             const CornerPaint& corner = paintAt(p.x, p.y);
             const detail::Paint paint = detail::groundPaint(corner, n.z);
+            const Rgb base = detail::paint(paint.rgb[0], paint.rgb[1], paint.rgb[2]);
             out.vertices.push_back({float(p.x), float(p.y), float(p.z), float(n.x), float(n.y), float(n.z),
-                                    detail::paint(paint.rgb[0], paint.rgb[1], paint.rgb[2]), paint.family, float(paint.drain),
+                                    f.ground ? f.ground->colour(p.x, p.y, base) : base, paint.family, float(paint.drain),
                                     float(corner.contact)});
         }
     };

@@ -330,6 +330,36 @@ public:
         return m;
     }
 
+    genfield::Rgb colour(double x, double y, genfield::Rgb base) const override
+    {
+        if (Centre.outside(x, y, Reach + 400))
+            return base;
+        const Materials m = materials(x, y);
+        const double original = m.meadow + m.dirt;
+        // Match Pine Valley's gravel, wet silt and slate. Leave the approach's pale
+        // dirt colour in place where these three material weights fall away.
+        return genfield::detail::paint(
+            base.r * original + 194 * m.gravel + 116 * m.silt + 100 * m.stone,
+            base.g * original + 176 * m.gravel + 109 * m.silt + 118 * m.stone,
+            base.b * original + 138 * m.gravel + 98 * m.silt + 121 * m.stone);
+    }
+
+    bool allowsSolid(double x, double y, double radius) const override
+    {
+        const double trailMargin = D.trailHalfWidth + D.trailShoulder + radius;
+        for (const detail::Line* line : {&Main, &Raised})
+            if (!line->outside(x, y, trailMargin) && line->nearest(x, y).distance < trailMargin)
+                return false;
+        if (!Centre.outside(x, y, Reach + radius))
+        {
+            const Section bank = section(x, y);
+            const double waterReach = bank.halfWidth + (D.flood + 5) / bank.slope;
+            if (bank.distance < waterReach + radius)
+                return false;
+        }
+        return Base->allowsSolid(x, y, radius);
+    }
+
     Water water(double x, double y) const
     {
         Water w;
@@ -641,6 +671,13 @@ inline uint64_t digest(const Ground& g)
             const Water w = g.water(x, y);
             add(g.height(x, y));
             add(w.wet ? w.level : 0);
+            if (w.wet)
+            {
+                add(100 * w.currentX);
+                add(100 * w.currentY);
+                add(w.speed);
+                add(100 * w.foam);
+            }
         }
     return h;
 }
