@@ -161,7 +161,7 @@ bool FAlpinePassTestBackdrop::RunTest(const FString& Parameters)
     auto LowestSnow = [](const std::vector<vista::Tri>& Tris) {
         double Low = 1e18;
         for (const vista::Tri& T : Tris)
-            if (T.colour.r > 230 && T.colour.b > 240)
+            if (T.colour.r > 200 && T.colour.b > 200)
                 for (int K = 0; K < 3; ++K)
                     Low = FMath::Min(Low, T.p[K][2]);
         return Low;

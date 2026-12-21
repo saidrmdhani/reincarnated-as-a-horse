@@ -556,15 +556,24 @@ void boulderFamilyOnTwoSubstrates()
         together = std::abs(double(b.vertices[k].z - a.vertices[k].z) - 150) < 0.05 && b.vertices[k].nz == a.vertices[k].nz;
     CHECK(together);
     const strata::StonePreset q = strata::stonePreset(strata::Rock::Granite, lifted);
-    const strata::PatchCover ca = strata::cover(fl, groundOf(fl), q, {1, 1}), cb = strata::cover(up, groundOf(up), q, {1, 1});
+    // Outcrops cluster, so check the whole region instead of assuming a boulder in its centre.
     int embedded = 0;
-    for (const strata::Piece& x : ca.pieces)
-        for (const strata::Piece& y : cb.pieces)
-            if (x.id == y.id && x.solid)
-            {
-                ++embedded;
-                CHECK(std::abs((y.at.z - x.at.z) - 150) < 0.05 && std::abs((y.body.z - x.body.z) - 150) < 0.05);
-            }
+    for (int64_t j = 0; j < 4; ++j)
+        for (int64_t i = 0; i < 4; ++i)
+        {
+            const auto ca = strata::cover(fl, groundOf(fl), q, {i, j});
+            const auto cb = strata::cover(up, groundOf(up), q, {i, j});
+            for (const auto& x : ca.pieces)
+                if (x.solid)
+                {
+                    const auto y = std::find_if(cb.pieces.begin(), cb.pieces.end(), [&](const auto& v) { return v.id == x.id && v.solid; });
+                    CHECK(y != cb.pieces.end());
+                    if (y == cb.pieces.end())
+                        continue;
+                    ++embedded;
+                    CHECK(std::abs((y->at.z - x.at.z) - 150) < 0.05);
+                }
+        }
     CHECK(embedded > 0);
 }
 

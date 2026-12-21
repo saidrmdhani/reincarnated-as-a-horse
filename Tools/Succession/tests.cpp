@@ -290,7 +290,15 @@ void decayAndRegrowth()
         }
     expect(recruits > 0, "the gap recruits a new generation");
     // Fire in the scrub: resprouters come back from the base with their id; others char.
-    const auto scrubBefore = before.grow({3, 0}), scrubAfter = felled.grow({3, 0});
+    // The clustered grove on seed 81 puts living trees inside the burn radius.
+    auto scrub = [&](uint32_t season) {
+        auto field = f;
+        auto ledger = at(season);
+        field.seed = ledger.seed = 81;
+        succession::Grower grower(field, succession::stock(), succession::route(), ledger);
+        return grower.grow({3, 0});
+    };
+    const auto scrubBefore = scrub(5), scrubAfter = scrub(8);
     size_t standing = 0;
     for (const auto& t : scrubBefore.trees)
         standing += !t.deadwoodSite && succession::living(t.stage);

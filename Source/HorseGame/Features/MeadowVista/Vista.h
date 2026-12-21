@@ -296,9 +296,9 @@ inline std::vector<Tri> backdrop(uint64_t seed = 69, double sunAzimuth = afterno
             double snowLine = L.snowLo + (L.snowHi - L.snowLo) * r.uniform();
             const double ca = genfield::dm::cos(az), sa = genfield::dm::sin(az);
             const double px = dist * ca, py = dist * sa;
-            if (capLine)
-                snowLine = std::clamp(capLine(px, py, height), 0.2, 0.98);
             const double peak[3] = {px - sa * lean * base * stretch, py + ca * lean * base * stretch, height};
+            if (capLine)
+                snowLine = std::clamp(capLine(peak[0], peak[1], height), 0.2, 0.98);
             double foot[8][3], cap[8][3];
             const double spin = r.uniform() * 2 * kPi / facets;
             for (int j = 0; j < facets; ++j)
