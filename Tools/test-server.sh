@@ -32,6 +32,9 @@ case ",$features," in
         fi ;;
 esac
 case "$features" in
+    WarmRegions,WarmRegionsProbe) features="GenerationField,Succession,$features"; extra+=(-FieldPatches=4x1 -SuccessionNoSave) ;;
+    Upheaval,UpheavalProbe) features="GenerationField,$features" ;;
+    TidalCoast,TidalCoastProbe) features="GenerationField,$features"; extra+=(-FieldPatches=4x4 -TidalCoastAt=High -TidalCoastRate=0) ;;
     Succession,SuccessionProbe|Watercourse,WatercourseProbe) features="GenerationField,$features" ;;
 esac
 # The bridge probe breaks and rebuilds a fresh span. Keep it off the persistent ledger.
