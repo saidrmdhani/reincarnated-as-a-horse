@@ -70,19 +70,30 @@ and server takeoffs, then checks that both the menu and ignored movement input
 cancel a queued jump. It runs on dedicated and listen servers.
 
 The jump-reliability probe sends four separate ordinary presses, then two more
-under a test ceiling. Each press must be sampled once and yield exactly one
-takeoff and landing on both owner and server, including a later fresh press.
+under a test ceiling. Each sampled press must yield one owner jump request and
+exactly one authoritative takeoff and landing. It next samples a fresh edge
+while falling outside coyote time, observes the jump flag inactive before the
+owner's grounded buffered jump request, and checks exactly two server takeoffs and landings occurred
+for the starter and buffered presses together. A separate fresh press follows
+after a quiet 1.2-second window; a fresh press within the 0.1-second retry
+window remains untested.
+
 The ceiling clears the collision torso by 2 cm and the probe checks its trace
-on both peers and requires an early server landing. The `-JumpReliabilityServerEarly`
-variant intentionally leaves 15 cm clearance on a remote client while the
-server has 2 cm, exercising a possible earlier server landing; a listen host
-uses its authoritative 2 cm geometry. It logs each input edge and each local
-and server movement transition, counters, fixture clearance and observed
-movement-mode transitions during replay. `-JumpReliabilityCorrections` requests
-forced corrections and enables Unreal's correction logging on clients; inspect
-those logs for actual corrections. Random packet loss does not prove that a
-particular jump packet was dropped, and no replay-transition count proves that
-every correction caused a visible mode transition.
+on both peers and requires an early server landing. `-JumpReliabilityServerEarly`
+deliberately gives a remote owner 15 cm clearance while the server has 2 cm; a
+listen host uses its authoritative 2 cm geometry. This may exercise a server
+landing before its owner, but it does not establish that a retry-marked move
+arrived at the grounded server. Logs include each sampled edge, owner and server
+movement transitions, counters, ceiling clearance and mode transitions observed
+during replay. Local movement transitions are diagnostic observations: a
+correction can produce one outside the replay flag.
+
+`-JumpReliabilityCorrections` requests forced corrections, enables Unreal's
+correction logging and requires a remote owner to observe a pending correction.
+The probe reports when an unacknowledged jump move was present at that point;
+it cannot prove that particular move was replayed. A listen host cannot receive
+an owner correction. Random packet loss does not prove a particular jump packet
+was dropped.
 
 Correction replay uses each saved move's gait, steering and facing, then
 restores the current controls before the next move. The ledge probe checks that
