@@ -195,6 +195,13 @@ class STrailMenu final : public SLeafWidget
     {
         return Page == EPage::Join && !Message.IsEmpty() && Typed.IsEmpty();
     }
+#if !UE_BUILD_SHIPPING
+    bool JoinCorrectionState(const FString& Value, bool bError) const
+    {
+        return Page == EPage::Join && Typed == Value && (!Message.IsEmpty() == bError) &&
+               Rows.IsValidIndex(Selected) && Rows[Selected].Id == TEXT("TYPED");
+    }
+#endif
     void Failed(TrailMenu::EFailure Failure, const FString& Status)
     {
         FailCopy = TrailMenu::FailureCopy(Failure, Target, Status);
@@ -451,6 +458,8 @@ class STrailMenu final : public SLeafWidget
         if (Kind == TrailMenu::ETarget::Invalid)
         {
             Message = TEXT("THAT IS NEITHER A CODE NOR AN ADDRESS. TRY H7K 3QX OR 192.168.1.20:7777");
+            if (Page == EPage::Join)
+                Select(TEXT("TYPED"));
             return;
         }
         Target = Out;
@@ -712,15 +721,27 @@ class STrailMenu final : public SLeafWidget
         else if (Text)
         {
             if (Key == EKeys::BackSpace && !Text->IsEmpty())
+            {
                 Text->LeftChopInline(1);
-            if (Key == EKeys::Delete)
+                Message.Empty();
+            }
+            if (Key == EKeys::Delete && !Text->IsEmpty())
+            {
                 Text->Empty();
+                Message.Empty();
+            }
             if (Key == EKeys::V && Event.IsControlDown())
             {
+                const FString Previous = *Text;
+                const FString PreviousMessage = Message;
                 FString Paste;
                 FPlatformApplicationMisc::ClipboardPaste(Paste);
                 Text->Empty();
                 Type(Paste.TrimStartAndEnd());
+                if (*Text != Previous)
+                    Message.Empty();
+                else
+                    Message = PreviousMessage;
             }
         }
         return FReply::Handled();
@@ -979,28 +1000,31 @@ int32 STrailMenu::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRec
     auto Centre = [](float H, float Size) { return (H - 1.85f * Size) / 2; };
     auto Keys = [&](const FString& Text) { Label(55, 816, 20, Text); };
     // A paragraph that wraps before it leaves the dark wash. Returns the next free line.
-    auto Para = [&](float Y, float Size, const FString& Text, FLinearColor Color = FLinearColor::White)
+    auto Para = [&](float Y, float Size, const FString& Text, FLinearColor Color = FLinearColor::White, bool bBacked = false)
     {
         TArray<FString> Words;
         Text.ParseIntoArray(Words, TEXT(" "));
         FString Line;
+        const auto DrawLine = [&]()
+        {
+            if (bBacked)
+                Box(48, Y, FMath::Min(740.f, Width(Size, Line) + 24.f), Size * 1.8f, Panel);
+            Label(57, Y, Size, Line, Color);
+            Y += Size * 1.8f;
+        };
         for (const FString& Word : Words)
         {
             const FString Next = Line.IsEmpty() ? Word : Line + TEXT(" ") + Word;
             if (!Line.IsEmpty() && Width(Size, Next) > 720)
             {
-                Label(57, Y, Size, Line, Color);
-                Y += Size * 1.8f;
+                DrawLine();
                 Line = Word;
             }
             else
                 Line = Next;
         }
         if (!Line.IsEmpty())
-        {
-            Label(57, Y, Size, Line, Color);
-            Y += Size * 1.8f;
-        }
+            DrawLine();
         return Y;
     };
     auto Heading = [&](const FString& Text, const FString& Sub = FString())
@@ -1073,7 +1097,7 @@ int32 STrailMenu::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRec
         Heading(TEXT("JOIN FRIENDS"), FFieldRides::Get().Online()
                                           ? TEXT("GATE CODE OR ADDRESS      ASK THE HOST. A CODE LOOKS LIKE H7K 3QX")
                                           : TEXT("SERVER ADDRESS      ASK THE HOST. IT LOOKS LIKE 192.168.1.20:7777"));
-        Label(57, 480, 21, Message, Lime);
+        Para(480, 21, Message, Lime, true);
         Keys(TEXT("[ ENTER ]    RIDE OVER        [ CTRL V ]    PASTE        [ ESC ]    BACK"));
         break;
     case EPage::Riding:
@@ -2006,6 +2030,26 @@ void UTrailMenuFeature::RunJoinProbe()
                     PressKey(EKeys::Enter); // reject the empty address
                     if (!Menu || !Menu->RejectedAddress())
                         return;
+                    // A rejected action must leave the typed value editable without
+                    // navigating back from RIDE OVER, and editing clears the error.
+                    for (TCHAR C : FString(TEXT("BAD")))
+                        FSlateApplication::Get().ProcessKeyCharEvent(FCharacterEvent(C, FModifierKeysState(), 0, false));
+                    Menu->Select(TEXT("RIDE OVER"));
+                    PressKey(EKeys::Enter);
+                    if (!Menu->JoinCorrectionState(TEXT("BAD"), true))
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("TrailMenuJoinProbe FAIL: rejected address was not focused for correction"));
+                        FPlatformMisc::RequestExit(false);
+                        return;
+                    }
+                    PressKey(EKeys::BackSpace);
+                    if (!Menu->JoinCorrectionState(TEXT("BA"), false))
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("TrailMenuJoinProbe FAIL: editing a rejected address"));
+                        FPlatformMisc::RequestExit(false);
+                        return;
+                    }
+                    PressKey(EKeys::Delete);
                     int32 ProbePort = 19846;
                     FParse::Value(FCommandLine::Get(), TEXT("TrailProbePort="), ProbePort);
                     for (TCHAR C : FString::Printf(TEXT("127.0.0.1:%d"), ProbePort))
@@ -2329,6 +2373,15 @@ void UTrailMenuFeature::RunReview()
                     Shot(TEXT("TrailTitleClosed"));
                     break;
                 case 62:
+                    Page(EPage::Join);
+                    Menu->Type(TEXT("BAD"), true);
+                    Menu->Select(TEXT("RIDE OVER"));
+                    Menu->Activate();
+                    break;
+                case 63:
+                    Shot(TEXT("TrailJoinInvalid"));
+                    break;
+                case 64:
                     FPlatformMisc::RequestExit(false);
                     break;
                 default:
