@@ -342,10 +342,13 @@ bool FRidingJumpRetryCorrection::RunTest(const FString&)
     // This later move repeats the already-consumed jump bit while the rider
     // is falling, as the forgiven-input retry path can do. It is not a fresh
     // physical press and does not cause another takeoff in the local timeline.
-    Scene.Horse->StopJumping();
-    Scene.Horse->Jump();
+    const float BeforeRetryVelocity = Scene.Move->Velocity.Z;
+    Scene.Horse->ClearJumpInput(.01f);
+    Scene.Horse->ACharacter::Jump(); // same base call as the internal forgiveness retry
     Scene.Horse->CheckJumpInput(.01f);
-    if (!TestTrue(TEXT("The retry is still in the original airborne flight"), Scene.Move->IsFalling()))
+    if (!TestTrue(TEXT("The retry is still in the original airborne flight"),
+                  Scene.Move->IsFalling() && !Scene.Horse->bWasJumping && Scene.Horse->JumpCurrentCount == 1 &&
+                  FMath::IsNearlyEqual(Scene.Move->Velocity.Z, BeforeRetryVelocity)))
         return false;
     const auto Retry = Data->AllocateNewMove();
     Retry->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
@@ -464,6 +467,56 @@ bool FRidingRejectedDirectJumpCorrection::RunTest(const FString&)
     if (!TestTrue(TEXT("The fresh press was actually replayed"), Scene.Move->ClientUpdatePositionAfterServerUpdate()))
         return false;
     TestTrue(TEXT("A fresh direct press can jump when the corrected state makes it eligible"),
+             Scene.Move->IsFalling() && Scene.Move->Velocity.Z > 0);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingFreshDirectAfterJumpCorrection, "HorseGame.RideNaqeeb.FreshDirectAfterJumpCorrection", RidingFlags)
+bool FRidingFreshDirectAfterJumpCorrection::RunTest(const FString&)
+{
+    FRidingWorld Scene;
+    Scene.Move->Activate(true);
+    const FVector Ground = Scene.Horse->GetActorLocation();
+    const uint8 Walking = Scene.Move->PackNetworkMovementMode();
+    auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
+
+    ACharacter* Character = Scene.Horse;
+    Character->Jump();
+    Character->CheckJumpInput(.01f);
+    if (!TestTrue(TEXT("The first direct request took off"), Scene.Move->IsFalling() && Scene.Move->Velocity.Z > 0))
+        return false;
+    const auto Initial = Data->AllocateNewMove();
+    Initial->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    Initial->TimeStamp = 1.f;
+
+    // A second public Jump() call is a fresh request, even without an
+    // intervening StopJumping(); some features send one-shot direct calls.
+    Character->ClearJumpInput(.01f);
+    Character->Jump();
+    Character->CheckJumpInput(.01f);
+    if (!TestTrue(TEXT("The second direct request was rejected while airborne"),
+                  Scene.Move->IsFalling() && !Character->bWasJumping && Character->JumpCurrentCount == 1))
+        return false;
+    const auto FreshPress = Data->AllocateNewMove();
+    FreshPress->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    FreshPress->TimeStamp = 2.f;
+    if (!TestTrue(TEXT("The second direct request carries a jump flag"),
+                  !!(FreshPress->GetCompressedFlags() & FSavedMove_Character::FLAG_JumpPressed)))
+        return false;
+    Data->SavedMoves.Add(Initial);
+    Data->SavedMoves.Add(FreshPress);
+    Character->StopJumping();
+
+    Scene.Move->ClientAdjustPosition_Implementation(1.f, Ground, FVector::ZeroVector,
+        static_cast<FMovementBaseInterfaceData*>(nullptr), NAME_None, false, false,
+        Walking, TOptional<FRotator>());
+    if (!TestTrue(TEXT("The grounded correction retained only the second direct request"),
+                  Scene.Move->IsMovingOnGround() && Data->bUpdatePosition &&
+                  Data->SavedMoves.Num() == 1 && Data->SavedMoves[0] == FreshPress))
+        return false;
+    if (!TestTrue(TEXT("The second direct request was actually replayed"), Scene.Move->ClientUpdatePositionAfterServerUpdate()))
+        return false;
+    TestTrue(TEXT("A fresh direct request can jump after an earlier correction lands the horse"),
              Scene.Move->IsFalling() && Scene.Move->Velocity.Z > 0);
     return true;
 }
