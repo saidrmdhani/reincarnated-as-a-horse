@@ -1,0 +1,13 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "menuKeys": [
+    "V",
+    "Enter",
+    "Escape",
+    "Up",
+    "Down",
+    "BackSpace",
+    "Delete",
+    "LeftMouseButton"
+  ]
+}

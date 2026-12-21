@@ -1,5 +1,6 @@
 #include "Features/WoodlandCover/WoodlandCoverProbe.h"
 
+#include "Foundation/HorseRules.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -34,7 +35,7 @@ bool UWoodlandCoverProbe::Track(const AWoodlandCover& Woods, const AHorseRunner&
     const FVector At = Horse.GetActorLocation();
     const double Speed = Horse.GetVelocity().Size2D();
     const TArray<FVector>& Firs = Woods.LandmarkLocations();
-    const double Contact = WoodlandProbeTrunkRadius + 156.0 + WoodlandProbeContactSlack;
+    const double Contact = WoodlandProbeTrunkRadius + horse::headOnReach() + WoodlandProbeContactSlack;
     bool bPressed = false;
     for (int32 I = 0; I < Firs.Num(); ++I)
     {
@@ -137,7 +138,7 @@ void UWoodlandCoverProbe::Drive(AHorseRunner& Self, float DeltaTime)
         FCollisionQueryParams Query(TEXT("WoodlandCoverProbe"), false, &Self);
         FHitResult Hit;
         const bool bHit = GetWorld()->SweepSingleByChannel(Hit, From, To, FQuat::Identity, Capsule->GetCollisionObjectType(),
-                                                          FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(),
+                                                          FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), // lint-ok: capsule-as-body sweeps the movement capsule on purpose
                                                                                        Capsule->GetScaledCapsuleHalfHeight()),
                                                           Query);
         if (!bHit || Hit.GetActor() != Woods)

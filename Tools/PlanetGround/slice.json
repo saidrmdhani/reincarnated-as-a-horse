@@ -1,0 +1,32 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "probes": [
+    {
+      "features": [
+        "GenerationField",
+        "PlanetGround",
+        "BiomeRecipes",
+        "BiomeRecipesProbe"
+      ]
+    },
+    {
+      "features": [
+        "GenerationField",
+        "FieldMarkers",
+        "PlanetGround"
+      ],
+      "script": "Tools/PlanetGround/test-session.sh"
+    }
+  ],
+  "perf": [
+    {
+      "features": [
+        "GenerationField",
+        "PlanetGround",
+        "BiomeRecipes",
+        "BiomeRecipesProbe"
+      ],
+      "frames": 9000
+    }
+  ]
+}

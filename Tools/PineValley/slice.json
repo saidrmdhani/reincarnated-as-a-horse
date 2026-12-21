@@ -1,0 +1,12 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "probes": [],
+  "perf": [
+    {
+      "map": "/Game/Features/PineValley/PineTrail",
+      "features": [
+        "RideNaqeebProbe"
+      ]
+    }
+  ]
+}

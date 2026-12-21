@@ -1,0 +1,27 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "keys": [
+    "C"
+  ],
+  "reads": [
+    "W",
+    "D",
+    "One",
+    "Two",
+    "Four",
+    "SpaceBar"
+  ],
+  "probes": [
+    {
+      "features": [
+        "RideNaqeebProbe"
+      ],
+      "gate": true
+    },
+    {
+      "features": [
+        "RidingStressProbe"
+      ]
+    }
+  ]
+}

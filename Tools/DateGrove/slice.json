@@ -1,0 +1,25 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "keys": [
+    "T"
+  ],
+  "probes": [
+    {
+      "features": [
+        "DateGrove",
+        "DateGroveProbe"
+      ],
+      "passes": 2
+    }
+  ],
+  "perf": [
+    {
+      "map": "/Game/Features/PineValley/PineTrail",
+      "features": [
+        "DateGrove",
+        "DateGroveProbe"
+      ],
+      "frames": 11000
+    }
+  ]
+}

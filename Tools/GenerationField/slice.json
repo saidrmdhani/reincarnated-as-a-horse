@@ -1,0 +1,19 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "probes": [
+    {
+      "features": [
+        "GenerationField",
+        "GenerationFieldProbe"
+      ]
+    },
+    {
+      "features": [
+        "GenerationField",
+        "FieldMarkers",
+        "GenerationFieldProbe"
+      ],
+      "script": "Tools/GenerationField/test-session.sh"
+    }
+  ]
+}

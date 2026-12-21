@@ -12,6 +12,14 @@ csv_frames="${CSV_FRAMES:-6000}"
 max_fps="${MAX_FPS:-240}"
 min_seconds="${MIN_GAMEPLAY_SECONDS:-20}"
 
+# One rendered benchmark per machine: agents in other worktrees queue here instead of measuring
+# each other's frames. Exit 2 below means "not measured", never "passed".
+if [ -z "${HORSE_GPU_LOCKED:-}" ]; then
+  lock="${HORSE_LOCK_DIR:-${XDG_RUNTIME_DIR:-/tmp}/horse-locks}/gpu"
+  mkdir -p "$(dirname "$lock")"
+  HORSE_GPU_LOCKED=1 exec flock "$lock" "$0" "$@"
+fi
+
 # Fail fast if another rendered Unreal client is contending for the GPU.
 if pgrep -af 'UnrealEditor.*-game' | grep -v -- '-nullrhi' >/dev/null 2>&1; then
   echo "ERROR: Another rendered UnrealEditor client is running and will distort GPU frame times." >&2

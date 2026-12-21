@@ -15,7 +15,7 @@ public:
         Super::SetMoveFor(Character, Delta, Accel, Data);
         const auto* Horse = CastChecked<AHorseRunner>(Character);
         const int8 Turn = CastChecked<URidingMovement>(Horse->GetCharacterMovement())->Steering;
-        Inputs = (uint8(Horse->Gait) << 4) | (Turn < 0 ? FLAG_Custom_2 : Turn > 0 ? FLAG_Custom_3 : 0);
+        Inputs = horse::encodeInputs(horse::Gait(Horse->Gait), Turn);
     }
     virtual uint8 GetCompressedFlags() const override { return Super::GetCompressedFlags() | Inputs; }
 };
@@ -27,6 +27,10 @@ public:
     virtual FSavedMovePtr AllocateNewMove() override { return FSavedMovePtr(new FRidingMove); }
 };
 }
+
+static_assert(horse::kSteerLeft == FSavedMove_Character::FLAG_Custom_2 && horse::kSteerRight == FSavedMove_Character::FLAG_Custom_3 &&
+              (horse::kGaitMask << horse::kGaitShift) == (FSavedMove_Character::FLAG_Custom_0 | FSavedMove_Character::FLAG_Custom_1),
+              "horse::encodeInputs uses the four custom saved-move flags");
 
 URidingMovement::URidingMovement()
 {
@@ -43,8 +47,8 @@ FNetworkPredictionData_Client* URidingMovement::GetPredictionData_Client() const
 void URidingMovement::UpdateFromCompressedFlags(uint8 Flags)
 {
     Super::UpdateFromCompressedFlags(Flags);
-    Steering = int8(!!(Flags & FSavedMove_Character::FLAG_Custom_3)) - int8(!!(Flags & FSavedMove_Character::FLAG_Custom_2));
-    CastChecked<AHorseRunner>(CharacterOwner)->RequestGait(EHorseGait((Flags >> 4) & 3));
+    Steering = int8(horse::decodeSteering(Flags));
+    CastChecked<AHorseRunner>(CharacterOwner)->RequestGait(EHorseGait(horse::decodeGait(Flags)));
 }
 
 void URidingMovement::ReplicateMoveToServer(float Delta, const FVector& Input)
@@ -52,7 +56,7 @@ void URidingMovement::ReplicateMoveToServer(float Delta, const FVector& Input)
     // The engine advances the timestamp by the whole frame but clamps the simulated
     // move. Split a hitch before prediction so the server replays the same travel.
     const float Limit = GetPredictionData_Client_Character()->MaxMoveDeltaTime * CharacterOwner->GetActorTimeDilation();
-    const int32 Count = Limit > UE_SMALL_NUMBER ? FMath::Clamp(FMath::CeilToInt(Delta / Limit), 1, 8) : 1;
+    const int32 Count = horse::hitchSplits(Delta, Limit);
     for (int32 I = 0; I < Count && HasValidData(); ++I)
         Super::ReplicateMoveToServer(Delta / Count, Input);
 }
@@ -65,12 +69,12 @@ void URidingMovement::StartNewPhysics(float Delta, int32 Iterations)
         return Super::StartNewPhysics(Delta, Iterations);
 
     const FVector Input = Acceleration;
-    const int32 Steps = FMath::Clamp(FMath::CeilToInt(Delta * 240.f - 1.e-4f), 1, 120);
+    const int32 Steps = horse::substeps(Delta);
     const float Dt = Delta / Steps;
     for (int32 I = 0; I < Steps && HasValidData(); ++I)
     {
         if (Steering && !Input.IsNearlyZero())
-            Acceleration = FRotator(0, UpdatedComponent->GetComponentRotation().Yaw + Steering * 45., 0).Vector() * Input.Size();
+            Acceleration = FRotator(0, UpdatedComponent->GetComponentRotation().Yaw + Steering * double(horse::kSteerDeg), 0).Vector() * Input.Size();
         Super::StartNewPhysics(Dt, Iterations);
         if (HasValidData() && (IsMovingOnGround() || IsFalling()))
             Super::PhysicsRotation(Dt);
@@ -105,22 +109,25 @@ bool URidingMovement::MoveUpdatedComponentImpl(const FVector& Delta, const FQuat
         FVector Offset;
         FCollisionShape Shape;
     };
-    const FBodyPart Parts[] = {
-        {{0, 0, 46}, FCollisionShape::MakeBox(FVector{156, 42, 66})},
-        {{0, 0, -32}, FCollisionShape::MakeBox(FVector{85, 28, 10})}
-    };
+    // The parts and their sizes are horse::kBody (Foundation/HorseRules.h), shared with every probe.
+    FBodyPart Parts[UE_ARRAY_COUNT(horse::kBody)];
+    for (int32 I = 0; I < UE_ARRAY_COUNT(horse::kBody); ++I)
+    {
+        const horse::BodyPart& P = horse::kBody[I];
+        Parts[I] = {{0, 0, P.offsetZ}, FCollisionShape::MakeBox(FVector{P.ex, P.ey, P.ez})};
+    }
     FQuat Facing = Rotation;
     if (!Current.Equals(Rotation))
     {
         // Enclose every intermediate yaw, including arcs whose two endpoints
         // both clear a narrow post. A short pivot may back off a wall first.
         const double HalfAngle = .5 * Current.AngularDistance(Rotation);
-        const double Sine = FMath::Sin(HalfAngle);
         const FQuat Mid = FQuat::Slerp(Current, Rotation, .5);
         for (const FBodyPart& Part : Parts)
         {
             const FVector E = Part.Shape.GetBox();
-            const auto Bounds = FCollisionShape::MakeBox(FVector(E.X + Sine * E.Y, E.Y + Sine * E.X, E.Z));
+            const horse::Extents2 Swept = horse::sweptExtents(E.X, E.Y, HalfAngle);
+            const auto Bounds = FCollisionShape::MakeBox(FVector(Swept.x, Swept.y, E.Z));
             FVector Center = UpdatedComponent->GetComponentLocation() + Part.Offset;
             FHitResult Contact;
             if (GetWorld()->SweepSingleByChannel(Contact, Center, Center, Mid, ECC_Pawn, Bounds, Query, Response)

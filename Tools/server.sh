@@ -17,7 +17,11 @@ case "${1:-run}" in
       export LINUX_MULTIARCH_ROOT="$HOME/.local/share/ue59-ccache-sdk"
       flags+=(-NoUBA)
     fi
-    exec "$engine/Build/BatchFiles/Linux/Build.sh" ReincarnatedAsAHorseEditor Linux Development -Project="$project" -MaxParallelActions="$jobs" "${flags[@]}" ;;
+    # UBT allows one instance per machine and fails the others with ConflictingInstance. Every
+    # checkout and agent queues on the same lock instead (Tools/fast/slot.sh documents the slots).
+    lock="${HORSE_LOCK_DIR:-${XDG_RUNTIME_DIR:-/tmp}/horse-locks}/ubt"
+    mkdir -p "$(dirname "$lock")"
+    exec flock "$lock" "$engine/Build/BatchFiles/Linux/Build.sh" ReincarnatedAsAHorseEditor Linux Development -Project="$project" -MaxParallelActions="$jobs" "${flags[@]}" ;;
   run) exec "$engine/Binaries/Linux/UnrealEditor" "$project" "${MAP:-/Engine/Maps/Entry}" -server -FullStdOutLogOutput -ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False -nullrhi -nosound -unattended -stdout -NoSteam -port="${PORT:-7777}" -multihome="${BIND:-127.0.0.1}" "${@:2}" ;;
   join) exec "$engine/Binaries/Linux/UnrealEditor" "$project" "${2:-127.0.0.1:${PORT:-7777}}" -game -ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False -NoSteam "${@:3}" ;;
   *) echo "Usage: $0 build | reload | build-cold | run [flags] | join [host:port] [flags]" >&2; exit 2 ;;

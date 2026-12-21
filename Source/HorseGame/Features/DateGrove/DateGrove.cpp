@@ -1,5 +1,6 @@
 #include "Features/DateGrove/DateGrove.h"
 
+#include "Features/DateGrove/GroveRoute.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/BoxComponent.h"
 #include "Components/SceneComponent.h"
@@ -85,7 +86,7 @@ TOptional<FVector> ADateGrove::Spot(const FString& MapName)
         return FVector(600, -3200, 0);
     // Pine Valley's clearing at the far end of the trail.
     if (Map == TEXT("PineTrail"))
-        return FVector(5650, -480, 0);
+        return FVector(dategrove::kGroveInValley[0], dategrove::kGroveInValley[1], 0);
     return {};
 }
 

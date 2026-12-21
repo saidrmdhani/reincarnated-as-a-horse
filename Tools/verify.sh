@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Usage:
-#   ./Tools/verify.sh [--cold] [--no-build] [--perf|--no-perf] [--extra-probe "Feat Probe"]...
+#   ./Tools/verify.sh [--base origin/main] [--cold] [--no-build] [--no-perf]
+#       Default. Tools/check (native, ~1 s), then only the Unreal checks this change can affect
+#       (Tools/fast/plan.py), reusing every check whose inputs already passed anywhere.
+#   ./Tools/verify.sh --all [--cold] [--no-build] [--perf|--no-perf] [--extra-probe "Feat Probe"]...
+#       The previous fixed set: build, every unit test and the four gate probes.
 #   ./Tools/verify.sh --slice <UnitPrefix> [--probe "Feat Probe"]... [--cold] [--no-build] [--perf]
 #
-# Runs build once, then unit tests and multiplayer probes in parallel on distinct ports.
-# Prints a compact PASS/FAIL summary with timings and keeps full logs under build/verify-*.
+# Keeps full logs under build/verify-*.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -17,14 +20,21 @@ declare -a custom_probes=()
 declare -a extra_probes=()
 port_base="${PORT_BASE:-18100}"
 max_parallel="${VERIFY_JOBS:-4}"
+mode="affected"
+base="${HORSE_BASE:-origin/main}"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --cold) build_mode="build-cold" ;;
+    --all) mode="all" ;;
+    --base)
+      base="${2:?--base requires a git revision}"
+      shift ;;
     --no-build) skip_build=1 ;;
     --perf) perf_mode="force" ;;
     --no-perf) perf_mode="skip" ;;
     --slice)
+      mode="all"
       slice_mode=1
       slice_unit="${2:?--slice requires a unit test prefix, e.g. HorseGame.RideNaqeeb}"
       shift ;;
@@ -32,6 +42,7 @@ while [ "$#" -gt 0 ]; do
       custom_probes+=("${2:?--probe requires feature arguments, e.g. \"RailFixture RailJumpProbe\"}")
       shift ;;
     --extra-probe)
+      mode="all"
       extra_probes+=("${2:?--extra-probe requires feature arguments}")
       shift ;;
     --port-base)
@@ -41,7 +52,7 @@ while [ "$#" -gt 0 ]; do
       max_parallel="${2:?--jobs requires a concurrency limit}"
       shift ;;
     -h|--help)
-      sed -n '2,8p' "$0"
+      sed -n '2,11p' "$0"
       exit 0 ;;
     *)
       echo "Unknown option: $1" >&2
@@ -55,6 +66,24 @@ run_dir=$(mktemp -d build/verify-XXXXXX)
 t_start=$(date +%s)
 
 echo "Verify logs: $run_dir"
+
+if [ "$mode" = "affected" ]; then
+  ./Tools/check || { echo "VERIFY FAILED in the native tier ($(( $(date +%s) - t_start ))s)."; exit 1; }
+  python3 Tools/fast/plan.py --base "$base" --json "$run_dir/plan.json" --explain
+  ue_args=(--logs "$run_dir")
+  if [ "$build_mode" = "build-cold" ] && [ "$skip_build" -eq 0 ]; then
+    ./Tools/server.sh build-cold >"$run_dir/build.log" 2>&1 || { tail -n 40 "$run_dir/build.log"; exit 1; }
+    skip_build=1
+  fi
+  [ "$skip_build" -eq 1 ] && ue_args+=(--no-build)
+  [ "$perf_mode" = "skip" ] && ue_args+=(--no-perf)
+  if python3 Tools/fast/ue_checks.py "$run_dir/plan.json" "${ue_args[@]}"; then
+    echo "VERIFY PASSED in $(( $(date +%s) - t_start ))s ($run_dir)."
+    exit 0
+  fi
+  echo "VERIFY FAILED in $(( $(date +%s) - t_start ))s ($run_dir)."
+  exit 1
+fi
 
 if [ "$skip_build" -eq 0 ]; then
   tb0=$(date +%s)

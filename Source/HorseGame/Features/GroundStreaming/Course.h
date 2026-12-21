@@ -9,6 +9,8 @@
 //         (-2000, -4300). Its outer 1.5 m fades to the arena floor, and outside it the floor is
 //         the ground, so the streamer only streams inside the strip.
 #include "Features/GroundStreaming/GroundStreaming.h"
+#include "Foundation/HorseRules.h"
+#include "Foundation/ProbeRules.h"
 
 // Placement thresholds must round the same on every peer: no FMA contraction (DetMath.h).
 GENFIELD_EXACT_BEGIN
@@ -16,7 +18,7 @@ GENFIELD_EXACT_BEGIN
 namespace streamcourse
 {
 
-inline constexpr double kGallop = 772; // AHorseRunner gallop speed, cm/s.
+inline constexpr double kGallop = horse::speed(horse::Gait::Gallop); // cm/s
 inline constexpr double kStartX = -1800;
 
 inline genfield::Field field(uint64_t seed = 73)
@@ -55,6 +57,40 @@ inline streaming::Config config(bool server, int detailBias = 0)
 inline double pathY(const genfield::Field& f, double x)
 {
     return f.layout.originY + genfield::detail::pathCentre(f.layout, x - f.layout.originX);
+}
+
+// GroundStreamingProbe's route. Each rider rides a lane beside the path: out to its own end, back to
+// the middle to meet the other rider, on to the far end and home to the start, then up to the arena.
+inline constexpr double kProbeEndX = 4200, kProbeMiddleX = 200, kProbeHomeY = -1500, kProbeLane = 70, kProbeAhead = 250;
+inline constexpr int kProbeLegs = 6;
+
+// Where a rider on `leg` (side +1 rides east first, -1 west) steers from world X `atX`. Legs 1-4
+// follow the path's bends with a short lookahead instead of cutting straight between turnarounds,
+// which rode the horses over boulders beside the trail in #80.
+inline probe::Point probeAim(const genfield::Field& f, int leg, int side, double atX)
+{
+    const double lane = -side * kProbeLane;
+    auto onPath = [&](double x) { return probe::Point{x, pathY(f, x) + lane}; };
+    auto follow = [&](double goalX) { return probe::alongCurve([&](double x) { return pathY(f, x); }, atX, goalX, kProbeAhead, lane); };
+    switch (leg)
+    {
+    case 0: return onPath(kStartX);
+    case 1: return follow(side * kProbeEndX);
+    case 2: return follow(side * kProbeMiddleX);
+    case 3: return follow(-side * kProbeEndX);
+    case 4: return follow(kStartX);
+    default: return {kStartX, kProbeHomeY + side * 120};
+    }
+}
+
+// The leg's own end, where it counts as done (within 150 cm).
+inline probe::Point probeLegEnd(const genfield::Field& f, int leg, int side)
+{
+    const double lane = -side * kProbeLane;
+    const double x[] = {kStartX, side * kProbeEndX, side * kProbeMiddleX, -side * kProbeEndX, kStartX};
+    if (leg < 5)
+        return {x[leg], pathY(f, x[leg]) + lane};
+    return {kStartX, kProbeHomeY + side * 120};
 }
 
 // The boulder the test edit removes: in the tile where riders first ride onto the course, the one

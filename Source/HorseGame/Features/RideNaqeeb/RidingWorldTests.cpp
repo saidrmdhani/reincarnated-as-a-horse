@@ -1,3 +1,4 @@
+#include "Foundation/HorseRules.h"
 #include "Features/RideNaqeeb/RideNaqeeb.h"
 #include "Features/PineValley/ValleyMotion.h"
 #include "Foundation/RidingMovement.h"
@@ -324,7 +325,7 @@ bool FRideBodySweep::RunTest(const FString&)
             S.Horse->AddMovementInput(S.Horse->GetActorForwardVector());
             S.Move->TickComponent(1.f / Rate, LEVELTICK_All, &S.Move->PrimaryComponentTick);
             Furthest = FMath::Max(Furthest, S.Horse->GetActorLocation().X +
-                156 * FMath::Abs(S.Horse->GetActorForwardVector().X) + 42 * FMath::Abs(S.Horse->GetActorRightVector().X));
+                horse::reachAlong(S.Horse->GetActorForwardVector().X, S.Horse->GetActorRightVector().X));
         }
         TestTrue(TEXT("Whole torso clears the wall while pivoting"), Furthest <= 495.01);
         TestTrue(TEXT("Can still steer away"), S.Horse->GetActorLocation().X < 300);

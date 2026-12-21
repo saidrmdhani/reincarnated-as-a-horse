@@ -1,0 +1,18 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "probes": [
+    {
+      "features": [
+        "GroundStreaming",
+        "GroundStreamingProbe"
+      ]
+    },
+    {
+      "features": [
+        "GroundStreaming",
+        "GroundStreamingProbe"
+      ],
+      "script": "Tools/GroundStreaming/test-session.sh"
+    }
+  ]
+}

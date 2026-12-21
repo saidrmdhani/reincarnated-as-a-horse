@@ -1,0 +1,47 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "keys": [
+    "H",
+    "J",
+    "K",
+    "L"
+  ],
+  "menuKeys": [
+    "R",
+    "Enter",
+    "Escape",
+    "Up",
+    "Down",
+    "Left",
+    "Right",
+    "BackSpace",
+    "Delete",
+    "LeftMouseButton"
+  ],
+  "probes": [
+    {
+      "features": [
+        "HorseStyles",
+        "HorseStylesProbe"
+      ]
+    },
+    {
+      "features": [
+        "HorseLookProbe"
+      ]
+    },
+    {
+      "features": [
+        "HorseLookRefusalProbe"
+      ],
+      "passes": 2
+    },
+    {
+      "features": [
+        "HorseStyles",
+        "HorseStylesProbe"
+      ],
+      "script": "Tools/HorseStyles/test-session.sh"
+    }
+  ]
+}

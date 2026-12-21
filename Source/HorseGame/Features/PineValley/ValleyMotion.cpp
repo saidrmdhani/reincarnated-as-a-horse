@@ -1,4 +1,5 @@
 #include "Features/PineValley/ValleyMotion.h"
+#include "Features/PineValley/ValleyLayout.h"
 #include "Features/PineValley/HoofSpray.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -57,25 +58,23 @@ void InstallCollision(UWorld& World)
 
 float TrailY(float X)
 {
-    const float Metres = X / 100.f;
-    return Metres < 4 ? 0 : -600.f * FMath::Square(FMath::Sin((Metres - 4) * 0.095f));
+    return pinevalley::trailY(X);
 }
 
 bool InStream(const FVector& Location)
 {
-    return Location.X > -700 && Location.X < -100;
+    return Location.X > pinevalley::kStreamFrom && Location.X < pinevalley::kStreamTo;
 }
 
 TArray<FTransform> MeadowTufts()
 {
-    const FVector2D Buildings[] = {{1700, 500}, {3000, -1300}, {-3600, -600}, {2200, -60}};
     FRandomStream Random(461);
     TArray<FTransform> Tufts;
     auto Place = [&](float X, float Y) {
-        if (FMath::Abs(Y - TrailY(X)) < 250 || (X > -760 && X < -40))
+        if (FMath::Abs(Y - TrailY(X)) < pinevalley::kTrailClear || (X > -760 && X < -40))
             return;
-        for (const FVector2D& B : Buildings)
-            if (FVector2D::DistSquared(B, {X, Y}) < FMath::Square(450))
+        for (const pinevalley::Building& B : pinevalley::kBuildings)
+            if (FVector2D::DistSquared(FVector2D(B.x, B.y), {X, Y}) < FMath::Square(pinevalley::kBuildingClear))
                 return;
         const float Scale = Random.FRandRange(0.7f, 1.45f);
         Tufts.Emplace(FRotator(0, Random.FRandRange(0, 360), 0), FVector(X, Y, -2), FVector(Scale));

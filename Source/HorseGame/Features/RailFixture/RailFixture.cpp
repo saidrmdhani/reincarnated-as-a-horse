@@ -20,19 +20,9 @@ FVector PastureRail::ToRailSpace(const FTransform& Rail, const FVector& World)
 
 TOptional<FVector2f> PastureRail::TakeoffWindow(float Speed, float JumpZVelocity, float GravityZ, float CapsuleRadius, float Margin)
 {
-    // Capsule bottom height h(t) = JumpZVelocity t + GravityZ t^2 / 2 stays above the rail between t1 and t2.
-    const float A = GravityZ / 2, B = JumpZVelocity, C = -(Height + Margin);
-    const float Discriminant = B * B - 4 * A * C;
-    if (GravityZ >= 0 || Discriminant <= 0)
-        return {};
-    const float T1 = (-B + FMath::Sqrt(Discriminant)) / (2 * A);
-    const float T2 = (-B - FMath::Sqrt(Discriminant)) / (2 * A);
-    // The capsule must not reach the near face before t1 and must pass the far face by t2.
-    const float Reach = Thickness / 2 + CapsuleRadius;
-    const FVector2f Window(Reach - Speed * T2, -Reach - Speed * T1);
-    if (Window.X > Window.Y)
-        return {};
-    return Window;
+    if (const auto W = rail::takeoffWindow(Speed, JumpZVelocity, GravityZ, CapsuleRadius, Margin))
+        return FVector2f(W->earliest, W->latest);
+    return {};
 }
 
 ARailFixture::ARailFixture()
@@ -102,7 +92,7 @@ void URailJumpProbe::Drive(AHorseRunner& Self, float DeltaTime)
     }
     const auto* Movement = Self.GetCharacterMovement();
     const auto Window = PastureRail::TakeoffWindow(AHorseRunner::GaitSpeed(EHorseGait::Gallop), Movement->JumpZVelocity,
-                                                   Movement->GetGravityZ(), Self.GetCapsuleComponent()->GetScaledCapsuleRadius(), 5);
+                                                   Movement->GetGravityZ(), Self.GetCapsuleComponent()->GetScaledCapsuleRadius(), 5); // lint-ok: capsule-as-body jump clearance is the capsule's; Foundation bodyClearsRailInsideCapsuleWindow covers the boxes
     if (!Window)
         return Fail(TEXT("the current jump cannot clear the rail at a gallop"));
     if (JumpedAt < 0 && Local.X >= (Window->X + Window->Y) / 2)

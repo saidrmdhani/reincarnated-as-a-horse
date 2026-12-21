@@ -1,5 +1,6 @@
 #include "Features/RockCover/RockCoverActor.h"
 
+#include "Foundation/HorseRules.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -286,7 +287,8 @@ bool URockCoverProbe::Stopped(const AHorseRunner& Horse, const rocks::Stone& Bou
 {
     const double Distance = FVector2D::Distance(FVector2D(Horse.GetActorLocation()), FVector2D(Boulder.x, Boulder.y));
     Closest = FMath::Min(Closest, Distance);
-    const double Contact = Boulder.footprint.radius + Horse.GetCapsuleComponent()->GetScaledCapsuleRadius();
+    // Where the body (or capsule) first meets the boulder's collision sphere, as CollisionTransform places it.
+    const double Contact = horse::sphereContact(Boulder.footprint.radius, Boulder.footprint.height - Boulder.footprint.radius);
     const bool bStill = Distance < Contact + 30 && Horse.GetVelocity().Size2D() < 60;
     StillFor = bStill ? StillFor + DeltaTime : 0;
     return StillFor > 0.4f;

@@ -1,0 +1,14 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "reads": [
+    "SpaceBar"
+  ],
+  "probes": [
+    {
+      "features": [
+        "SpinJumpProbe"
+      ],
+      "passes": 2
+    }
+  ]
+}

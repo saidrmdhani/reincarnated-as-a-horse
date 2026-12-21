@@ -29,13 +29,24 @@ for client in one two; do
 done
 # These probes report independent outcomes on the driven and observed horses.
 # A peer can pass before the local server-refusal check even starts.
+# How many PASS lines each probe owes comes from its slice's manifest ("passes" in Tools/<Slice>/slice.json),
+# so a new slice never edits this script.
+declare -A passes=()
+while read -r name count; do passes[$name]=$count; done < <(python3 - <<'PY'
+import glob, json
+for path in glob.glob("Tools/*/slice.json"):
+    for probe in json.load(open(path)).get("probes", []):
+        for feature in probe.get("features", []):
+            if feature.endswith("Probe"):
+                print(feature, probe.get("passes", 1))
+PY
+)
 passed() {
     local log=$1 feature required
     shift
     for feature in "$@"; do
         case "$feature" in
-            SpinJumpProbe|HorseLookRefusalProbe|DateGroveProbe) required=2 ;;
-            *Probe) required=1 ;;
+            *Probe) required=${passes[$feature]:-1} ;;
             *) continue ;;
         esac
         [[ $(grep -aFc "PastureProbe PASS $feature:" "$log") -ge $required ]] || return 1

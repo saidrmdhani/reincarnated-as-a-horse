@@ -4,7 +4,7 @@
 #include "EngineUtils.h"
 #include "Features/DateGrove/DateGrove.h"
 #include "Features/RideNaqeeb/RideNaqeeb.h"
-#include "Features/PineValley/ValleyMotion.h"
+#include "Features/DateGrove/GroveRoute.h"
 #include "Pasture.h"
 
 namespace
@@ -56,11 +56,10 @@ void UDateGroveProbe::Drive(AHorseRunner& Self, float DeltaTime)
     {
         // Follow the bridge and trail through the cabins before lining up in the clearing.
         const FVector At = Self.GetActorLocation();
-        if (GetWorld()->GetMapName() == TEXT("PineTrail") && At.X < Tray.X - 1100)
+        const auto Aim = GetWorld()->GetMapName() == TEXT("PineTrail") ? dategrove::valleyAim(At.X, Tray.X, Side.Y > 0) : std::nullopt;
+        if (Aim)
         {
-            const float Ahead = float(At.X) + 480.f;
-            const float Lane = Side.Y > 0 ? 85.f : -85.f;
-            Self.AddMovementInput((FVector(Ahead, PineValley::TrailY(Ahead) + Lane, 0) - At).GetSafeNormal2D());
+            Self.AddMovementInput((FVector(Aim->x, Aim->y, 0) - At).GetSafeNormal2D());
             if (Waited > 25)
                 Fail(FString::Printf(TEXT("stuck on the trail at %s"), *At.ToString()));
             return;
