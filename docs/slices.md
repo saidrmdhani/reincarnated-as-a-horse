@@ -48,6 +48,7 @@ Check existing bindings before choosing an input. Coordinate new shared bindings
 | H, J, K, L | Horse styles (wardrobe slots) |
 | E, Q, R | Place a rail (place, remove, rotate) |
 | T | Date grove (eat a date) |
+| F | Bridge span (build, repair) |
 | Esc, Tab, I | Trail menu (menu, herd, invite) |
 
 ## Attach to the game
