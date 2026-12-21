@@ -543,6 +543,13 @@ bool FRideObstruction::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRideLandingWindow, "HorseGame.RideNaqeeb.LandingWindow", RidingFlags)
 bool FRideLandingWindow::RunTest(const FString&)
 {
+    {
+        FRidingJumpBuffer Buffer;
+        TestFalse(TEXT("Airborne press waits for landing"), Buffer.Consume(true, false, .01f));
+        TestFalse(TEXT("Suppressed input cancels a queued jump"), Buffer.Consume(false, false, .01f, false));
+        TestFalse(TEXT("Cancelled jump does not fire when controls return"), Buffer.Consume(false, true, .01f));
+        TestTrue(TEXT("A new press works after controls return"), Buffer.Consume(true, true, .01f));
+    }
     for (bool Hitch : {false, true})
     {
         FRidingWorld S;

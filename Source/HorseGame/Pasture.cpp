@@ -227,8 +227,8 @@ void AHorseRunner::Tick(float DeltaSeconds)
     Movement->FaceController = Mouse && Input.Facing;
     if (bReleaseBufferedJump)
     {
-        CoyoteInputRepeat = FMath::Max(0.f, CoyoteInputRepeat - DeltaSeconds);
-        if (Active && CoyoteInputRepeat > 0 && Movement->IsFalling())
+        ForgivenJumpRepeat = FMath::Max(0.f, ForgivenJumpRepeat - DeltaSeconds);
+        if (Active && ForgivenJumpRepeat > 0 && Movement->IsFalling())
             Jump();
         else
         {
@@ -237,13 +237,14 @@ void AHorseRunner::Tick(float DeltaSeconds)
         }
     }
     const bool bCoyote = Movement->CanUseCoyoteJump();
-    if (JumpBuffer.Consume(Active && PC->WasInputKeyJustPressed(EKeys::SpaceBar),
-                           Movement->IsMovingOnGround() || bCoyote, DeltaSeconds))
+    const bool bJumpPressed = Active && PC->WasInputKeyJustPressed(EKeys::SpaceBar);
+    if (JumpBuffer.Consume(bJumpPressed,
+                           Movement->IsMovingOnGround() || bCoyote, DeltaSeconds, Active))
     {
         Jump();
         bReleaseBufferedJump = true;
-        // Keep the jump flag in several predicted moves. A single lost movement
-        // packet must not erase a short, otherwise valid late jump.
-        CoyoteInputRepeat = bCoyote ? .1f : 0.f;
+        // Repeat forgiven inputs in several predicted moves so a lost packet or
+        // a small server/client landing discrepancy does not erase the jump.
+        ForgivenJumpRepeat = bCoyote || !bJumpPressed ? .1f : 0.f;
     }
 }

@@ -39,8 +39,13 @@ struct FRidingJumpBuffer
     // A press is sampled after this frame's input interval but before its
     // movement. Both the press-to-poll and press-to-landing intervals must fit.
     float InputLeft = 0, MovementLeft = 0;
-    bool Consume(bool Pressed, bool Grounded, float Dt)
+    bool Consume(bool Pressed, bool Grounded, float Dt, bool Active = true)
     {
+        if (!Active)
+        {
+            InputLeft = MovementLeft = 0;
+            return false;
+        }
         if (Pressed)
             InputLeft = MovementLeft = .15f;
         else
@@ -92,7 +97,7 @@ public:
 private:
     FRidingJumpBuffer JumpBuffer;
     bool bReleaseBufferedJump = false;
-    float CoyoteInputRepeat = 0.f;
+    float ForgivenJumpRepeat = 0.f;
 
     UFUNCTION()
     void ApplyGait();
