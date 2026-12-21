@@ -73,6 +73,7 @@ public:
 private:
     friend class FPaddockFlopRecovery;
     friend class UPaddockFlopRapidProbe;
+    friend class UPaddockFlopRecoveryOrderProbe;
     UPROPERTY(ReplicatedUsing=OnRep_Posture)
     FPaddockPostureState Pose;
     UPROPERTY(Replicated)
