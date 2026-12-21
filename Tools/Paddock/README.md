@@ -71,7 +71,17 @@ next day. Review for identifying details before reporting the decision.
 
 `HorseGame.Paddock.Mouth.GripSelection` exercises nearest-grip preference,
 occupied and blocked alternatives, preserved claims and refusal messages in a
-small collision world. Include the normal multiplayer Paddock checks below.
+small collision world. `PaddockGripSelectionProbe` adds two real-input riders:
+the owner and peer see the other rider's occupied near grip and the selected
+free alternative, then an unavailable bite must leave the original hold intact.
+The server verifies reach, ordering, clear paths and receipt of the rejected
+input. Run the probe on both dedicated and listen servers:
+
+```sh
+./Tools/verify.sh --slice HorseGame.Paddock.Mouth.GripSelection --no-perf --probe 'PaddockMouth PaddockGripSelectionProbe' --probe '--listen PaddockMouth PaddockGripSelectionProbe'
+```
+
+Include the normal multiplayer Paddock checks below.
 
 Run `./Tools/Paddock/check.sh` on the integrated commit. The stress fixture
 stages a loaded cart near the plank and four riders at the controls. Only that
