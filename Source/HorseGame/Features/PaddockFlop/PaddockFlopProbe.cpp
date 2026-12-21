@@ -1,6 +1,7 @@
 #include "Features/PaddockFlop/PaddockFlopProbe.h"
 #include "Features/PaddockFlop/PaddockFlop.h"
 #include "Features/PaddockMouth/PaddockMouth.h"
+#include "Features/PaddockMouth/PaddockControls.h"
 #include "EngineUtils.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
@@ -57,6 +58,19 @@ void UPaddockFlopProbe::Drive(AHorseRunner& Self, float DeltaTime)
     const auto Advance = [this] { ++Phase; Since = Elapsed; bKeyReleased = false; };
     const float Age = Elapsed - Since;
     const bool Gamepad = FParse::Param(FCommandLine::Get(), TEXT("PaddockGamepad"));
+    const bool Remapped = FParse::Param(FCommandLine::Get(), TEXT("PaddockRemap"));
+    const bool EventInput = Gamepad || Remapped;
+    using PaddockControls::EAction;
+    const auto& Keys = PaddockControls::Current();
+    if (Remapped && (Keys.Get(EAction::Flop) != EKeys::Zero || Keys.Get(EAction::Release) != EKeys::Z ||
+                     Keys.Get(EAction::Tail) != EKeys::F2 || Keys.Get(EAction::Brace) != EKeys::F3 ||
+                     Keys.Get(EAction::SelfRescue) != EKeys::F4))
+        return Fail(TEXT("remapped recovery keys did not load"));
+    const FKey ReleaseKey = Gamepad ? EKeys::Gamepad_FaceButton_Right : Keys.Get(EAction::Release);
+    const FKey FlopKey = Gamepad ? EKeys::Gamepad_RightShoulder : Keys.Get(EAction::Flop);
+    const FKey TailKey = Gamepad ? EKeys::Gamepad_DPad_Left : Keys.Get(EAction::Tail);
+    const FKey BraceKey = Gamepad ? EKeys::Gamepad_DPad_Right : Keys.Get(EAction::Brace);
+    const FKey RescueKey = Gamepad ? EKeys::Gamepad_DPad_Right : Keys.Get(EAction::SelfRescue);
     auto* PC = CastChecked<APlayerController>(Self.GetController());
     const auto Key = [PC](FKey K, EInputEvent E)
     {
@@ -64,7 +78,7 @@ void UPaddockFlopProbe::Drive(AHorseRunner& Self, float DeltaTime)
     };
     const auto Release = [&](FKey K)
     {
-        if (Gamepad && !bKeyReleased && Age > .2f)
+        if (EventInput && !bKeyReleased && Age > .2f)
         {
             Key(K, IE_Released);
             bKeyReleased = true;
@@ -73,21 +87,31 @@ void UPaddockFlopProbe::Drive(AHorseRunner& Self, float DeltaTime)
     switch (Phase)
     {
     case 0:
+        if (Remapped && Age > .05f && !bOldPressed)
+        {
+            Key(EKeys::F, IE_Pressed); // Old flop key must no longer act.
+            bOldPressed = true;
+        }
+        if (Remapped && Age > .15f && !bOldReleased)
+        {
+            Key(EKeys::F, IE_Released);
+            bOldReleased = true;
+        }
         if (Gamepad && !bGaitSet)
         {
             Self.RequestGait(EHorseGait::Canter);
             bGaitSet = true;
         }
-        if (Gamepad && Age > .2f && !bPriorityPressed)
+        if (EventInput && Age > .2f && !bPriorityPressed)
         {
-            Key(EKeys::Gamepad_FaceButton_Right, IE_Pressed);
-            Key(EKeys::Gamepad_RightShoulder, IE_Pressed);
+            Key(ReleaseKey, IE_Pressed);
+            Key(FlopKey, IE_Pressed);
             bPriorityPressed = true;
         }
-        if (Gamepad && Age > .4f && !bPriorityReleased)
+        if (EventInput && Age > .4f && !bPriorityReleased)
         {
-            Key(EKeys::Gamepad_FaceButton_Right, IE_Released);
-            Key(EKeys::Gamepad_RightShoulder, IE_Released);
+            Key(ReleaseKey, IE_Released);
+            Key(FlopKey, IE_Released);
             bPriorityReleased = true;
         }
         if (Gamepad && Age > .55f && !bModifierHeld)
@@ -107,19 +131,19 @@ void UPaddockFlopProbe::Drive(AHorseRunner& Self, float DeltaTime)
             Key(EKeys::Gamepad_Special_Left, IE_Released);
             bVoteReleased = true;
         }
-        if (Age > (Gamepad ? 1.05f : .75f))
+        if (Age > (EventInput ? 1.05f : .75f))
         {
-            if (Gamepad && Body->IsDown())
+            if (EventInput && Body->IsDown())
                 return Fail(TEXT("simultaneous release and flop did not prioritize release"));
             if (Gamepad && (GaitBeforeVote != uint8(EHorseGait::Canter) || uint8(Self.Gait) != GaitBeforeVote))
                 return Fail(TEXT("modified veto changed gait"));
-            if (Gamepad) Key(EKeys::Gamepad_DPad_Left, IE_Pressed);
+            if (EventInput) Key(TailKey, IE_Pressed);
             else Body->RequestOffer();
             Advance();
         }
         break;
     case 1:
-        Release(EKeys::Gamepad_DPad_Left);
+        Release(TailKey);
         if (!bOfferAckSent && Body->IsOffered() && Friend->IsOffered())
         {
             bOfferAckSent = true;
@@ -131,10 +155,10 @@ void UPaddockFlopProbe::Drive(AHorseRunner& Self, float DeltaTime)
     case 2:
         if (Age > .6f)
         {
-            if (Gamepad)
+            if (EventInput)
             {
-                Key(EKeys::Gamepad_FaceButton_Right, IE_Pressed);
-                Key(EKeys::Gamepad_DPad_Right, IE_Pressed);
+                Key(ReleaseKey, IE_Pressed);
+                Key(BraceKey, IE_Pressed);
             }
             else
             {
@@ -145,43 +169,43 @@ void UPaddockFlopProbe::Drive(AHorseRunner& Self, float DeltaTime)
         }
         break;
     case 3:
-        if (Gamepad && !bKeyReleased && Age > .2f)
+        if (EventInput && !bKeyReleased && Age > .2f)
         {
-            Key(EKeys::Gamepad_FaceButton_Right, IE_Released);
-            Key(EKeys::Gamepad_DPad_Right, IE_Released);
+            Key(ReleaseKey, IE_Released);
+            Key(BraceKey, IE_Released);
             bKeyReleased = true;
         }
         if (Body->IsLaunchReady() || !Body->IsDown())
             return Fail(TEXT("release did not leave the rider safely limp"));
         if (Age > 1.4f && !Body->IsOffered() && !Body->Holder())
         {
-            if (Gamepad) Key(EKeys::Gamepad_DPad_Right, IE_Pressed);
+            if (EventInput) Key(BraceKey, IE_Pressed);
             else Body->RequestLaunch();
             Advance();
         }
         break;
     case 4:
-        Release(EKeys::Gamepad_DPad_Right);
+        Release(BraceKey);
         if (Age > .8f && Body->IsLaunchReady())
         {
-            if (Gamepad) Key(EKeys::Gamepad_RightShoulder, IE_Pressed);
+            if (EventInput) Key(FlopKey, IE_Pressed);
             else Body->RequestFlop();
             Advance();
             Start = Self.GetActorLocation();
         }
         break;
     case 5:
-        Release(EKeys::Gamepad_RightShoulder);
+        Release(FlopKey);
         if (Body->IsDown())
             return;
         Self.AddMovementInput(FVector::ForwardVector);
         // Standing revokes the previous pose and protects the rider for 0.8 s.
-        if ((!Gamepad || Age > 1.1f) && !Friend->IsDown() && Self.GetActorLocation().X > Start.X + 55)
+        if ((!EventInput || Age > 1.1f) && !Friend->IsDown() && Self.GetActorLocation().X > Start.X + 55)
         {
-            if (Gamepad)
+            if (EventInput)
             {
                 RescueRound = Mouth->Generation();
-                Key(EKeys::Gamepad_DPad_Right, IE_Pressed);
+                Key(BraceKey, IE_Pressed);
                 Advance();
             }
             else
@@ -192,23 +216,23 @@ void UPaddockFlopProbe::Drive(AHorseRunner& Self, float DeltaTime)
         }
         break;
     case 6:
-        Release(EKeys::Gamepad_DPad_Right);
+        Release(BraceKey);
         if (Age > .5f && Body->IsLaunchReady())
         {
-            Key(EKeys::Gamepad_Special_Left, IE_Pressed);
+            if (Gamepad) Key(EKeys::Gamepad_Special_Left, IE_Pressed);
             Advance();
         }
         break;
     case 7:
         if (Age > .2f && !bRescuePressed)
         {
-            Key(EKeys::Gamepad_DPad_Right, IE_Pressed);
+            Key(RescueKey, IE_Pressed);
             bRescuePressed = true;
         }
         if (Age > .4f && !bRescueReleased)
         {
-            Key(EKeys::Gamepad_DPad_Right, IE_Released);
-            Key(EKeys::Gamepad_Special_Left, IE_Released);
+            Key(RescueKey, IE_Released);
+            if (Gamepad) Key(EKeys::Gamepad_Special_Left, IE_Released);
             bRescueReleased = true;
         }
         if (bRescueReleased && Mouth->Generation() > RescueRound && !Body->IsDown())

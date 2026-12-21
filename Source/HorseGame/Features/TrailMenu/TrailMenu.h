@@ -23,7 +23,8 @@ enum class EPage
     Leave,
     SendHome,
     Settings,
-    Controls
+    Controls,
+    PaddockKeys
 };
 
 // Why the rider last came back to the title. Kept across travel; the title shows it once.

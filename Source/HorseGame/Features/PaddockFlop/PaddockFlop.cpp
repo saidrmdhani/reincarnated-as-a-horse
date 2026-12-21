@@ -5,6 +5,7 @@
 #include "Features/PaddockField/PaddockField.h"
 #include "Features/PaddockFlop/FlopMotion.h"
 #include "Features/PaddockMouth/PaddockMouth.h"
+#include "Features/PaddockMouth/PaddockControls.h"
 #include "Features/PaddockMouth/PaddockRules.h"
 #include "Features/RideNaqeeb/RideNaqeeb.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -237,12 +238,14 @@ void UPaddockFlop::TickComponent(float Delta, ELevelTick Type, FActorComponentTi
     {
         if (auto* PC = Cast<APlayerController>(Horse.GetController()); PC && !Paddock::InterruptPressed(*PC))
         {
+            using PaddockControls::EAction;
+            const auto& Keys = PaddockControls::Current();
             const bool Modifier = PC->IsInputKeyDown(EKeys::Gamepad_Special_Left);
-            if (PC->WasInputKeyJustPressed(EKeys::F) || PC->WasInputKeyJustPressed(EKeys::Gamepad_RightShoulder))
+            if (PC->WasInputKeyJustPressed(Keys.Get(EAction::Flop)) || PC->WasInputKeyJustPressed(EKeys::Gamepad_RightShoulder))
                 RequestFlop();
-            else if (PC->WasInputKeyJustPressed(EKeys::T) || (!Modifier && PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Left)))
+            else if (PC->WasInputKeyJustPressed(Keys.Get(EAction::Tail)) || (!Modifier && PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Left)))
                 RequestOffer();
-            else if (PC->WasInputKeyJustPressed(EKeys::Y) || (!Modifier && PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Right)))
+            else if (PC->WasInputKeyJustPressed(Keys.Get(EAction::Brace)) || (!Modifier && PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Right)))
                 RequestLaunch();
         }
     }

@@ -9,6 +9,7 @@
 #include "Features/PaddockExpression/Whinny.h"
 #include "Features/PaddockFlop/PaddockFlop.h"
 #include "Features/PaddockMouth/PaddockMouth.h"
+#include "Features/PaddockMouth/PaddockControls.h"
 #include "Features/PaddockToys/PaddockToys.h"
 #include "Features/Passerby/Passerby.h"
 #include "Features/RideNaqeeb/RideNaqeeb.h"
@@ -75,29 +76,32 @@ void UPaddockExpressionComponent::ReadInput(AHorseRunner& Horse)
     auto* PC = Cast<APlayerController>(Horse.GetController());
     if (!PC || !PC->IsLocalController())
         return;
+    using PaddockControls::EAction;
+    const auto& Keys = PaddockControls::Current();
+    const FKey Call = Keys.Get(EAction::Call);
     const bool Active = Paddock::InputActive(Horse) && !Paddock::Down(Horse) && !Paddock::InterruptPressed(*PC);
-    const int8 Side = Active ? int8(int(PC->IsInputKeyDown(EKeys::E) || PC->IsInputKeyDown(EKeys::Gamepad_RightTrigger)) -
-                                    int(PC->IsInputKeyDown(EKeys::Q) || PC->IsInputKeyDown(EKeys::Gamepad_LeftTrigger))) : 0;
+    const int8 Side = Active ? int8(int(PC->IsInputKeyDown(Keys.Get(EAction::LookRight)) || PC->IsInputKeyDown(EKeys::Gamepad_RightTrigger)) -
+                                    int(PC->IsInputKeyDown(Keys.Get(EAction::LookLeft)) || PC->IsInputKeyDown(EKeys::Gamepad_LeftTrigger))) : 0;
     if (KeySide != Side)
     {
         KeySide = Side;
         SetGaze(Side);
     }
-    if (Active && !KeyHeld && (PC->WasInputKeyJustPressed(EKeys::N) || PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftShoulder)))
+    if (Active && !KeyHeld && (PC->WasInputKeyJustPressed(Call) || PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftShoulder)))
     {
         BeginCall();
         KeyHeld = true;
     }
-    if (KeyHeld && (!Active || (!PC->IsInputKeyDown(EKeys::N) && !PC->IsInputKeyDown(EKeys::Gamepad_LeftShoulder))))
+    if (KeyHeld && (!Active || (!PC->IsInputKeyDown(Call) && !PC->IsInputKeyDown(EKeys::Gamepad_LeftShoulder))))
     {
         // A flushed press without a real release is a cancelled breath.
-        if (Active && (PC->WasInputKeyJustReleased(EKeys::N) || PC->WasInputKeyJustReleased(EKeys::Gamepad_LeftShoulder)))
+        if (Active && (PC->WasInputKeyJustReleased(Call) || PC->WasInputKeyJustReleased(EKeys::Gamepad_LeftShoulder)))
             FinishCall();
         else
             CancelCall();
         KeyHeld = false;
     }
-    if (Active && (PC->WasInputKeyJustPressed(EKeys::V) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top)))
+    if (Active && (PC->WasInputKeyJustPressed(Keys.Get(EAction::Kick)) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top)))
         Kick();
 }
 

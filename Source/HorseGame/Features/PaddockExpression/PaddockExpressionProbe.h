@@ -15,6 +15,7 @@ private:
     float Start = -1;
     int32 Stage = 0;
     bool Right = false, Left = false, Held = false, Cancelled = false, ShortCall = false;
+    bool bLegacyPressed = false, bLegacyReleased = false;
 };
 
 UCLASS()

@@ -49,6 +49,8 @@ For riding with a gamepad, use the left stick to move and the right stick to loo
 
 Supported controllers vibrate on landings and successful Paddock kicks. Adjust controller vibration in Settings, including 0% to turn it off.
 
+Settings → Paddock Keys lets you remap keyboard interactions in the Paddock. The riding and controller bindings are currently fixed.
+
 The server runs through UnrealEditor in headless server mode and binds to loopback on UDP 7777. For a trusted LAN, set `BIND` to the host's LAN IP when starting the server and use `./Tools/server.sh join HOST_IP:7777` from another machine with the same build. Set `PORT` to change the port. Stop the server with Ctrl+C. Sessions are temporary and have no account authentication.
 
 After building, run `./Tools/test-server.sh` for an isolated loopback test on UDP 17777. It starts a dedicated server and two headless clients, checks that each observes its peer galloping and jumping, and stops all three processes. Logs stay under `build/network-*`. Run `./Tools/test-unit.sh` for the automation tests.

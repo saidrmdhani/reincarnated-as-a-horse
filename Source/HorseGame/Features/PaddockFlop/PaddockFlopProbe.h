@@ -21,6 +21,7 @@ private:
     bool bPriorityPressed = false, bPriorityReleased = false, bKeyReleased = false;
     bool bGaitSet = false, bModifierHeld = false, bVotePressed = false, bVoteReleased = false;
     bool bRescuePressed = false, bRescueReleased = false;
+    bool bOldPressed = false, bOldReleased = false;
     uint32 RescueRound = 0;
     uint8 GaitBeforeVote = 0;
 
