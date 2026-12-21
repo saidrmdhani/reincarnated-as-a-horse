@@ -76,6 +76,9 @@ public:
     FCoyoteJumped CoyoteJumped;
     // The local jump edge is sampled once for both ordinary and spin jumps.
     FSimpleMulticastDelegate JumpInputPressed;
+    // A locally accepted input requests a jump; this does not imply takeoff.
+    DECLARE_MULTICAST_DELEGATE_TwoParams(FJumpInputConsumed, bool, bool);
+    FJumpInputConsumed JumpInputConsumed; // buffered, coyote
 
     UPROPERTY(ReplicatedUsing=ApplyGait, BlueprintReadOnly)
     EHorseGait Gait = EHorseGait::Walk;

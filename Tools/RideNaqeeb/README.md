@@ -42,6 +42,8 @@ PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=5" ./Tools/verify.sh --slice HorseG
 PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=1" ./Tools/verify.sh --slice HorseGame.RideNaqeeb.CoyoteJump --probe "CoyoteProbe" --no-perf
 PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=5" ./Tools/verify.sh --slice HorseGame.SpinJump --probe "CoyoteProbe" --probe "SpinJump SpinJumpProbe" --no-perf
 PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=5 -CoyoteCorrections" ./Tools/verify.sh --slice HorseGame.RideNaqeeb.SpinMove --probe "CoyoteProbe" --no-perf
+./Tools/verify.sh --slice HorseGame.RideNaqeeb.JumpHeight --probe "JumpReliabilityProbe" --probe "--listen JumpReliabilityProbe" --no-perf
+PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=5 -JumpReliabilityCorrections -JumpReliabilityServerEarly" ./Tools/verify.sh --slice HorseGame.RideNaqeeb.JumpHeight --probe "JumpReliabilityProbe" --probe "--listen JumpReliabilityProbe" --no-perf
 python3 Tools/RideNaqeeb/protocol-check.py
 ```
 
@@ -66,6 +68,42 @@ landing and upward launches.
 The landing probe uses real simulated key events and verifies the predicted
 and server takeoffs, then checks that both the menu and ignored movement input
 cancel a queued jump. It runs on dedicated and listen servers.
+
+The jump-reliability probe sends four separate ordinary presses, then two more
+under a test ceiling. Each sampled press must yield one owner jump request and
+exactly one authoritative takeoff and landing. It next samples a fresh edge
+while falling outside coyote time, observes the owner's buffered input
+consumption through `JumpInputConsumed` on the ground in the baseline case,
+and checks exactly two server takeoffs and landings occurred
+for the starter and buffered presses together. A separate fresh press follows
+after a quiet 1.2-second window; a fresh press within the 0.1-second retry
+window remains untested.
+
+The ceiling clears the collision torso by 2 cm and the probe checks its trace
+on both peers and requires an early server landing. `-JumpReliabilityServerEarly`
+deliberately gives a remote owner 15 cm clearance while the server has 2 cm; a
+listen host uses its authoritative 2 cm geometry. This may exercise a server
+landing before its owner, but it does not establish that a retry-marked move
+arrived at the grounded server. Logs include each sampled edge, owner and server
+movement transitions, counters, ceiling clearance and mode transitions observed
+during replay. Local movement transitions are diagnostic observations: a
+correction can produce one outside the replay flag.
+
+`-JumpReliabilityCorrections` requests forced corrections, enables Unreal's
+correction logging and requires a remote owner to observe a pending correction.
+In that scenario a buffered request consumed through coyote grace is recorded
+as a separate outcome, not evidence of grounded buffer consumption. Corrections
+must not create new grace merely by changing the client's movement mode; grace
+already present in a discarded prediction timeline remains an open edge case.
+The probe reports when an unacknowledged jump move was present at that point;
+it cannot prove that particular move was replayed. A listen host cannot receive
+an owner correction. `JumpInputConsumed` observes the actor's local call to
+`Jump()`, not whether movement accepted that request or whether a later server
+takeoff was caused by it. `-JumpReliabilityMoves` logs each decoded remote move
+on the authority, including timestamps, flags and jump state immediately before
+the engine checks jump input, as well as the owner's timestamp at consumption.
+This records a move sequence rather than assuming a missing jump was packet
+loss. The local listen host does not send remote movement RPCs.
 
 Correction replay uses each saved move's gait, steering and facing, then
 restores the current controls before the next move. The ledge probe checks that

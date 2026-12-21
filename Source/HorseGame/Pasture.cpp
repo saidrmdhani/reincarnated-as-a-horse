@@ -294,5 +294,6 @@ void AHorseRunner::Tick(float DeltaSeconds)
         // Repeat forgiven inputs in several predicted moves so a lost packet or
         // a small server/client landing discrepancy does not erase the jump.
         ForgivenJumpRepeat = bCoyote || !bJumpPressed ? .1f : 0.f;
+        JumpInputConsumed.Broadcast(!bJumpPressed, bCoyote);
     }
 }
