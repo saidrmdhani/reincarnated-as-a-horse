@@ -127,7 +127,7 @@ struct FFollow
     FVector LastTravel = FVector::ZeroVector;
     double LastTurn = 0;
     bool Ready = false;
-    float Reach = 1;
+    float Reach = 1, CameraLift = 0;
 
     bool Step(FVector At, double Yaw, float Dt, bool Reduced)
     {
@@ -143,7 +143,10 @@ struct FFollow
             YawOffset = 0;
             LastTravel = FVector::ZeroVector;
             if (Cut)
+            {
                 Reach = 1;
+                CameraLift = 0;
+            }
         }
         else
         {

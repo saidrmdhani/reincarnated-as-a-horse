@@ -8,6 +8,33 @@ namespace
 constexpr auto FeelFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRideStickResponse, "HorseGame.RideNaqeeb.StickResponse", FeelFlags)
+bool FRideStickResponse::RunTest(const FString&)
+{
+    const float Dead = .18f;
+    TestTrue(TEXT("Small diagonal drift is ignored"), FRidingInput::Stick({.12, .12}, Dead).IsNearlyZero());
+    const FVector2D Half = FRidingInput::Stick({.59, 0}, Dead);
+    TestTrue(TEXT("Movement increases smoothly outside the dead zone"), FMath::IsNearlyEqual(Half.X, .5, .001));
+    const FVector2D Diagonal = FRidingInput::Stick({1, 1}, Dead);
+    TestTrue(TEXT("Diagonal input is clamped without changing direction"),
+        FMath::IsNearlyEqual(Diagonal.Size(), 1., .001) && FMath::IsNearlyEqual(Diagonal.X, Diagonal.Y, .001));
+    TestTrue(TEXT("Look curve gives finer control around centre"),
+        FRidingInput::Stick({.59, 0}, Dead, 1.5f).X < Half.X);
+    float Reference = 0;
+    for (int Rate : {30, 144})
+    {
+        FRidingInput Input;
+        float Yaw = 0;
+        for (int Frame = 0; Frame < Rate; ++Frame)
+            Input.Look(Yaw, 150.f / Rate, 0, 0, false, 1.f / Rate);
+        if (Rate == 30)
+            Reference = Yaw;
+        else
+            TestTrue(TEXT("Stick look rate is frame independent"), FMath::Abs(FRotator::NormalizeAxis(Yaw - Reference)) < .01f);
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRideResponse, "HorseGame.RideNaqeeb.SpringResponse", FeelFlags)
 bool FRideResponse::RunTest(const FString&)
 {

@@ -45,3 +45,21 @@ gallop remains selected through its correction scenario.
 
 With `-CoyoteCorrections`, the probe forces server corrections and requires each
 rider to replay a saved spin move successfully.
+
+## Controller checks
+
+The controller probe sends simulated stick and button events to riders on both
+server types. It checks the dead zone, movement, gait, jump and spin, camera
+look and view cycling, menu suppression, and switching between input devices.
+These checks do not replace a test with a physical controller.
+
+```sh
+./Tools/verify.sh --slice HorseGame.RideNaqeeb --probe "GamepadRideProbe" --probe "--listen GamepadRideProbe" --probe "MouseRideProbe" --no-perf
+PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=5 -ini:GameUserSettings:[Riding]:InvertStickLook=True -ExpectInvertedStick" ./Tools/verify.sh --slice HorseGame.RideNaqeeb --probe "GamepadRideProbe" --probe "--listen GamepadRideProbe" --no-perf
+PROBE_FPS=240 EXTRA_ARGS="-ProbeKeyboardJump" ./Tools/verify.sh --slice HorseGame.RideNaqeeb --probe "GamepadRideProbe" --no-perf
+FEATURES="PaddockField,MeadowLight,MeadowBackdrop,GamepadRideProbe" CLIENT_ARGS="-GamepadViews" ./Tools/perf-check.sh
+```
+
+The optional last command captures views under `ValidationCaptures/Local/GamepadRide`.
+Screenshot readback can hitch, so measure gameplay performance separately without
+`-GamepadViews`.
