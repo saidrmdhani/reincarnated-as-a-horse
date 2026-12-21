@@ -215,6 +215,7 @@ void URidingMovement::UpdateFromCompressedFlags(uint8 Flags)
     if (CharacterOwner->HasAuthority())
         if (const auto* Data = static_cast<const FRidingNetworkMove*>(GetCurrentNetworkMoveData()))
         {
+            ServerMoveObserved.Broadcast(Data->TimeStamp, Flags);
             bSustainJump = Data->bSustainJump != 0;
             if (Data->SpinRequest)
                 ServerSpinMove.Broadcast(Data->SpinRequest);

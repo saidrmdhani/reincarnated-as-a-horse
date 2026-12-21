@@ -45,6 +45,9 @@ public:
     DECLARE_MULTICAST_DELEGATE_OneParam(FSpinMove, uint8);
     FSpinMove ServerSpinMove;
     FSpinMove ReplaySpinMove;
+    // Diagnostics may observe decoded authority moves without changing them.
+    DECLARE_MULTICAST_DELEGATE_TwoParams(FServerMoveObserved, float, uint8);
+    FServerMoveObserved ServerMoveObserved;
     FSimpleMulticastDelegate BeforeControlledMove;
     DECLARE_DELEGATE_OneParam(FGetSpinPrediction, FRidingSpinPrediction&);
     DECLARE_DELEGATE_OneParam(FSetSpinPrediction, const FRidingSpinPrediction&);
