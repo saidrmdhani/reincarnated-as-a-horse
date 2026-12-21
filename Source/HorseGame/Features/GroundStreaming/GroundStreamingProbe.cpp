@@ -18,7 +18,7 @@ AHorseRunner* StreamProbePeer(UWorld* World, const AHorseRunner& Self)
     return nullptr;
 }
 
-constexpr double StreamProbeEndX = 4200, StreamProbeMiddleX = 200, StreamProbeHomeY = -1500, StreamProbeLane = 70;
+constexpr double StreamProbeHomeY = streamcourse::kProbeHomeY;
 
 bool StreamProbeOnCourse(const genfield::Layout& L, const FVector& At, double Inset = 0)
 {
@@ -129,22 +129,9 @@ void UGroundStreamingProbe::Drive(AHorseRunner& Self, float DeltaTime)
         return;
 
     const FVector At = Self.GetActorLocation();
-    const double Lane = -Side * StreamProbeLane;
-    auto OnPath = [&](double X) { return FVector2D(X, streamcourse::pathY(Field, X) + Lane); };
-    FVector2D Target;
-    switch (Leg)
-    {
-    case 0: Target = OnPath(streamcourse::kStartX); break;
-    case 1: Target = OnPath(Side * StreamProbeEndX); break;
-    case 2: Target = OnPath(Side * StreamProbeMiddleX); break;
-    case 3: Target = OnPath(-Side * StreamProbeEndX); break;
-    case 4: Target = OnPath(streamcourse::kStartX); break;
-    case 5: Target = FVector2D(streamcourse::kStartX, StreamProbeHomeY + Side * 120); break;
-    default: Target = FVector2D(At); break;
-    }
-    // Follow bends instead of cutting a straight line between distant turnarounds.
-    if (Leg >= 1 && Leg <= 4 && FMath::Abs(Target.X - At.X) > 250)
-        Target = OnPath(At.X + FMath::Sign(Target.X - At.X) * 250);
+    // Course.h holds the route, checked natively: Tools/check GroundStreaming/route.
+    const probe::Point Aim = streamcourse::probeAim(Field, Leg, int(Side), At.X);
+    const FVector2D Target = Leg < 6 ? FVector2D(Aim.x, Aim.y) : FVector2D(At);
     const FVector2D Offset = Target - FVector2D(At);
     if (Leg < 6 && Offset.Size() < 150)
     {

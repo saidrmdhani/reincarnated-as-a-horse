@@ -16,14 +16,15 @@ inline float Strength()
     return ClampStrength(Value);
 }
 
-// Observe real airborne frames, not transient movement-mode changes during
-// saved-move replay. A small cooldown suppresses correction echoes.
+// Observe the final movement state of each frame. Corrections and saved-move
+// replay can cross the ground several times before that final state is known.
 struct FLanding
 {
     float AirSeconds = 0, FallSpeed = 0;
     double LastLanding = -100;
+    bool bObservedFalling = false;
 
-    void ResetAir() { AirSeconds = FallSpeed = 0; }
+    void ResetAir() { AirSeconds = FallSpeed = 0; bObservedFalling = false; }
     void Observe(float Delta, float VerticalSpeed)
     {
         if (!FMath::IsFinite(Delta) || !FMath::IsFinite(VerticalSpeed))
@@ -39,6 +40,20 @@ struct FLanding
             return 0;
         LastLanding = Now;
         return FMath::Clamp((Speed - 150.f) / 650.f, .2f, 1.f);
+    }
+
+    float ObserveFrame(float Delta, float VerticalSpeed, bool bFalling, bool bGrounded, double Now)
+    {
+        if (bFalling)
+        {
+            bObservedFalling = true;
+            Observe(Delta, VerticalSpeed);
+            return 0;
+        }
+        if (bGrounded && bObservedFalling)
+            return Land(Now);
+        ResetAir();
+        return 0;
     }
 };
 }

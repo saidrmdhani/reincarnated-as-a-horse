@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Foundation/PastureProbe.h"
+#include "Foundation/ProbeRules.h"
 #include "MeadowReviewProbe.generated.h"
 
 // The four-client review ride. Each client's horse rides review::route(): the first and third by
@@ -34,8 +35,7 @@ private:
     int32 Next = 0;            // Index into this role's waypoints.
     uint8 Gait = 255;
     float Wait = 0;            // Stagger before setting off.
-    float SinceProgress = 0;
-    double BestRemaining = TNumericLimits<double>::Max();
+    probe::Progress Progress; // Stuck detection, tested natively in Tools/check Foundation (#83).
     bool bRouteDone = false;
     bool bFinished = false;
 

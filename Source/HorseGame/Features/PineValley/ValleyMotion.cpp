@@ -1,4 +1,5 @@
 #include "Features/PineValley/ValleyMotion.h"
+#include "Features/PineValley/ValleyLayout.h"
 #include "Features/PineValley/HoofSpray.h"
 #include "Features/PineValley/ValleyGround.h"
 #include "Features/Weather/HorseWeathering.h"
@@ -61,13 +62,12 @@ void InstallCollision(UWorld& World)
 
 float TrailY(float X)
 {
-    const float Metres = X / 100.f;
-    return Metres < 4 ? 0 : -600.f * FMath::Square(FMath::Sin((Metres - 4) * 0.095f));
+    return pinevalley::trailY(X);
 }
 
 bool InStream(const FVector& Location)
 {
-    return Location.X > -700 && Location.X < -100;
+    return Location.X > pinevalley::kStreamFrom && Location.X < pinevalley::kStreamTo;
 }
 
 Weather::ESurface HoofSurface(const FVector& Hoof)
@@ -104,7 +104,7 @@ TArray<FTransform> MeadowTufts()
     TArray<FTransform> Tufts;
     auto Place = [&](double X, double Y) {
         const FVector2D At(X, Y);
-        if (!CanGrow(At, 250))
+        if (!CanGrow(At, pinevalley::kTrailClear))
             return;
         // Grass gathers in drifts with cropped lawns between them, and thins to a short fringe beside the trail.
         const double Drift = FMath::PerlinNoise2D(At * 0.0021) + 0.5 * FMath::PerlinNoise2D(At * 0.0067);

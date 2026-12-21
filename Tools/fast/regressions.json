@@ -1,0 +1,227 @@
+[
+ {
+  "id": "76-fence-capsule",
+  "pr": 76,
+  "found_by": "MeadowVistaProbe, 2-client Unreal session",
+  "what": "The fence probe expected the 34 cm capsule to touch the fence; the 156 cm body stops 122 cm earlier.",
+  "file": "Source/HorseGame/Features/MeadowVista/MeadowVistaProbe.cpp",
+  "find": "vista::fenceStopX(FenceX, Self.GetActorForwardVector().X, Self.GetActorRightVector().X)",
+  "replace": "FenceX - vista::kFenceThickness / 2 - Self.GetCapsuleComponent()->GetScaledCapsuleRadius()",
+  "caught_by": [
+   "lint:capsule-as-body"
+  ]
+ },
+ {
+  "id": "76-fence-capsule-rule",
+  "pr": 76,
+  "found_by": "MeadowVistaProbe, 2-client Unreal session",
+  "what": "The same mistake inside the shared stop rule instead of the probe.",
+  "file": "Source/HorseGame/Features/MeadowVista/Vista.h",
+  "find": "return fenceX - kFenceThickness / 2 - horse::reachAlong(forwardX, rightX);",
+  "replace": "return fenceX - kFenceThickness / 2 - horse::kCapsuleRadius;",
+  "caught_by": [
+   "unit:MeadowVista/fence"
+  ]
+ },
+ {
+  "id": "79-woodland-capsule",
+  "pr": 79,
+  "found_by": "WoodlandCoverProbe, 2-client Unreal session",
+  "what": "The woodland probe counted a stop against a fir at trunk radius plus the capsule radius.",
+  "file": "Source/HorseGame/Features/WoodlandCover/WoodlandCoverProbe.cpp",
+  "find": "WoodlandProbeTrunkRadius + horse::headOnReach() + WoodlandProbeContactSlack",
+  "replace": "WoodlandProbeTrunkRadius + Horse.GetCapsuleComponent()->GetScaledCapsuleRadius() + WoodlandProbeContactSlack",
+  "caught_by": [
+   "lint:capsule-as-body"
+  ]
+ },
+ {
+  "id": "79-unreachable-leg",
+  "pr": 79,
+  "found_by": "BiomeRecipesProbe timing out after 60 s in a 2-client session",
+  "what": "The detour leg steered at one point but only finished at another, so the rider circled its target.",
+  "file": "Source/HorseGame/Features/BiomeRecipes/BiomeProbeRoute.h",
+  "find": "        return probe::alongCurve([&](double x) { return pathV(l, x); }, u, legs[3].target.x, kAhead, kLane);\n    return legs[size_t(leg)].target;",
+  "replace": "        return probe::alongCurve([&](double x) { return pathV(l, x); }, u, legs[3].target.x, kAhead, kLane);\n    if (leg == 0)\n        return {legs[0].target.x - 100, legs[0].target.y};\n    return legs[size_t(leg)].target;",
+  "caught_by": [
+   "unit:BiomeRecipes/route"
+  ]
+ },
+ {
+  "id": "80-ue-log-unbraced",
+  "pr": 80,
+  "found_by": "Unreal compile error during integration",
+  "what": "UE_LOG as the unbraced body of an if with an else does not compile.",
+  "file": "Source/HorseGame/Features/GroundStreaming/GroundStreamingActor.cpp",
+  "find": "    {\n        UE_LOG(LogTemp, Error, TEXT(\"GroundStreaming failed to save edits to %s\"), *Path);\n    }\n    else\n    {\n        UE_LOG(LogTemp, Display, TEXT(\"GroundStreaming edits: saved %d to %s\"), Edits.Num(), *Path);\n    }",
+  "replace": "        UE_LOG(LogTemp, Error, TEXT(\"GroundStreaming failed to save edits to %s\"), *Path);\n    else\n        UE_LOG(LogTemp, Display, TEXT(\"GroundStreaming edits: saved %d to %s\"), Edits.Num(), *Path);",
+  "caught_by": [
+   "lint:ue-log-unbraced"
+  ]
+ },
+ {
+  "id": "80-boulders-in-lane",
+  "pr": 80,
+  "found_by": "GroundStreamingProbe, horse stepped onto a boulder in a 2-client session",
+  "what": "Boulders were kept off the path by their centre, so their bodies stood in the riding lane.",
+  "file": "Source/HorseGame/Features/GroundStreaming/GroundStreaming.h",
+  "find": "        if (std::abs(c.y - path) < l.pathHalfWidth + l.pathFeather + 1.31 * radius)\n            continue;",
+  "replace": "",
+  "caught_by": [
+   "unit:GroundStreaming/route",
+   "unit:GroundStreaming"
+  ]
+ },
+ {
+  "id": "80-arena-turn",
+  "pr": 80,
+  "found_by": "Rendered GroundStreaming ride caught a boulder at the turn into the arena",
+  "what": "The keep-out sat elsewhere on the course, so a boulder could stand where riders turn for the arena.",
+  "file": "Source/HorseGame/Features/GroundStreaming/Course.h",
+  "find": "l.keepOutX = kStartX - l.originX, l.keepOutY = 1900, l.keepOutRadius = 200;",
+  "replace": "l.keepOutX = 3000, l.keepOutY = 700;",
+  "caught_by": [
+   "unit:GroundStreaming/route"
+  ]
+ },
+ {
+  "id": "80-probe-cuts-bends",
+  "pr": 80,
+  "found_by": "GroundStreamingProbe, rider left the track between turnarounds",
+  "what": "The probe aimed straight at turnarounds 4 km apart and cut across the path's bends.",
+  "file": "Source/HorseGame/Features/GroundStreaming/Course.h",
+  "find": "    auto follow = [&](double goalX) { return probe::alongCurve([&](double x) { return pathY(f, x); }, atX, goalX, kProbeAhead, lane); };",
+  "replace": "    auto follow = [&](double goalX) { return onPath(goalX); };",
+  "caught_by": [
+   "unit:GroundStreaming/route"
+  ]
+ },
+ {
+  "id": "81-grove-straight-line",
+  "pr": 81,
+  "found_by": "DateGroveProbe stuck against a cabin in Pine Valley",
+  "what": "The probe rode straight from its start to the grove, through the cabins.",
+  "file": "Source/HorseGame/Features/DateGrove/GroveRoute.h",
+  "find": "    return probe::alongCurve([](double x) { return double(pinevalley::trailY(float(x))); }, atX, trayX, kTrailAhead,\n                             leftLane ? kTrailLane : -kTrailLane);",
+  "replace": "    return probe::Point{trayX - kLineUpOut, double(kGroveInValley[1])};",
+  "caught_by": [
+   "unit:DateGrove/route"
+  ]
+ },
+ {
+  "id": "82-anchor-comma",
+  "pr": 82,
+  "found_by": "Planet biome session: server and clients built different worlds",
+  "what": "FParse::Value stopped at the first comma, so the planet anchor kept one of three numbers.",
+  "file": "Source/HorseGame/Features/PlanetGround/PlanetGroundActor.cpp",
+  "find": "    if (const auto Anchor = planetground::anchorFromCommandLine(TCHAR_TO_UTF8(CommandLine)))\n    {\n        Request.bHasAnchor = true;\n        Request.Anchor = *Anchor;\n    }",
+  "replace": "    FString Anchor;\n    if (FParse::Value(CommandLine, TEXT(\"PlanetAnchor=\"), Anchor))\n    {\n        TArray<FString> Parts;\n        Anchor.ParseIntoArray(Parts, TEXT(\",\"));\n        if (Parts.Num() == 3)\n        {\n            Request.bHasAnchor = true;\n            Request.Anchor = {FCString::Atoi(*Parts[0]), FCString::Atod(*Parts[1]), FCString::Atod(*Parts[2])};\n        }\n    }",
+  "caught_by": [
+   "lint:fparse-separator"
+  ]
+ },
+ {
+  "id": "82-anchor-comma-rule",
+  "pr": 82,
+  "found_by": "Planet biome session: server and clients built different worlds",
+  "what": "The same truncation inside the shared command-line reader.",
+  "file": "Source/HorseGame/Foundation/CommandLine.h",
+  "find": "                while (v < line.size() && !std::isspace(static_cast<unsigned char>(line[v])))",
+  "replace": "                while (v < line.size() && !std::isspace(static_cast<unsigned char>(line[v])) && line[v] != ',')",
+  "caught_by": [
+   "unit:Foundation",
+   "unit:PlanetGround/anchor"
+  ]
+ },
+ {
+  "id": "83-stuck-per-frame",
+  "pr": 83,
+  "found_by": "Four-rider MeadowReview session failed a moving rider as stuck",
+  "what": "Progress was compared frame to frame, so a steady rider never gained 50 cm in one frame and looked stuck.",
+  "file": "Source/HorseGame/Foundation/ProbeRules.h",
+  "find": "        if (remaining < best - step)\n        {\n            best = remaining;\n            since = 0;\n        }\n        else\n            since += dt;",
+  "replace": "        since = remaining < best - step ? 0 : since + dt;\n        best = remaining < best ? remaining : best;",
+  "caught_by": [
+   "unit:Foundation"
+  ]
+ },
+ {
+  "id": "rule-gallop-200",
+  "pr": null,
+  "found_by": "HorseGame.RailFixture.JumpableAtGallop after an Unreal build (benchmark case)",
+  "what": "A designer slows the gallop to 200 cm/s; the rail is no longer jumpable.",
+  "file": "Source/HorseGame/Foundation/HorseGaits.h",
+  "find": "{153.f, 348.f, 486.67f, 772.f}",
+  "replace": "{153.f, 348.f, 486.67f, 200.f}",
+  "caught_by": [
+   "unit:Foundation"
+  ]
+ },
+ {
+  "id": "rule-turn-sweep",
+  "pr": null,
+  "found_by": "HorseGame.RideNaqeeb riding-world tests (Unreal)",
+  "what": "Dropping the turn widening lets a pivoting horse clip a post both end poses clear.",
+  "file": "Source/HorseGame/Foundation/HorseBody.h",
+  "find": "    return {ex + s * ey, ey + s * ex};",
+  "replace": "    return {ex, ey};",
+  "caught_by": [
+   "unit:Foundation"
+  ]
+ },
+ {
+  "id": "jump-held-replay",
+  "found_by": "HorseGame.RideNaqeeb.HeldDirectJumpCorrection",
+  "what": "A held jump became a new takeoff when replayed after an early landing correction.",
+  "file": "Source/HorseGame/Foundation/HorseRules.h",
+  "find": "Pending |= !Held;",
+  "replace": "Pending = true;",
+  "caught_by": [
+   "unit:Foundation"
+  ]
+ },
+ {
+  "id": "riding-camera-anchor",
+  "found_by": "RidingStressProbe",
+  "what": "The gallop anchor ignored the chase camera lead and reported a 16.5 cm error.",
+  "file": "Source/HorseGame/Features/RideNaqeeb/RidingStressRules.h",
+  "find": "return reducedMotion ? 0. : 60. * travelOnScreenAxis;",
+  "replace": "return reducedMotion ? 0. : 0. * travelOnScreenAxis;",
+  "caught_by": [
+   "unit:Foundation"
+  ]
+ },
+ {
+  "id": "jump-resend",
+  "found_by": "Multiplayer correction review",
+  "what": "The immediately preceding jump was skipped when resending lost movement.",
+  "file": "Source/HorseGame/Foundation/HorseRules.h",
+  "find": "return fresh && !alreadyPacked && !beforeReset;",
+  "replace": "return fresh && !alreadyPacked && !beforeReset && false;",
+  "caught_by": [
+   "unit:Foundation"
+  ]
+ },
+ {
+  "id": "camera-correction",
+  "found_by": "Multiplayer correction review",
+  "what": "A server correction cleared the chase camera lead.",
+  "file": "Source/HorseGame/Foundation/HorseRules.h",
+  "find": "return teleport && !correcting;",
+  "replace": "return teleport || (correcting && false);",
+  "caught_by": [
+   "unit:Foundation"
+  ]
+ },
+ {
+  "id": "jump-probe-sampling",
+  "found_by": "JumpReliabilityProbe at 30 FPS with corrections",
+  "what": "A press queued during descent was sampled after the corrected landing.",
+  "file": "Source/HorseGame/Features/RideNaqeeb/JumpProbeTiming.h",
+  "find": "|| corrections ||",
+  "replace": "|| (corrections && false) ||",
+  "caught_by": [
+   "unit:Foundation"
+  ]
+ }
+]

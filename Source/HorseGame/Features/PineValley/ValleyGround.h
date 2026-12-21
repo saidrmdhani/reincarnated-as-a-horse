@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Features/PineValley/ValleyCrossing.h"
+#include "Features/PineValley/ValleyLayout.h"
 
 // The shape of the valley floor, mirrored from Tools/PineValley/ground.py so grass and flowers planted at
 // runtime sit on the modelled ground. Inputs and results are Unreal centimetres. Change both together.
@@ -11,8 +12,13 @@ struct FPad
     FVector2D At;
     double Radius;
 };
+inline FPad LevelUnder(const pinevalley::Building& B, double Radius)
+{
+    return {{B.x, B.y}, Radius};
+}
 // Cabins, the mill and the date clearing stay level.
-inline const FPad Pads[] = {{{1700, 500}, 600}, {{3000, -1300}, 600}, {{-3600, -600}, 600}, {{2200, -60}, 450}, {{5650, -480}, 600}};
+inline const FPad Pads[] = {LevelUnder(pinevalley::kBuildings[0], 600), LevelUnder(pinevalley::kBuildings[1], 600),
+    LevelUnder(pinevalley::kBuildings[2], 600), LevelUnder(pinevalley::kBuildings[3], 450), {{5650, -480}, 600}};
 
 inline double Smooth(double A, double B, double X)
 {
@@ -42,7 +48,7 @@ inline double BankOut(const FVector2D& At)
 inline double GroundHeight(const FVector2D& At)
 {
     const double X = At.X / 100, Y = -At.Y / 100;
-    const double Path = X < 4 ? 0 : 6 * FMath::Square(FMath::Sin((X - 4) * 0.095));
+    const double Path = -pinevalley::trailY(float(At.X)) / 100;
     const double Away = FMath::Min(FMath::Abs(Y - Path), RouteDistance(At) / 100);
     double Level = Smooth(4.8, 15, Away) * Smooth(5.2, 15, FMath::Abs(X + 4));
     for (const FPad& Pad : Pads)

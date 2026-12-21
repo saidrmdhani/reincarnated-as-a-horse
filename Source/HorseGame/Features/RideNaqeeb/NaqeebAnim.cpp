@@ -1,4 +1,5 @@
 #include "Features/RideNaqeeb/NaqeebAnim.h"
+#include "Features/RideNaqeeb/NaqeebBonePose.h"
 #include "Animation/AnimSequence.h"
 #include "AnimationRuntime.h"
 
@@ -67,10 +68,7 @@ bool FNaqeebAnimProxy::Evaluate(FPoseContext& Output)
             continue;
         const FQuat Parent = ParentRotation(Output.Pose, Bone);
         FTransform& Local = Output.Pose[Bone];
-        if (Turn.Still > 0)
-            Local.SetRotation(FQuat::Slerp(Local.GetRotation(), Bones.GetRefPoseTransform(Bone).GetRotation(), Turn.Still));
-        Local.SetRotation((Parent.Inverse() * Turn.Turn * Parent * Local.GetRotation()).GetNormalized());
-        Local.AddToTranslation(Parent.UnrotateVector(Turn.Shift));
+        NaqeebAnimation::ApplyBoneTurn(Local, Bones.GetRefPoseTransform(Bone), Parent, Turn.Turn, Turn.Shift, Turn.Still);
     }
 
     // The head turns at the poll and carries the ears and anything worn on it.

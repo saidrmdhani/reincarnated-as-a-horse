@@ -4,6 +4,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/GameStateBase.h"
+#include "Foundation/HorseRules.h"
 #include "Foundation/RidingInput.h"
 #include "Pasture.generated.h"
 
@@ -34,32 +35,12 @@ public:
 UENUM(BlueprintType)
 enum class EHorseGait : uint8 { Walk, Trot, Canter, Gallop };
 
-struct FRidingJumpBuffer
-{
-    // A press is sampled after this frame's input interval but before its
-    // movement. Both the press-to-poll and press-to-landing intervals must fit.
-    float InputLeft = 0, MovementLeft = 0;
-    bool Consume(bool Pressed, bool Grounded, float Dt, bool Active = true)
-    {
-        if (!Active)
-        {
-            InputLeft = MovementLeft = 0;
-            return false;
-        }
-        if (Pressed)
-            InputLeft = MovementLeft = .15f;
-        else
-            InputLeft = FMath::Max(0.f, InputLeft - Dt);
-        if (!Grounded)
-        {
-            MovementLeft = FMath::Max(0.f, MovementLeft - Dt);
-            return false;
-        }
-        const bool Queued = FMath::Min(InputLeft, MovementLeft) > UE_SMALL_NUMBER;
-        InputLeft = MovementLeft = 0;
-        return Queued;
-    }
-};
+static_assert(uint8(EHorseGait::Gallop) + 1 == horse::kGaitCount && uint8(EHorseGait::Walk) == uint8(horse::Gait::Walk) &&
+              uint8(EHorseGait::Trot) == uint8(horse::Gait::Trot) && uint8(EHorseGait::Canter) == uint8(horse::Gait::Canter) &&
+              uint8(EHorseGait::Gallop) == uint8(horse::Gait::Gallop), "EHorseGait mirrors horse::Gait");
+
+// The rule lives in Foundation/HorseRules.h and is tested natively (Tools/check Foundation).
+using FRidingJumpBuffer = horse::JumpBuffer;
 
 UCLASS()
 class HORSEGAME_API AHorseRunner : public ACharacter
@@ -69,6 +50,10 @@ public:
     AHorseRunner(const FObjectInitializer& Initializer);
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
+    // Repeated Jump calls are one hold until StopJumping. Use JumpOnce for discrete taps.
+    void JumpOnce();
+    virtual void Jump() override;
+    virtual void StopJumping() override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     virtual bool CanJumpWhileFalling() const override;
 
@@ -76,6 +61,9 @@ public:
     FCoyoteJumped CoyoteJumped;
     // The local jump edge is sampled once for both ordinary and spin jumps.
     FSimpleMulticastDelegate JumpInputPressed;
+    // A locally accepted input requests a jump; this does not imply takeoff.
+    DECLARE_MULTICAST_DELEGATE_TwoParams(FJumpInputConsumed, bool, bool);
+    FJumpInputConsumed JumpInputConsumed; // buffered, coyote
 
     UPROPERTY(ReplicatedUsing=ApplyGait, BlueprintReadOnly)
     EHorseGait Gait = EHorseGait::Walk;

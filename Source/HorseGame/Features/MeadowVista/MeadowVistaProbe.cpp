@@ -88,10 +88,8 @@ void UMeadowVistaProbe::Drive(AHorseRunner& Self, float DeltaTime)
     }
     else
     {
-        // Match the oriented upper body swept by RidingMovement at fence height.
-        const double Reach = 156 * FMath::Abs(Self.GetActorForwardVector().X)
-                           + 42 * FMath::Abs(Self.GetActorRightVector().X);
-        const double Expected = FenceX - vista::kFenceThickness / 2 - Reach;
+        // Match the oriented body swept by RidingMovement (Tools/check MeadowVista).
+        const double Expected = vista::fenceStopX(FenceX, Self.GetActorForwardVector().X, Self.GetActorRightVector().X);
         if (StopX < Expected - 20 || StopX > Expected + 3)
             return Fail(FString::Printf(TEXT("stopped at X %.1f, expected the fence face to stop the body at %.1f"), StopX, Expected));
         // Compare against the server time the farm itself applied, so tick order between this probe

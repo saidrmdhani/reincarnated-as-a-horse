@@ -19,15 +19,13 @@ void UGameFeelFeedback::BeginPlay()
 {
     Super::BeginPlay();
     auto* Horse = CastChecked<AHorseRunner>(GetOwner());
-    Horse->MovementModeChangedDelegate.AddDynamic(this, &UGameFeelFeedback::MovementChanged);
+    // Sample after corrections, saved-move replay and the new movement step.
     AddTickPrerequisiteComponent(Horse->GetCharacterMovement());
 }
 
 void UGameFeelFeedback::EndPlay(const EEndPlayReason::Type Reason)
 {
     Stop();
-    if (auto* Horse = Cast<AHorseRunner>(GetOwner()))
-        Horse->MovementModeChangedDelegate.RemoveDynamic(this, &UGameFeelFeedback::MovementChanged);
     Super::EndPlay(Reason);
 }
 
@@ -64,24 +62,6 @@ void UGameFeelFeedback::KickContact()
     Pulse(.45f, .10f);
 }
 
-void UGameFeelFeedback::MovementChanged(ACharacter* Character, EMovementMode Previous, uint8 PreviousCustomMode)
-{
-    const auto* Horse = CastChecked<AHorseRunner>(GetOwner());
-    if (!Horse->IsLocallyControlled())
-        return;
-    const auto* Movement = Horse->GetCharacterMovement();
-    if (Previous == MOVE_Falling && Movement->IsMovingOnGround())
-    {
-        const float Impact = Landing.Land(FPlatformTime::Seconds());
-        if (Impact > 0)
-            Pulse(.16f + .29f * Impact, .08f + .05f * Impact);
-    }
-    else if (Previous != MOVE_Falling && Movement->IsFalling())
-        Landing.ResetAir();
-    else if (!Movement->IsFalling())
-        Landing.ResetAir();
-}
-
 void UGameFeelFeedback::TickComponent(float Delta, ELevelTick Type, FActorComponentTickFunction* Tick)
 {
     Super::TickComponent(Delta, Type, Tick);
@@ -97,6 +77,9 @@ void UGameFeelFeedback::TickComponent(float Delta, ELevelTick Type, FActorCompon
         Stop();
     if (Handle && (Remaining -= FMath::Max(0.f, Delta)) <= 0)
         Stop();
-    if (Horse->GetCharacterMovement()->IsFalling())
-        Landing.Observe(Delta, Horse->GetVelocity().Z);
+    const auto* Movement = Horse->GetCharacterMovement();
+    const float Impact = Landing.ObserveFrame(Delta, Horse->GetVelocity().Z, Movement->IsFalling(),
+                                              Movement->IsMovingOnGround(), FPlatformTime::Seconds());
+    if (Impact > 0)
+        Pulse(.16f + .29f * Impact, .08f + .05f * Impact);
 }

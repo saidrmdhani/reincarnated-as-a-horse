@@ -2,6 +2,7 @@
 
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/CharacterMovementReplication.h"
+#include "Foundation/HorseRules.h"
 #include "RidingMovement.generated.h"
 
 struct FRidingNetworkMove : FCharacterNetworkMoveData
@@ -32,11 +33,18 @@ class URidingMovement : public UCharacterMovementComponent
 public:
     URidingMovement();
     virtual bool ShouldUsePackedMovementRPCs() const override { return true; }
+    virtual void CallServerMovePacked(const FSavedMove_Character* NewMove, const FSavedMove_Character* PendingMove,
+                                      const FSavedMove_Character* OldMove) override;
+    bool IsApplyingAdjustment() const { return bApplyingClientAdjustment; }
     virtual float GetMaxAcceleration() const override;
     virtual void OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode) override;
     virtual bool DoJump(bool bReplayingMoves, float DeltaTime) override;
     virtual void ControlledCharacterMove(const FVector& InputVector, float DeltaSeconds) override;
     virtual bool ClientUpdatePositionAfterServerUpdate() override;
+    virtual void ClientAdjustPosition_Implementation(float TimeStamp, FVector NewLoc, FVector NewVel,
+        FMovementBaseInterfaceData* NewBase, FName NewBaseBoneName, bool bHasBase,
+        bool bBaseRelativePosition, uint8 ServerMovementMode,
+        TOptional<FRotator> OptionalRotation = TOptional<FRotator>()) override;
     bool CanUseCoyoteJump() const { return IsFalling() && CoyoteTimeLeft > 0.f; }
     float CoyoteTimeLeft = 0.f;
     static constexpr float CoyoteWindow = .12f;
@@ -45,6 +53,9 @@ public:
     DECLARE_MULTICAST_DELEGATE_OneParam(FSpinMove, uint8);
     FSpinMove ServerSpinMove;
     FSpinMove ReplaySpinMove;
+    // Diagnostics may observe decoded authority moves without changing them.
+    DECLARE_MULTICAST_DELEGATE_TwoParams(FServerMoveObserved, float, uint8);
+    FServerMoveObserved ServerMoveObserved;
     FSimpleMulticastDelegate BeforeControlledMove;
     DECLARE_DELEGATE_OneParam(FGetSpinPrediction, FRidingSpinPrediction&);
     DECLARE_DELEGATE_OneParam(FSetSpinPrediction, const FRidingSpinPrediction&);
@@ -58,6 +69,9 @@ public:
     // Physical hold for the accepted jump, separate from forgiven jump retries.
     bool bSustainJump = false;
     bool bSustainEligible = false;
+    // Local input-origin bookkeeping only; never sent to or trusted by authority.
+    horse::JumpRequest JumpRequest;
+    bool bReplayMoveHasFreshJumpRequest = false;
     int8 Steering = 0;
     virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
     virtual void UpdateFromCompressedFlags(uint8 Flags) override;
@@ -69,4 +83,5 @@ public:
 
 private:
     FRidingMoveDataContainer MoveData;
+    bool bApplyingClientAdjustment = false;
 };

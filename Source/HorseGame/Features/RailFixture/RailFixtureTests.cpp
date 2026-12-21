@@ -17,7 +17,7 @@ TOptional<FVector2f> HorseWindow(EHorseGait Gait)
     const auto* Movement = Horse->GetCharacterMovement();
     return PastureRail::TakeoffWindow(AHorseRunner::GaitSpeed(Gait), Movement->JumpZVelocity,
                                       UPhysicsSettings::Get()->DefaultGravityZ * Movement->GravityScale,
-                                      Horse->GetCapsuleComponent()->GetUnscaledCapsuleRadius(), 5);
+                                      Horse->GetCapsuleComponent()->GetUnscaledCapsuleRadius(), 5); // lint-ok: capsule-as-body jump clearance
 }
 } // namespace
 

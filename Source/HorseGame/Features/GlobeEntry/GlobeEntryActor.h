@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "Features/GlobeEntry/GlobeEntry.h"
 #include "Features/StreamFord/StreamFord.h"
+#include "Features/RegionalRide/DrainageScene.h"
 #include "Foundation/PastureFeature.h"
 #include "GameFramework/Actor.h"
 #include "Tasks/Task.h"
@@ -13,18 +14,25 @@ class AHorseRunner;
 class AStreamWater;
 class UProceduralMeshComponent;
 class UMaterialInterface;
+class APineCorridorTiles;
+class AStreamBanks;
+class ADrainageWater;
 
 // The Unreal side of GlobeEntry. GlobeEntry.h owns the numbers; see Tools/GlobeEntry/README.md.
 namespace GlobeEntryArt
 {
 // Server flags: -PlanetSeed=73 -PlanetDepth=4 -PlanetStep=240 (shared with PlanetGround),
 // -GlobeRadiusKm=40 -GlobeRelief=0.25 and -GlobeRegion=cell,edge to force a region.
+// -DrainageReplay selects the controlled post-quake cell-384 watershed; add -DrainageBefore
+// for the step-874 comparison. The server replicates this choice to every client.
 struct FRequest
 {
     globeentry::Settings Settings;
     int32 Cell = INDEX_NONE;
     int32 Edge = INDEX_NONE;
     bool bFord = false;
+    bool bDrainageReplay = false;
+    bool bDrainageBefore = false;
     bool bFordClosed = false;
     float Flood = 0;
     float FordShift = 0;
@@ -85,6 +93,12 @@ private:
     float FordShift = 0;
     UPROPERTY(Replicated)
     uint64 FordDigest = 0;
+    UPROPERTY(Replicated)
+    bool bDrainageReplay = false;
+    UPROPERTY(Replicated)
+    bool bDrainageBefore = false;
+    UPROPERTY(Replicated)
+    uint64 DrainageDigest = 0;
 
     // Client only: the far field around this player's horse, rebuilt on a background task when the
     // horse moves away from its centre. Visual only, no collision.
@@ -101,6 +115,7 @@ private:
         planetground::Snapshot Snap;
         globeentry::Region Region;
         stream::Built Ford;
+        std::shared_ptr<const regionalride::DrainageScene> Drainage;
     };
     globeentry::Settings MakeSettings() const;
     void Finish(FPrepared Prepared, double Seconds);
@@ -166,7 +181,8 @@ public:
     virtual void HorseReady(AHorseRunner& Horse) override;
 
     // Called by the region actor on each peer once it holds the region.
-    void Install(globeentry::Region InRegion, std::shared_ptr<const stream::Ground> InFord);
+    void Install(globeentry::Region InRegion, std::shared_ptr<const stream::Ground> InFord,
+                 std::shared_ptr<const regionalride::DrainageScene> InDrainage = {});
     // Called instead of Install when this peer's world or region differs from the server's.
     void Refuse(const FString& Why);
 
@@ -182,8 +198,16 @@ public:
     void LogReadout(const FVector& World) const;
 
 private:
+    void ApplyDressing(streaming::TileKey Key, const genfield::Field& Field);
+    void RetireDressing(streaming::TileKey Key);
+    UPROPERTY() TObjectPtr<APineCorridorTiles> CorridorTiles = nullptr;
+    UPROPERTY() TObjectPtr<AStreamBanks> BankTiles = nullptr;
+    UPROPERTY() TObjectPtr<ADrainageWater> DrainageWater = nullptr;
+    bool bDressingAttempted = false;
+    bool bWantsDressing = false;
     globeentry::Region Region;
     genfield::Field StreamField;
     std::shared_ptr<const stream::Ground> Ford;
+    std::shared_ptr<const regionalride::DrainageScene> Drainage;
     bool bRefused = false;
 };

@@ -155,8 +155,8 @@ int main(int argc, char **argv) try {
       societies[c.grazers.culture.origin]++;
   }
   std::cout << channels << " flowing channels, " << settlements
-            << " settlements, " << societies.size()
-            << " civilization origins\n";
+            << " cells with settlement estimates, " << societies.size()
+            << " origins with civilization estimates (aggregate indicators, not observed constructions)\n";
   std::ofstream file;
   file.exceptions(std::ios::badbit | std::ios::failbit);
   file.open(out + ".tmp");

@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "Foundation/PastureFeature.h"
 #include "Foundation/PastureProbe.h"
+#include "Features/RailFixture/RailRules.h"
 #include "RailFixture.generated.h"
 
 class UStaticMeshComponent;
@@ -15,9 +16,10 @@ class UStaticMeshComponent;
 // is the same on every peer. Ownership and scoring stay outside this class.
 namespace PastureRail
 {
-inline constexpr float Length = 300.f;   // along Y
-inline constexpr float Height = 60.f;    // top of the box above the ground
-inline constexpr float Thickness = 10.f; // along X
+// Plain C++ in RailRules.h, tested natively with Tools/check Foundation.
+inline constexpr float Length = rail::kLength;       // along Y
+inline constexpr float Height = rail::kHeight;       // top of the box above the ground
+inline constexpr float Thickness = rail::kThickness; // along X
 
 // Where the RailFixture feature spawns the shared test rail, 18 m ahead of the player starts.
 HORSEGAME_API FTransform FixedTransform();

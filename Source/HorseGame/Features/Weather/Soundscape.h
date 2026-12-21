@@ -45,6 +45,10 @@ public:
     // component (null without a soundscape or creek sound) so a caller can retune or stop it.
     static UAudioComponent* AddWater(UWorld* World, const FVector& Where, float Radius, float Volume = 0.7f, float Pitch = 1.f);
 
+    // A short, spatialized contact sound for a successful rear kick. Does nothing on
+    // a dedicated server or when the weather soundscape is not available.
+    static void KickContact(UWorld* World, const FVector& Where);
+
 private:
     void Hoofbeat(const UHorseWeathering::FPlant& Plant);
 
@@ -66,5 +70,6 @@ private:
     float LastFlash = 0;
     float ThunderIn = -1;
     int32 LastHoof = INDEX_NONE;
+    int32 LastKick = INDEX_NONE;
     FRandomStream Random{29};
 };

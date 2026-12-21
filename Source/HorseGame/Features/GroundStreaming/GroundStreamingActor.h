@@ -40,6 +40,11 @@ struct FGroundStreamingSource
     TFunction<void(streaming::Config& Config)> Tune;
     // Positions to keep streamed besides the horses, such as starts no horse has reached yet.
     TFunction<void(std::vector<streaming::Rider>& Riders)> Anchors;
+    // Game-thread notifications for source-owned tile dressing. Apply may repeat when a tile is
+    // rebuilt; consumers must make it idempotent. Retirement also cancels pending tile work.
+    TFunction<void(streaming::TileKey, const genfield::Field&)> ApplyTile;
+    TFunction<void(streaming::TileKey)> RetireTile;
+    TFunction<bool()> SuppressBoulders; // The source supplies its own coordinated solid dressing.
 
     bool IsSet() const { return static_cast<bool>(Field); }
 };

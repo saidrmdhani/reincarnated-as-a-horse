@@ -166,6 +166,29 @@ void anyOrder()
     check(biome::digest(solidsOf(ride(73).plans)) == biome::digest(solidsOf(r.plans)), "a rebuild gives the same solids");
 }
 
+// Stream ground may use a different local origin from the unbounded streaming field. Reservations
+// and blend/gate locations must remain fixed in world space across that translation.
+void regionalTiles()
+{
+    const Ride r = ride(73);
+    genfield::Field shifted = r.c.stream.field;
+    shifted.layout.originX += 2000;
+    shifted.layout.originY += 2000;
+    const biome::Recipe translated = corridor::regionalRecipe(shifted, *r.c.stream.ground, {});
+    const biome::Override& before = r.c.recipe.overrides.front();
+    const biome::Override& after = translated.overrides.front();
+    check(before.u0 + r.c.stream.field.layout.originX == after.u0 + shifted.layout.originX &&
+          before.v0 + r.c.stream.field.layout.originY == after.v0 + shifted.layout.originY,
+          "regional stream reservation preserves world coordinates");
+    check(translated.blendFrom + shifted.layout.originX == r.c.recipe.blendFrom + r.c.stream.field.layout.originX,
+          "regional canopy blend preserves world coordinates");
+    const biome::PatchPlan first = corridor::planTile(r.c.stream.field, r.c.recipe, {0, 0});
+    check(first.ok() && first.solids == r.plans[0].solids && first.batches == r.plans[0].batches,
+          "one streamed tile matches the full field plan");
+    const biome::PatchPlan negative = corridor::planTile(shifted, translated, {-1, -1});
+    check(negative.ok(), "negative tile coordinates are accepted by the streamed planner");
+}
+
 // No solid stands in the ford, its landings, the trails, the raised route, the channel or the gap.
 void clearancesHold()
 {
@@ -288,6 +311,7 @@ int main()
     twoCanopyGroups();
     oldFirGate();
     anyOrder();
+    regionalTiles();
     clearancesHold();
     onlyLargeTrunksBlock();
     groundCoverOff();

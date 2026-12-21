@@ -1,6 +1,8 @@
 #include "Foundation/RidingMovement.h"
 #include "Pasture.h"
 #include "Engine/World.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 namespace
 {
@@ -15,6 +17,7 @@ public:
     bool bSavedSpinEdge = false;
     bool bSavedSustainJump = false;
     bool bSavedSustainEligible = false;
+    bool bSavedFreshJumpRequest = false;
     virtual void Clear() override
     {
         Super::Clear();
@@ -24,6 +27,7 @@ public:
         bSavedSpinEdge = false;
         bSavedSustainJump = false;
         bSavedSustainEligible = false;
+        bSavedFreshJumpRequest = false;
     }
     virtual void SetMoveFor(ACharacter* Character, float Delta, const FVector& Accel,
                             FNetworkPredictionData_Client_Character& Data) override
@@ -33,6 +37,7 @@ public:
         auto* Move = CastChecked<URidingMovement>(Horse->GetCharacterMovement());
         bSavedSustainJump = Move->bSustainJump;
         bSavedSustainEligible = Move->bSustainEligible;
+        bSavedFreshJumpRequest = Move->JumpRequest.Save(!!(Super::GetCompressedFlags() & FLAG_JumpPressed));
         SavedCoyoteTime = Move->bCoyoteSnapshotPending ? Move->CoyoteBeforeJump : Move->CoyoteTimeLeft;
         Move->bCoyoteSnapshotPending = false;
         SavedSpin = {};
@@ -43,14 +48,14 @@ public:
         Move->SpinRepeatTime = FMath::Max(0.f, Move->SpinRepeatTime - Delta);
         const int8 Turn = Move->Steering;
         // Left + right is otherwise impossible. Use it for independent facing.
-        Inputs = (uint8(Horse->Gait) << 4) | (Move->FaceController ? FLAG_Custom_2 | FLAG_Custom_3 :
-                 Turn < 0 ? FLAG_Custom_2 : Turn > 0 ? FLAG_Custom_3 : 0);
+        Inputs = horse::encodeInputs(horse::Gait(Horse->Gait), Turn, Move->FaceController);
     }
     virtual uint8 GetCompressedFlags() const override { return Super::GetCompressedFlags() | Inputs; }
     virtual void PrepMoveFor(ACharacter* Character) override
     {
         Super::PrepMoveFor(Character);
         auto* Move = CastChecked<URidingMovement>(Character->GetCharacterMovement());
+        Move->bReplayMoveHasFreshJumpRequest = bSavedFreshJumpRequest;
         Move->bSustainJump = bSavedSustainJump;
         Move->bSustainEligible = bSavedSustainEligible;
         Move->CoyoteTimeLeft = Move->IsFalling() ? SavedCoyoteTime : 0.f;
@@ -66,7 +71,8 @@ public:
     virtual bool CanCombineWith(const FSavedMovePtr& Next, ACharacter* Character, float MaxDelta) const override
     {
         const auto* NextMove = static_cast<const FRidingMove*>(Next.Get());
-        if (bSavedSustainJump != NextMove->bSavedSustainJump || bSavedSustainEligible != NextMove->bSavedSustainEligible ||
+        if (bSavedFreshJumpRequest || NextMove->bSavedFreshJumpRequest ||
+            bSavedSustainJump != NextMove->bSavedSustainJump || bSavedSustainEligible != NextMove->bSavedSustainEligible ||
             SavedCoyoteTime > 0.f || NextMove->SavedCoyoteTime > 0.f || SavedSpinRequest || NextMove->SavedSpinRequest)
             return false;
         return Super::CanCombineWith(Next, Character, MaxDelta);
@@ -80,6 +86,10 @@ public:
     virtual FSavedMovePtr AllocateNewMove() override { return FSavedMovePtr(new FRidingMove); }
 };
 }
+
+static_assert(horse::kSteerLeft == FSavedMove_Character::FLAG_Custom_2 && horse::kSteerRight == FSavedMove_Character::FLAG_Custom_3 &&
+              (horse::kGaitMask << horse::kGaitShift) == (FSavedMove_Character::FLAG_Custom_0 | FSavedMove_Character::FLAG_Custom_1),
+              "horse::encodeInputs uses the four custom saved-move flags");
 
 void FRidingNetworkMove::ClientFillNetworkMoveData(const FSavedMove_Character& Move, ENetworkMoveType Type)
 {
@@ -152,9 +162,20 @@ bool URidingMovement::ClientUpdatePositionAfterServerUpdate()
     return Replayed;
 }
 
+void URidingMovement::ClientAdjustPosition_Implementation(float TimeStamp, FVector NewLoc, FVector NewVel,
+    FMovementBaseInterfaceData* NewBase, FName NewBaseBoneName, bool bHasBase,
+    bool bBaseRelativePosition, uint8 ServerMovementMode, TOptional<FRotator> OptionalRotation)
+{
+    // The engine applies the server's mode before marking saved-move replay.
+    // That mode change is not itself a physical departure from a ledge.
+    TGuardValue<bool> Guard(bApplyingClientAdjustment, true);
+    Super::ClientAdjustPosition_Implementation(TimeStamp, NewLoc, NewVel, NewBase, NewBaseBoneName,
+                                               bHasBase, bBaseRelativePosition, ServerMovementMode, OptionalRotation);
+}
+
 void URidingMovement::OnMovementModeChanged(EMovementMode Previous, uint8 PreviousCustom)
 {
-    const bool WalkedOff = (Previous == MOVE_Walking || Previous == MOVE_NavWalking) &&
+    const bool WalkedOff = !bApplyingClientAdjustment && (Previous == MOVE_Walking || Previous == MOVE_NavWalking) &&
         IsFalling() && CharacterOwner && !CharacterOwner->bPressedJump && Velocity.Z <= 0.f;
     CoyoteTimeLeft = WalkedOff ? CoyoteWindow : 0.f;
     if (!IsFalling())
@@ -208,17 +229,44 @@ FNetworkPredictionData_Client* URidingMovement::GetPredictionData_Client() const
 
 void URidingMovement::UpdateFromCompressedFlags(uint8 Flags)
 {
+    // Internal forgiveness retries carry the same engine bit as a real input.
+    // Do not turn those retries into a new jump after an early landing
+    // correction; fresh direct inputs still get re-evaluated on replay.
+    if (CharacterOwner && CharacterOwner->bClientUpdating && !bReplayMoveHasFreshJumpRequest)
+        Flags &= ~FSavedMove_Character::FLAG_JumpPressed;
     Super::UpdateFromCompressedFlags(Flags);
-    FaceController = (Flags & FSavedMove_Character::FLAG_Custom_2) && (Flags & FSavedMove_Character::FLAG_Custom_3);
-    Steering = int8(!!(Flags & FSavedMove_Character::FLAG_Custom_3)) - int8(!!(Flags & FSavedMove_Character::FLAG_Custom_2));
-    CastChecked<AHorseRunner>(CharacterOwner)->RequestGait(EHorseGait((Flags >> 4) & 3));
+    FaceController = horse::decodeFaceController(Flags);
+    Steering = int8(horse::decodeSteering(Flags));
+    CastChecked<AHorseRunner>(CharacterOwner)->RequestGait(EHorseGait(horse::decodeGait(Flags)));
     if (CharacterOwner->HasAuthority())
         if (const auto* Data = static_cast<const FRidingNetworkMove*>(GetCurrentNetworkMoveData()))
         {
+            ServerMoveObserved.Broadcast(Data->TimeStamp, Flags);
             bSustainJump = Data->bSustainJump != 0;
             if (Data->SpinRequest)
                 ServerSpinMove.Broadcast(Data->SpinRequest);
         }
+}
+
+void URidingMovement::CallServerMovePacked(const FSavedMove_Character* NewMove,
+                                            const FSavedMove_Character* PendingMove,
+                                            const FSavedMove_Character* OldMove)
+{
+    // UE skips the last saved move when choosing a resend in case it combines.
+    // A press cannot combine. Send it again before a newer timestamp can
+    // supersede it on the server, keeping its original timestamp for deduplication.
+    const auto& Saved = GetPredictionData_Client_Character()->SavedMoves;
+    for (int32 I = Saved.Num() - 1; I >= 0; --I)
+    {
+        const auto* Candidate = static_cast<const FRidingMove*>(Saved[I].Get());
+        if (horse::resendJump(Candidate->bSavedFreshJumpRequest, Candidate == NewMove || Candidate == PendingMove,
+                              Candidate->bOldTimeStampBeforeReset))
+        {
+            OldMove = Candidate;
+            break;
+        }
+    }
+    Super::CallServerMovePacked(NewMove, PendingMove, OldMove);
 }
 
 void URidingMovement::ReplicateMoveToServer(float Delta, const FVector& Input)
@@ -226,9 +274,27 @@ void URidingMovement::ReplicateMoveToServer(float Delta, const FVector& Input)
     // The engine advances the timestamp by the whole frame but clamps the simulated
     // move. Split a hitch before prediction so the server replays the same travel.
     const float Limit = GetPredictionData_Client_Character()->MaxMoveDeltaTime * CharacterOwner->GetActorTimeDilation();
-    const int32 Count = Limit > UE_SMALL_NUMBER ? FMath::Clamp(FMath::CeilToInt(Delta / Limit), 1, 8) : 1;
+    const int32 Count = horse::hitchSplits(Delta, Limit);
     for (int32 I = 0; I < Count && HasValidData(); ++I)
+    {
         Super::ReplicateMoveToServer(Delta / Count, Input);
+
+        static const bool bJumpBufferDiagnostics = FParse::Param(FCommandLine::Get(), TEXT("JumpBufferDiagnostics"));
+        if (bJumpBufferDiagnostics && HasValidData())
+        {
+            const auto* Data = GetPredictionData_Client_Character();
+            FString Moves;
+            for (const FSavedMovePtr& Saved : Data->SavedMoves)
+                if (Saved.IsValid())
+                    Moves += FString::Printf(TEXT(" [%.6f jump=%d pending=%d]"), Saved->TimeStamp,
+                        !!(Saved->GetCompressedFlags() & FSavedMove_Character::FLAG_JumpPressed),
+                        Saved == Data->PendingMove);
+            UE_LOG(LogTemp, Display, TEXT("JumpBuffer client moves horse %s timestamp %.6f ack %.6f ackValid %d saved %d%s"),
+                *CharacterOwner->GetName(), Data->CurrentTimeStamp,
+                Data->LastAckedMove.IsValid() ? Data->LastAckedMove->TimeStamp : 0.f,
+                Data->LastAckedMove.IsValid(), Data->SavedMoves.Num(), *Moves);
+        }
+    }
 }
 
 void URidingMovement::StartNewPhysics(float Delta, int32 Iterations)
@@ -242,14 +308,14 @@ void URidingMovement::StartNewPhysics(float Delta, int32 Iterations)
     bUseControllerDesiredRotation = FaceController;
     RotationRate.Yaw = FaceController ? FMath::Lerp(540.f, 245.f, FMath::Min(1.f, float(Velocity.Size2D()) / AHorseRunner::GaitSpeed(EHorseGait::Gallop))) : 270.f;
     const FVector Input = Acceleration;
-    const int32 Steps = FMath::Clamp(FMath::CeilToInt(Delta * 240.f - 1.e-4f), 1, 120);
+    const int32 Steps = horse::substeps(Delta);
     const float Dt = Delta / Steps;
     for (int32 I = 0; I < Steps && HasValidData(); ++I)
     {
         if (IsFalling())
             CoyoteTimeLeft = FMath::Max(0.f, CoyoteTimeLeft - Dt);
         if (Steering && !Input.IsNearlyZero())
-            Acceleration = FRotator(0, UpdatedComponent->GetComponentRotation().Yaw + Steering * 45., 0).Vector() * Input.Size();
+            Acceleration = FRotator(0, UpdatedComponent->GetComponentRotation().Yaw + Steering * double(horse::kSteerDeg), 0).Vector() * Input.Size();
         // The first part of every takeoff is unchanged. A continued hold eases
         // gravity only on the way up, and only inside this fixed physics step.
         const float OriginalGravity = GravityScale;
@@ -290,22 +356,25 @@ bool URidingMovement::MoveUpdatedComponentImpl(const FVector& Delta, const FQuat
         FVector Offset;
         FCollisionShape Shape;
     };
-    const FBodyPart Parts[] = {
-        {{0, 0, 46}, FCollisionShape::MakeBox(FVector{156, 42, 66})},
-        {{0, 0, -32}, FCollisionShape::MakeBox(FVector{85, 28, 10})}
-    };
+    // The parts and their sizes are horse::kBody (Foundation/HorseRules.h), shared with every probe.
+    FBodyPart Parts[UE_ARRAY_COUNT(horse::kBody)];
+    for (int32 I = 0; I < UE_ARRAY_COUNT(horse::kBody); ++I)
+    {
+        const horse::BodyPart& P = horse::kBody[I];
+        Parts[I] = {{0, 0, P.offsetZ}, FCollisionShape::MakeBox(FVector{P.ex, P.ey, P.ez})};
+    }
     FQuat Facing = Rotation;
     if (!Current.Equals(Rotation))
     {
         // Enclose every intermediate yaw, including arcs whose two endpoints
         // both clear a narrow post. A short pivot may back off a wall first.
         const double HalfAngle = .5 * Current.AngularDistance(Rotation);
-        const double Sine = FMath::Sin(HalfAngle);
         const FQuat Mid = FQuat::Slerp(Current, Rotation, .5);
         for (const FBodyPart& Part : Parts)
         {
             const FVector E = Part.Shape.GetBox();
-            const auto Bounds = FCollisionShape::MakeBox(FVector(E.X + Sine * E.Y, E.Y + Sine * E.X, E.Z));
+            const horse::Extents2 Swept = horse::sweptExtents(E.X, E.Y, HalfAngle);
+            const auto Bounds = FCollisionShape::MakeBox(FVector(Swept.x, Swept.y, E.Z));
             FVector Center = UpdatedComponent->GetComponentLocation() + Part.Offset;
             FHitResult Contact;
             if (GetWorld()->SweepSingleByChannel(Contact, Center, Center, Mid, ECC_Pawn, Bounds, Query, Response)

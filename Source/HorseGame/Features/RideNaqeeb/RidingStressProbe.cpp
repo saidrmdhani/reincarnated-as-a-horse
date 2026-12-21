@@ -1,4 +1,5 @@
 #include "Features/RideNaqeeb/RidingStressProbe.h"
+#include "Features/RideNaqeeb/RidingStressRules.h"
 #include "Features/RideNaqeeb/NaqeebAnim.h"
 #include "Features/RideNaqeeb/RideNaqeeb.h"
 #include "Camera/PlayerCameraManager.h"
@@ -88,8 +89,12 @@ void URidingStressProbe::Sample(UWorld* World, ELevelTick TickType, float Dt)
     {
         // Anchor in view space, independent of resolution and headless rendering.
         const FVector Relative = PC->PlayerCameraManager->GetCameraRotation().UnrotateVector(At - Eye);
-        const double Lag = Riding::ReducedMotion() ? 0 : 772. / 9;
-        const FVector Expected = FRotator(-16, Horse->RidingInput.Mouse ? 0 : 28, 0).UnrotateVector(FVector(Lag, 0, -38)) + FVector(570, 0, 0);
+        const double Lag = Riding::ReducedMotion() ? 0 : AHorseRunner::GaitSpeed(EHorseGait::Gallop) / 9.;
+        const FRotator View(-16, Horse->RidingInput.Mouse ? 0 : 28, 0);
+        const FVector Travel = View.UnrotateVector(FVector::ForwardVector);
+        FVector Expected = View.UnrotateVector(FVector(Lag, 0, -38)) + FVector(570, 0, 0);
+        Expected.Y -= riding_probe::gallopLead(Travel.Y, Riding::ReducedMotion());
+        Expected.Z -= riding_probe::gallopLead(Travel.Z, Riding::ReducedMotion());
         ArmError = FMath::Max(ArmError, FVector::Dist(Relative, Expected));
         Stalled |= Dt > .15f;
     }

@@ -176,7 +176,7 @@ void UWarmRegionsProbe::Drive(AHorseRunner& Self, float DeltaTime)
                 FHitResult H;
                 const FVector Ahead = At + FVector(To.X, To.Y, 0).GetSafeNormal() * 150;
                 World->SweepSingleByChannel(H, At, Ahead, FQuat::Identity, ECC_Pawn,
-                                            FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight()), Params);
+                                            FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight()), Params); // lint-ok: capsule-as-body names what blocks the movement capsule
                 return Fail(FString::Printf(TEXT("role %d stalled at (%.0f, %.0f, %.0f), %.0f cm from waypoint (%.0f, %.0f) with %d left; ahead: %s of %s at (%.0f, %.0f, %.0f)"),
                                             Role, At.X, At.Y, At.Z, To.Size(), Route[0].X, Route[0].Y, Route.Num(),
                                             H.GetComponent() ? *H.GetComponent()->GetName() : TEXT("nothing"),

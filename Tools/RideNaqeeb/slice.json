@@ -1,0 +1,42 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "keys": [
+    "C"
+  ],
+  "reads": [
+    "W",
+    "D",
+    "One",
+    "Two",
+    "Four",
+    "SpaceBar",
+    "A",
+    "S",
+    "F5",
+    "LeftControl",
+    "LeftShift",
+    "MouseWheelAxis",
+    "MouseX",
+    "Gamepad_DPad_Down",
+    "Gamepad_DPad_Up",
+    "Gamepad_FaceButton_Bottom",
+    "Gamepad_LeftX",
+    "Gamepad_LeftY",
+    "Gamepad_RightThumbstick",
+    "Gamepad_RightX",
+    "Gamepad_RightY"
+  ],
+  "probes": [
+    {
+      "features": [
+        "RideNaqeebProbe"
+      ],
+      "gate": true
+    },
+    {
+      "features": [
+        "RidingStressProbe"
+      ]
+    }
+  ]
+}

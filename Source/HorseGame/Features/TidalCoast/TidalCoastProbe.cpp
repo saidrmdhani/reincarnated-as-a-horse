@@ -11,6 +11,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Pasture.h"
+#include "Foundation/HorseBody.h"
 
 namespace
 {
@@ -221,7 +222,7 @@ void UTidalCoastProbe::Drive(AHorseRunner& Self, float DeltaTime)
                 const FVector Ahead = Self.GetActorForwardVector().GetSafeNormal2D();
                 FCollisionQueryParams Query(TEXT("TidalCoastProbe"), true, &Self);
                 FHitResult Hit;
-                const FVector ChestExtent(156, 42, 66);
+                const FVector ChestExtent(horse::headOnReach(), horse::kBody[0].ey, horse::kBody[0].ez);
                 const FVector Chest = At + FVector(0, 0, 46);
                 const bool bHit = GetWorld()->SweepSingleByChannel(Hit, Chest, Chest + Ahead * 30, FQuat(FRotator(0, Ahead.Rotation().Yaw, 0)), ECC_Pawn,
                                                                   FCollisionShape::MakeBox(ChestExtent), Query);

@@ -37,6 +37,11 @@ struct Spawn
     double x = 0, y = 0; // World X/Y.
 };
 
+struct KeepOut
+{
+    double x = 0, y = 0, radius = 0; // World-space navigation or structure footprint.
+};
+
 // Units are cm, degrees and shares 0–1 unless a field says otherwise.
 struct Preset
 {
@@ -56,6 +61,7 @@ struct Preset
     double landmarkFrom = 500, landmarkTo = 1500; // Along-channel distance of the landmark from the ford.
     double eyeHeight = 170;           // A rider's eye above the ford's water, for the landmark's sightline.
     std::vector<Spawn> spawns;        // Extra safe spawns; the two dry approaches are always added.
+    std::vector<KeepOut> keepOuts;    // Other landmarks and structures that also need clear cover.
 };
 
 inline Preset bankPreset() { return {}; }
@@ -85,6 +91,9 @@ inline std::string validate(const Preset& p)
     for (const Spawn& s : p.spawns)
         if (!std::isfinite(s.x) || !std::isfinite(s.y))
             return "every spawn needs a finite position";
+    for (const KeepOut& k : p.keepOuts)
+        if (!std::isfinite(k.x) || !std::isfinite(k.y) || !std::isfinite(k.radius) || k.radius <= 0)
+            return "every keep-out needs a finite position and positive radius";
     return {};
 }
 
@@ -217,6 +226,9 @@ private:
     // landing, the ford's line, every spawn and every other bank solid.
     bool clear(const rocks::Stone& s) const
     {
+        for (const KeepOut& k : P.keepOuts)
+            if (biome::detail::overlaps(footprintOf(s), {false, k.x, k.y, k.radius, 0, 0, 0}, P.clearance))
+                return false;
         // The footprint itself stays out of the water; a shelf may meet the waterline.
         for (const auto& [x, y] : rocks::detail::outline(s, 0))
             if (G.water(x, y).wet)
@@ -423,6 +435,8 @@ inline biome::Recipe reserveBanks(biome::Recipe recipe, const genfield::Layout& 
     auto& out = recipe.overrides;
     for (const Spawn& s : stones.spawns)
         out.push_back({"SafeSpawn", s.x - l.originX, s.y - l.originY, s.x - l.originX, s.y - l.originY, p.spawnRadius, true, true, false});
+    for (const KeepOut& k : p.keepOuts)
+        out.push_back({"BankKeepOut", k.x - l.originX, k.y - l.originY, k.x - l.originX, k.y - l.originY, k.radius, true, true, true});
     for (const rocks::Stone& s : stones.stones)
         if (s.collision == rocks::Collision::Solid)
         {
@@ -437,6 +451,19 @@ inline biome::Recipe coverRecipe(const stream::Built& b, const Preset& p, const 
     return reserveBanks(biome::single(*biome::presetByName(p.cover), stream::overrides(*b.ground)), b.field.layout, p, stones);
 }
 
+// The owner is computed against b.field's layout, which must be the layout used by the
+// streaming system (it may differ from the finite layout used to construct the ford).
+// Reuse the whole-bank plan for every request; no placement depends on tile load order.
+inline std::vector<rocks::Stone> stonesForPatch(const BankStones& stones, genfield::PatchId patch)
+{
+    std::vector<rocks::Stone> out;
+    if (stones.error.empty())
+        for (const rocks::Stone& s : stones.stones)
+            if (s.owner == patch)
+                out.push_back(s);
+    return out;
+}
+
 // One patch's bank stones and cover.
 inline PatchBanks plan(const stream::Built& b, const Preset& p, const BankStones& stones, genfield::PatchId patch)
 {
@@ -444,9 +471,7 @@ inline PatchBanks plan(const stream::Built& b, const Preset& p, const BankStones
     out.patch = patch;
     if (!stones.error.empty())
         return out.error = stones.error, out;
-    for (const rocks::Stone& s : stones.stones)
-        if (s.owner == patch)
-            out.stones.push_back(s);
+    out.stones = stonesForPatch(stones, patch);
     out.cover = biome::plan(b.field, coverRecipe(b, p, stones), patch);
     if (!out.cover.ok())
         out.error = out.cover.error;

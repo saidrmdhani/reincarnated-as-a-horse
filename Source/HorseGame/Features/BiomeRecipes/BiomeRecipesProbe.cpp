@@ -2,6 +2,7 @@
 
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Features/BiomeRecipes/BiomeProbeRoute.h"
 #include "Features/BiomeRecipes/BiomeRecipesActor.h"
 #include "Features/GenerationField/GenerationField.h"
 #include "GameFramework/PlayerState.h"
@@ -17,9 +18,7 @@ AHorseRunner* BiomeProbePeer(UWorld* World, const AHorseRunner& Self)
     return nullptr;
 }
 
-constexpr double BiomeProbeLane = 70;      // Either side of the path's centre line, so the horses pass.
-constexpr double BiomeProbeOutside = -220; // Field-local V of the southern detour, off the field.
-constexpr double BiomeProbeBeyond = 400;   // How far past the field's far end the second rider turns.
+constexpr double BiomeProbeLane = biomeprobe::kLane;
 } // namespace
 
 void UBiomeRecipesProbe::Track(const ABiomeRecipes& Biome, const AHorseRunner& Horse, double PathV)
@@ -82,19 +81,14 @@ void UBiomeRecipesProbe::Drive(AHorseRunner& Self, float DeltaTime)
     }
     else
     {
-        // South of the field to beyond its far end, back onto the path's line, then home along it.
-        if (Leg == 0 && FMath::Abs(U + 200) < 80 && FMath::Abs(V - BiomeProbeOutside) < 80)
-            Leg = 1;
-        if (Leg == 1 && U > Width + BiomeProbeBeyond - 50)
-            Leg = 2;
-        if (Leg == 2 && FMath::Abs(V - (PathV + BiomeProbeLane)) < 60)
-            Leg = 3;
-        if (Leg == 3 && U < 150)
-            bDone = true;
-        const FVector2D Target = Leg == 0 ? FVector2D(-200, BiomeProbeOutside)
-                               : Leg == 1 ? FVector2D(Width + BiomeProbeBeyond, BiomeProbeOutside)
-                               : Leg == 2 ? FVector2D(Width + BiomeProbeBeyond, PathV + BiomeProbeLane)
-                                          : FVector2D(U - 250, PathV + BiomeProbeLane);
+        // South of the field to beyond its far end, back onto the path's line, then home along it
+        // (BiomeProbeRoute.h, checked natively by Tools/check BiomeRecipes/route).
+        const auto Legs = biomeprobe::homeward(Layout);
+        while (Leg < int32(Legs.size()) && Legs[size_t(Leg)].reached({U, V}))
+            ++Leg;
+        bDone = Leg >= int32(Legs.size());
+        const probe::Point Aim = biomeprobe::aim(Layout, FMath::Min(Leg, int32(Legs.size()) - 1), U);
+        const FVector2D Target(Aim.x, Aim.y);
         Want = FVector(Target.X - U, Target.Y - V, 0);
     }
     if (!bDone)

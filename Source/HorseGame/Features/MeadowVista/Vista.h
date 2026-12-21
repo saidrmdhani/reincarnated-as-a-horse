@@ -8,6 +8,7 @@
 //
 // The three parts stand alone: the light needs no farm, the farm no backdrop.
 #include "Features/GenerationField/Field.h"
+#include "Foundation/HorseBody.h"
 
 #include <functional>
 
@@ -105,6 +106,14 @@ struct Piece
 // Sizes the art script (Tools/MeadowVista/vista.py) builds to. Collision uses the same numbers.
 inline constexpr double kStableHalfX = 400, kStableHalfY = 300, kStableWall = 320, kStableRidge = 560;
 inline constexpr double kFenceLength = 300, kFenceThickness = 20, kFenceHeight = 120;
+
+// Where a horse riding along +X comes to rest against the fence: the fence's near face minus the
+// body's reach along X. RidingMovement sweeps the body, not the capsule (#76 used the capsule
+// radius and expected the stop 122 cm too far forward).
+inline double fenceStopX(double fenceX, double forwardX, double rightX)
+{
+    return fenceX - kFenceThickness / 2 - horse::reachAlong(forwardX, rightX);
+}
 inline constexpr double kTowerHalf = 160, kTowerHeight = 1000, kLegHalf = 20;
 inline constexpr double kLegReach = 250; // Leg collision height. The legs lean inward above it, out of a rider's reach.
 inline constexpr double kFanRadius = 320, kFanHubOffset = -190; // Hub in front of the tower, facing -X.

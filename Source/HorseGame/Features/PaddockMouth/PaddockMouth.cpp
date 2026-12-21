@@ -5,6 +5,10 @@
 #include "Features/PaddockField/PaddockField.h"
 #include "Features/PaddockFlop/PaddockFlop.h"
 #include "Features/PaddockExpression/PaddockExpression.h"
+#include "Features/MudHoofprints/MudHoofprints.h"
+#include "Features/BreakawayRope/BreakawayRope.h"
+#include "Features/ConsentingPassengers/ConsentingPassengers.h"
+#include "Features/ToyTrials/ToyTrials.h"
 #include "Features/TrailMenu/TrailMenu.h"
 #include "Pasture.h"
 #include "Engine/GameViewportClient.h"
@@ -112,7 +116,26 @@ void UPaddockMouth::ReleaseNow()
         Body->BreakContact();
 }
 
-void UPaddockMouth::ServerRelease_Implementation() { ReleaseNow(); }
+void UPaddockMouth::ServerRelease_Implementation()
+{
+    auto& Horse = *CastChecked<AHorseRunner>(GetOwner());
+    ++Round; // Reject experiment requests queued before get-free on other components.
+    if (auto* Rope = Horse.FindComponentByClass<UBreakawayRopeComponent>()) Rope->ReleaseNow();
+    if (auto* Riders = Horse.FindComponentByClass<UConsentingPassengersComponent>()) Riders->ReleaseNow();
+    if (auto* Trial = Horse.FindComponentByClass<UTrialInteractionComponent>()) Trial->ReleaseNow();
+    ReleaseNow();
+}
+
+void UPaddockMouth::PrepareRescue()
+{
+    if (!GetOwner()->HasAuthority()) return;
+    ++Round;
+    auto& Horse = *CastChecked<AHorseRunner>(GetOwner());
+    if (auto* Rope = Horse.FindComponentByClass<UBreakawayRopeComponent>()) Rope->ReleaseNow();
+    if (auto* Riders = Horse.FindComponentByClass<UConsentingPassengersComponent>()) Riders->ReleaseNow(false);
+    if (auto* Trial = Horse.FindComponentByClass<UTrialInteractionComponent>()) Trial->ReleaseNow();
+    ReleaseNow();
+}
 
 void UPaddockMouth::ServerBite_Implementation(uint32 AtRound)
 {
@@ -227,8 +250,7 @@ void UPaddockMouth::ServerRescue_Implementation(uint32 AtRound, bool bSelf)
         return;
     if (bSelf)
     {
-        ReleaseNow();
-        ++Round;
+        PrepareRescue();
         if (auto* Voice = Horse.FindComponentByClass<UPaddockExpressionComponent>())
             Voice->ResetActions();
         if (auto* Body = Horse.FindComponentByClass<UPaddockFlop>())
@@ -282,6 +304,7 @@ void UPaddockMouth::UpdateHud()
             Text = Message + (Gamepad ? TEXT("    View + Up   Agree      View + Down   Veto") :
                 FString::Printf(TEXT("    %s   Agree      %s   Veto"), *Key(EAction::Reset), *Key(EAction::Veto)));
         else if (bGuide)
+        {
             Text = Gamepad
                 ? TEXT("PADDOCK     /     LEFT STICK CLICK TO HIDE\n\nTRIGGERS     Look left / right     LEFT SHOULDER     Call · hold for longer\nLEFT BUTTON     Bite / drop         RIGHT BUTTON     Get free\nTOP BUTTON       Kick behind        RIGHT SHOULDER     Flop / stand\nD-PAD LEFT       Offer tail            D-PAD RIGHT     Brace for launch\nHOLD VIEW + D-PAD:   RIGHT   Return to safety     LEFT   Recover toy\nUP   Reset field / agree             DOWN   Veto reset")
                 : FString::Printf(TEXT("PADDOCK     /     %s to hide\n\n%s / %s   Look left / right       %s   Call · hold for longer\n%s   Bite / drop       %s   Get free\n%s   Kick behind       %s   Flop / stand\n%s   Offer tail       %s   Brace for launch\n%s   Return to safety       %s   Recover nearby toy\n%s   Reset / agree       %s   Veto reset"),
@@ -289,8 +312,19 @@ void UPaddockMouth::UpdateHud()
                     *Key(EAction::Bite), *Key(EAction::Release), *Key(EAction::Kick), *Key(EAction::Flop),
                     *Key(EAction::Tail), *Key(EAction::Brace), *Key(EAction::SelfRescue), *Key(EAction::ToyRescue),
                     *Key(EAction::Reset), *Key(EAction::Veto));
+            if (GetOwner()->FindComponentByClass<UBreakawayRopeComponent>())
+                Text += Gamepad ? TEXT("\nHOLD VIEW: LEFT BUTTON   Rope end   TOP BUTTON   Self   LEFT SHOULDER   Rope offer") : TEXT("\n,   Select nearby rope end       .   Select self       /   Offer / withdraw");
+            if (GetOwner()->FindComponentByClass<UConsentingPassengersComponent>())
+                Text += Gamepad ? TEXT("\nHOLD VIEW: RIGHT SHOULDER   Offer ride   LEFT STICK CLICK   Join / leave") : TEXT("\n[   Offer / withdraw a ride       ]   Join / leave");
+            if (GetOwner()->FindComponentByClass<UTrialInteractionComponent>())
+                Text += Gamepad ? TEXT("\nHOLD VIEW + RIGHT TRIGGER   Use held toy") : TEXT("\n;   Use held toy");
+        }
         else if (GetWorld()->GetTimeSeconds() < Until)
             Text = Message;
+        else if (const auto* RopeNote = GetOwner()->FindComponentByClass<UBreakawayRopeComponent>(); RopeNote && !RopeNote->Feedback().IsEmpty())
+            Text = RopeNote->Feedback();
+        else if (const auto* Trial = GetOwner()->FindComponentByClass<UTrialInteractionComponent>(); Trial && !Trial->Feedback().IsEmpty())
+            Text = Trial->Feedback();
         else if (Body && Body->IsDown())
         {
             if (Body->Holder())
@@ -306,6 +340,14 @@ void UPaddockMouth::UpdateHud()
         else if (Target)
             Text = Gamepad ? TEXT("LEFT BUTTON   Drop      RIGHT BUTTON   Get free") :
                 FString::Printf(TEXT("%s   Drop      %s   Get free"), *Key(EAction::Bite), *Key(EAction::Release));
+        else if (const auto* Riders = GetOwner()->FindComponentByClass<UConsentingPassengersComponent>(); Riders && Riders->CarrierHorse())
+            Text = Gamepad ? TEXT("RIGHT BUTTON   Leave ride") : FString::Printf(TEXT("]   Leave ride      %s   Get free"), *Key(EAction::Release));
+        else if (const auto* Offering = GetOwner()->FindComponentByClass<UConsentingPassengersComponent>(); Offering && Offering->IsOffering())
+            Text = Gamepad ? TEXT("Ride offered      VIEW + RIGHT SHOULDER   Withdraw      RIGHT BUTTON   Get free") : FString::Printf(TEXT("Ride offered      [   Withdraw      %s   Get free"), *Key(EAction::Release));
+        else if (const auto* Rope = GetOwner()->FindComponentByClass<UBreakawayRopeComponent>(); Rope && Rope->HasPending())
+            Text = Gamepad ? TEXT("Rope end selected      VIEW + LEFT / TOP BUTTON   Select the other end      RIGHT BUTTON   Cancel") : FString::Printf(TEXT("Rope end selected      , or .   Select the other end      %s   Cancel"), *Key(EAction::Release));
+        else if (const auto* RopeOffer = GetOwner()->FindComponentByClass<UBreakawayRopeComponent>(); RopeOffer && RopeOffer->IsOffering())
+            Text = Gamepad ? TEXT("Rope offer open      VIEW + LEFT SHOULDER   Withdraw      RIGHT BUTTON   Get free") : FString::Printf(TEXT("Rope offer open      /   Withdraw      %s   Get free"), *Key(EAction::Release));
     }
     if (LastText == Text)
         return;
@@ -348,13 +390,41 @@ void UPaddockMouth::TickComponent(float Dt, ELevelTick Type, FActorComponentTick
             if (Press(Keys.Get(EAction(I))))
                 Horse.RidingInput.Gamepad = false;
         const bool Modifier = PC->IsInputKeyDown(EKeys::Gamepad_Special_Left);
-        if (Press(Keys.Get(EAction::Guide)) || Press(EKeys::Gamepad_LeftThumbstick))
+        if (Press(EKeys::Comma) || Press(EKeys::Period) || Press(EKeys::Slash) || Press(EKeys::Semicolon) ||
+            Press(EKeys::LeftBracket) || Press(EKeys::RightBracket))
+            Horse.RidingInput.Gamepad = false;
+        if (Modifier && (Press(EKeys::Gamepad_FaceButton_Left) || Press(EKeys::Gamepad_FaceButton_Top) ||
+                         Press(EKeys::Gamepad_LeftShoulder) || Press(EKeys::Gamepad_RightShoulder) ||
+                         Press(EKeys::Gamepad_LeftThumbstick) || Press(EKeys::Gamepad_RightTrigger)))
+            Horse.RidingInput.Gamepad = true;
+        auto* Rope = Horse.FindComponentByClass<UBreakawayRopeComponent>();
+        auto* Riders = Horse.FindComponentByClass<UConsentingPassengersComponent>();
+        auto* Trial = Horse.FindComponentByClass<UTrialInteractionComponent>();
+        const bool Interrupt = Paddock::InterruptPressed(*PC);
+        if (Rope && !Interrupt)
+        {
+            if (Press(EKeys::Comma) || (Modifier && Press(EKeys::Gamepad_FaceButton_Left))) Rope->SelectNearest();
+            else if (Press(EKeys::Period) || (Modifier && Press(EKeys::Gamepad_FaceButton_Top))) Rope->SelectSelf();
+            else if (Press(EKeys::Slash) || (Modifier && Press(EKeys::Gamepad_LeftShoulder))) Rope->ToggleConsent();
+        }
+        if (Riders && !Interrupt)
+        {
+            if (Press(EKeys::LeftBracket) || (Modifier && Press(EKeys::Gamepad_RightShoulder))) Riders->ToggleOffer();
+            else if (Press(EKeys::RightBracket) || (Modifier && Press(EKeys::Gamepad_LeftThumbstick))) Riders->ToggleJoin();
+        }
+        if (Trial && !Interrupt && (Press(EKeys::Semicolon) || (Modifier && Press(EKeys::Gamepad_RightTrigger))))
+            Trial->Use();
+        if (Press(Keys.Get(EAction::Guide)) || ((!Modifier || !Riders) && Press(EKeys::Gamepad_LeftThumbstick)))
             bGuide = !bGuide;
         if (Press(Keys.Get(EAction::Release)) || Press(EKeys::Gamepad_FaceButton_Right))
+        {
             LetGo();
+        }
         else if (Press(Keys.Get(EAction::SelfRescue)) || (Modifier && Press(EKeys::Gamepad_DPad_Right)))
+        {
             Rescue(true);
-        else if (Press(Keys.Get(EAction::Bite)) || Press(EKeys::Gamepad_FaceButton_Left))
+        }
+        else if (Press(Keys.Get(EAction::Bite)) || ((!Modifier || !Rope) && Press(EKeys::Gamepad_FaceButton_Left)))
             Bite();
         else if (Press(Keys.Get(EAction::ToyRescue)) || (Modifier && Press(EKeys::Gamepad_DPad_Left)))
             Rescue(false);
@@ -445,10 +515,15 @@ void UPaddockMouthFeature::Restore()
         if (!Member.IsValid() || !CastChecked<AHorseRunner>(Member->GetOwner())->IsPlayerControlled())
             return Cancel(TEXT("Riders changed. Field unchanged."));
     // Break every link before moving either endpoint. Invalidate queued requests first.
+    UBreakawayRopeFeature::ReleaseAll(*GetWorld());
     for (auto Member : Roster)
     {
         ++Member->Round;
         Member->ReleaseNow();
+        if (auto* Riders = Member->GetOwner()->FindComponentByClass<UConsentingPassengersComponent>())
+            Riders->ReleaseNow(false);
+        if (auto* Trial = Member->GetOwner()->FindComponentByClass<UTrialInteractionComponent>())
+            Trial->ReleaseNow();
         if (auto* Voice = Member->GetOwner()->FindComponentByClass<UPaddockExpressionComponent>())
             Voice->ResetActions();
         if (auto* Body = Member->GetOwner()->FindComponentByClass<UPaddockFlop>())
@@ -456,6 +531,7 @@ void UPaddockMouthFeature::Restore()
     }
     for (auto Member : Roster)
         UPaddockFieldFeature::Rescue(*CastChecked<AHorseRunner>(Member->GetOwner()));
+    UMudHoofprintsFeature::ResetField(*GetWorld());
     for (TActorIterator<APaddockToy> It(GetWorld()); It; ++It)
         It->ResetToy();
     Cancel(TEXT("Field reset."));

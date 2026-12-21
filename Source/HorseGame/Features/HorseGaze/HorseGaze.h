@@ -117,6 +117,9 @@ private:
 
     friend class FHorseGazeRules;
     void UpdateIntent(const FHorseGazeInput& Input);
+    bool PrepareRequest(const FHorseGazeInput& Input, float Delta, FHorseGazeAim& Wanted);
+    void FinishRelease(const FHorseGazeAim& Wanted);
+    void ClearLocalControl();
     void Steer(AHorseRunner& Horse, float Delta);
     void Pose(AHorseRunner& Horse, float Delta);
 

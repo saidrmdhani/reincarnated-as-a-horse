@@ -392,8 +392,15 @@ void AGroundStreaming::Launch(streaming::Job Job)
     const double NotBefore = FPlatformTime::Seconds() + Options.SlowLoad;
     UE::Tasks::Launch(
         UE_SOURCE_LOCATION,
-        [Job = MoveTemp(Job), Box = Mailbox, NotBefore]() {
+        [Job = MoveTemp(Job), Box = Mailbox, NotBefore,
+         bSuppressBoulders = bSourced && Source.SuppressBoulders && Source.SuppressBoulders()]() {
             streaming::TileBuild Built = streaming::build(Job);
+            if (bSuppressBoulders)
+            {
+                Built.boulders.clear();
+                if (Built.hasCollision)
+                    Built.checksum = streaming::solidsChecksum(Built.collision, Built.boulders);
+            }
             FScopeLock Lock(&Box->Lock);
             Box->Done.push_back({std::move(Built), NotBefore});
         },
@@ -475,6 +482,8 @@ void AGroundStreaming::Place(const streaming::Apply& Apply)
         if (Paint)
             Parts.Visual->SetMaterial(0, Paint);
     }
+    if (bSourced && Source.ApplyTile && Apply.collision)
+        Source.ApplyTile(Apply.key, Stream->field());
 }
 
 void AGroundStreaming::Release(streaming::TileKey Key)
@@ -482,6 +491,8 @@ void AGroundStreaming::Release(streaming::TileKey Key)
     FGroundStreamingTile* Parts = Tiles.Find(GroundStreamingPoint(Key));
     if (!Parts || !Parts->bLive)
         return;
+    if (bSourced && Source.RetireTile)
+        Source.RetireTile(Key);
     Parts->Collision->ClearAllMeshSections();
     Parts->Visual->ClearAllMeshSections();
     Parts->Boulders->ClearInstances();

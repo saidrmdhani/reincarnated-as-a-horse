@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Features/GenerationField/GenerationField.h"
 #include "Features/Strata/StrataCover.h"
+#include "Features/Strata/CoreExposure.h"
 #include "Foundation/PastureFeature.h"
 #include "GameFramework/Actor.h"
 #include "StrataActor.generated.h"
@@ -131,6 +132,9 @@ public:
     uint64 GetLocalDigest() const { return LocalDigest; }
     // What strata says under a world position; a default Point before the ground exists.
     strata::Point SampleAt(const FVector& World) const;
+    // Only planet-backed fields have a core. Depth is metres below the local surface.
+    // Rebuilds use the same immutable snapshot as the surrounding field.
+    bool SampleCoreAt(const FVector& World, double DepthMetres, bool bCutFace, strata::core::Sample& Out) const;
 
 private:
     bool Fill(genfield::Field& Next);
@@ -146,6 +150,8 @@ private:
     uint64 LocalDigest = 0;
     uint64 ServerDigest = 0;
     std::shared_ptr<const strata::Ground> Built;
+    planetground::Snapshot CoreSnapshot;
+    int32 CoreFace = 0;
     const genfield::Ground* BuiltOn = nullptr;
     TArray<double> BuiltLayout;
     uint64 BuiltSeed = 0;

@@ -164,4 +164,16 @@ struct Patch {
     }
   }
 };
+
+// Advance the atlas and its local site as one deterministic operation. Journal
+// replay must use the same local policy as the live atlas.
+inline void advanceAtlasStep(World &world, int site) {
+  world.tick();
+  if (site >= 0 && site < world.size()) {
+    auto &cell = world.cells[site];
+    Patch local(cell);
+    local.localMelt(cell.temp);
+    local.graze(world.seed, world.step);
+  }
+}
 } // namespace planet

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: [PORT=18778] [FEATURES=RailFixture,RailJumpProbe] [CSV_FRAMES=5300] [SERVER_ARGS="-Weather=Storm"] [CLIENT_ARGS="..."] ./Tools/perf-check.sh
+# Usage: [PORT=18778] [FEATURES=RailFixture,RailJumpProbe] [CSV_FRAMES=5300] [MAP=/Game/...] [RIDERS=2] [SERVER_ARGS="-Weather=Storm"] [CLIENT_ARGS="..."] ./Tools/perf-check.sh
 # Runs a reproducible rendered multiplayer gameplay capture and enforces the 80+ FPS floor
 # (every rolling window of 80 consecutive frames <= 1000 ms) over >= 20 seconds of gameplay.
 set -euo pipefail
@@ -24,7 +24,8 @@ export HORSE_GPU_LOCK_HELD=1
 
 # Wait briefly for any transient offscreen rendered client (e.g. a non-locked capture script) to finish,
 # but fail fast if an interactive human rendered client is open.
-if pgrep -af 'UnrealEditor.*-game' | grep -v -- '-nullrhi' | grep -v -- '-RenderOffscreen' >/dev/null 2>&1; then
+# Match the process name, not any command line that merely mentions it (a shell running this check did).
+if pgrep -a -x UnrealEditor | grep -- ' -game' | grep -v -- '-nullrhi' | grep -v -- '-RenderOffscreen' >/dev/null 2>&1; then
   echo "ERROR: An interactive rendered UnrealEditor client is running and will distort GPU frame times." >&2
   echo "Close or pause the active rendered client before running perf-check.sh (headless servers are fine)." >&2
   exit 2
@@ -82,12 +83,26 @@ grep -aq "Welcomed by server" "$logs/rendered"
   -nullrhi -nosound -unattended -DisablePython -NoVerifyGC -NoAssetRegistryCacheWrite -trace=none -stdout -FullStdOutLogOutput \
   -ExecCmds="t.MaxFPS 60" ${CLIENT_ARGS:-} >"$logs/peer" 2>&1 &
 pids+=("$!")
+# RIDERS=4 adds headless riders for scenes whose probe stages more than two horses.
+for extra in $(seq 3 "${RIDERS:-2}"); do
+  ./Tools/server.sh join "127.0.0.1:$PORT" -PastureFeatures="$features" -nullrhi -nosound -unattended -stdout \
+    -FullStdOutLogOutput -ExecCmds="t.MaxFPS 60" >"$logs/peer$extra" 2>&1 &
+  pids+=("$!")
+done
 
-# Wait for rendered client to finish its CSV capture (timeout 180s).
+# Wait for rendered client to finish its CSV capture (timeout 180s). A rendered client from another
+# checkout that starts meanwhile (one without this script's GPU queue) spoils the measurement.
+contended=""
 for _ in $(seq 1 900); do
   if ! kill -0 "$rendered_pid" 2>/dev/null; then break; fi
+  others=$(pgrep -a -x UnrealEditor | grep -- ' -game' | grep -v -- '-nullrhi' | awk -v me="$rendered_pid" '$1 != me {print $1}' || true)
+  [ -n "$others" ] && contended="$others"
   sleep 0.2
 done
+if [ -n "$contended" ]; then
+  echo "ERROR: rendered client(s) $contended shared the GPU during the capture; not measured." >&2
+  exit 2
+fi
 if kill -0 "$rendered_pid" 2>/dev/null; then
   echo "ERROR: Rendered client did not finish CSV capture within 180s. Logs: $logs" >&2
   exit 1

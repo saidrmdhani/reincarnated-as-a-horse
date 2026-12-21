@@ -75,6 +75,134 @@ AStreamBanks* AStreamBanks::Find(const UWorld* World)
     return It ? *It : nullptr;
 }
 
+AStreamBanks* AStreamBanks::CreateStreamed(UWorld& World, const stream::Built& Built, const banks::Preset& Preset)
+{
+    banks::BankStones Plan = banks::bankStones(Built, Preset);
+    if (!Plan.error.empty())
+    {
+        UE_LOG(LogTemp, Error, TEXT("StreamBanks streamed plan refused: %s"), UTF8_TO_TCHAR(Plan.error.c_str()));
+        return nullptr;
+    }
+    FActorSpawnParameters Params;
+    Params.bDeferConstruction = true;
+    AStreamBanks* Actor = World.SpawnActor<AStreamBanks>(AStreamBanks::StaticClass(), FTransform::Identity, Params);
+    if (!Actor)
+        return nullptr;
+    Actor->SetReplicates(false);
+    Actor->bStreamed = true;
+    Actor->bBuilt = true;
+    Actor->StreamedPlan = std::move(Plan);
+    Actor->Digest = StreamBanksArt::SolidDigest(Actor->StreamedPlan);
+    if (Actor->StreamedPlan.landmark)
+    {
+        const rocks::Stone& LandmarkStone = *Actor->StreamedPlan.landmark;
+        Actor->bHasLandmark = true;
+        Actor->Landmark = FVector(LandmarkStone.x, LandmarkStone.y, LandmarkStone.z);
+        Actor->LandmarkReach = static_cast<float>(LandmarkStone.footprint.radius);
+    }
+    Actor->FinishSpawning(FTransform::Identity);
+    Actor->SetActorTickEnabled(false);
+    return Actor;
+}
+
+void AStreamBanks::ApplyStreamedTile(genfield::PatchId Patch)
+{
+    if (!bStreamed)
+        return;
+    const FIntPoint Key(static_cast<int32>(Patch.x), static_cast<int32>(Patch.y));
+    if (StreamedTiles.Contains(Key))
+        return; // A visual LOD refresh must not duplicate this tile's solids or instances.
+    FStreamBankTile& Tile = StreamedTiles.Add(Key);
+    const std::vector<rocks::Stone> Stones = banks::stonesForPatch(StreamedPlan, Patch);
+    TMap<FString, UStaticMesh*> Imported;
+    TMap<FString, UInstancedStaticMeshComponent*> ByMesh;
+    const bool bDraw = FApp::CanEverRender() && GetNetMode() != NM_DedicatedServer;
+    UStaticMesh* SphereMesh = bDraw ? LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")) : nullptr;
+    UStaticMesh* CubeMesh = bDraw ? LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")) : nullptr;
+    UMaterialInterface* Basic = bDraw ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")) : nullptr;
+    for (const rocks::Stone& S : Stones)
+    {
+        if (S.collision == rocks::Collision::Solid)
+        {
+            FVector Extent;
+            float Radius;
+            const FTransform At = RockCoverArt::CollisionTransform(S, Extent, Radius);
+            const FName Name(*FString::Printf(TEXT("Bank_%016llx"), static_cast<unsigned long long>(S.id)));
+            UShapeComponent* Shape;
+            if (S.footprint.box)
+            {
+                auto* Box = NewObject<UBoxComponent>(this, Name);
+                Box->SetBoxExtent(Extent, false);
+                Shape = Box;
+            }
+            else
+            {
+                auto* Sphere = NewObject<USphereComponent>(this, Name);
+                Sphere->SetSphereRadius(Radius, false);
+                Shape = Sphere;
+            }
+            RockCoverArt::ConfigureSolid(*Shape);
+            Shape->SetupAttachment(GetRootComponent());
+            Shape->SetWorldTransform(At);
+            Shape->SetNetAddressable();
+            Shape->RegisterComponent();
+            Tile.Solids.Add(Shape);
+        }
+        if (!bDraw)
+            continue;
+        const FString Path = RockCoverArt::MeshPath(S);
+        if (!Imported.Contains(Path))
+            Imported.Add(Path, LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet));
+        UStaticMesh* Mesh = Imported.FindRef(Path);
+        FTransform At(FRotator(0, S.yaw, 0), FVector(S.x, S.y, S.z), FVector(S.scale[0], S.scale[1], S.scale[2]));
+        FString BatchKey = Path;
+        if (!Mesh)
+        {
+            const rocks::Size M = rocks::kModelled[S.shape];
+            const bool bRound = !S.footprint.box;
+            Mesh = bRound ? SphereMesh : CubeMesh;
+            At.SetScale3D(FVector(S.scale[0] * M.x, S.scale[1] * M.y, S.scale[2] * M.z) / 100);
+            At.AddToTranslation(FVector(0, 0, S.scale[2] * M.z / 2));
+            BatchKey = bRound ? TEXT("Sphere") : TEXT("Cube");
+        }
+        UInstancedStaticMeshComponent*& Batch = ByMesh.FindOrAdd(BatchKey);
+        if (!Batch)
+        {
+            Batch = NewObject<UInstancedStaticMeshComponent>(this);
+            Batch->SetupAttachment(GetRootComponent());
+            Batch->SetStaticMesh(Mesh);
+            RockCoverArt::ConfigureBatch(*Batch);
+            if (BatchKey == TEXT("Sphere") || BatchKey == TEXT("Cube"))
+                if (UMaterialInstanceDynamic* Tint = UMaterialInstanceDynamic::Create(Basic, this))
+                {
+                    Tint->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.27f, 0.26f, 0.24f));
+                    Batch->SetMaterial(0, Tint);
+                }
+            Batch->RegisterComponent();
+            Tile.Batches.Add(Batch);
+        }
+        Batch->AddInstance(At, true);
+    }
+}
+
+void AStreamBanks::RetireStreamedTile(genfield::PatchId Patch)
+{
+    if (!bStreamed)
+        return;
+    const FIntPoint Key(static_cast<int32>(Patch.x), static_cast<int32>(Patch.y));
+    FStreamBankTile* Tile = StreamedTiles.Find(Key);
+    if (!Tile)
+        return;
+    for (UShapeComponent* Shape : Tile->Solids)
+    {
+        Shape->DestroyComponent();
+        Shape->Rename(nullptr, this, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+    }
+    for (UInstancedStaticMeshComponent* Batch : Tile->Batches)
+        Batch->DestroyComponent();
+    StreamedTiles.Remove(Key);
+}
+
 void AStreamBanks::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -227,6 +355,10 @@ void AStreamBanks::SpawnCover(const stream::Built& Built, const banks::Preset& P
 void UStreamBanksFeature::Initialize(FSubsystemCollectionBase& Collection)
 {
     Super::Initialize(Collection);
+    FString List;
+    FParse::Value(FCommandLine::Get(), TEXT("PastureFeatures="), List, false);
+    if (IsListed(List, TEXT("GlobeEntry")))
+        return; // GlobeEntry owns the streamed ford, not the GenerationField fixture.
     if (!Collection.InitializeDependency<UStreamFordFeature>())
         UE_LOG(LogTemp, Warning, TEXT("StreamBanks needs -PastureFeatures=GenerationField,StreamFord as well"));
 }
@@ -234,10 +366,12 @@ void UStreamBanksFeature::Initialize(FSubsystemCollectionBase& Collection)
 void UStreamBanksFeature::OnWorldBeginPlay(UWorld& World)
 {
     Super::OnWorldBeginPlay(World);
-    if (World.GetNetMode() == NM_Client)
-        return;
     FString List;
     FParse::Value(FCommandLine::Get(), TEXT("PastureFeatures="), List, false);
+    if (IsListed(List, TEXT("GlobeEntry")))
+        return; // The streaming source creates local tile actors on every peer.
+    if (World.GetNetMode() == NM_Client)
+        return;
     if (IsListed(List, TEXT("BiomeRecipes")))
         UE_LOG(LogTemp, Warning, TEXT("StreamBanks plants its own BiomeRecipes cover; drop BiomeRecipes from -PastureFeatures"));
     FActorSpawnParameters Params;

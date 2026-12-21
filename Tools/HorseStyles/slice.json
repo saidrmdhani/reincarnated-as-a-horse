@@ -1,0 +1,59 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "keys": [
+    "H",
+    "J",
+    "K",
+    "L"
+  ],
+  "menuKeys": [
+    "R",
+    "Enter",
+    "Escape",
+    "Up",
+    "Down",
+    "Left",
+    "Right",
+    "BackSpace",
+    "Delete",
+    "LeftMouseButton",
+    "Gamepad_DPad_Down",
+    "Gamepad_DPad_Left",
+    "Gamepad_DPad_Right",
+    "Gamepad_DPad_Up",
+    "Gamepad_FaceButton_Bottom",
+    "Gamepad_FaceButton_Right",
+    "Gamepad_FaceButton_Top",
+    "Gamepad_LeftStick_Down",
+    "Gamepad_LeftStick_Left",
+    "Gamepad_LeftStick_Right",
+    "Gamepad_LeftStick_Up",
+    "Gamepad_Special_Right"
+  ],
+  "probes": [
+    {
+      "features": [
+        "HorseStyles",
+        "HorseStylesProbe"
+      ]
+    },
+    {
+      "features": [
+        "HorseLookProbe"
+      ]
+    },
+    {
+      "features": [
+        "HorseLookRefusalProbe"
+      ],
+      "passes": 2
+    },
+    {
+      "features": [
+        "HorseStyles",
+        "HorseStylesProbe"
+      ],
+      "script": "Tools/HorseStyles/test-session.sh"
+    }
+  ]
+}

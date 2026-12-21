@@ -1,3 +1,4 @@
+#include "Foundation/HorseBody.h"
 #include "Features/RideNaqeeb/RideNaqeeb.h"
 #include "Features/PineValley/ValleyMotion.h"
 #include "Foundation/RidingMovement.h"
@@ -282,6 +283,297 @@ bool FRidingCoyote::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingCoyoteCorrection, "HorseGame.RideNaqeeb.CoyoteCorrection", RidingFlags)
+bool FRidingCoyoteCorrection::RunTest(const FString&)
+{
+    FRidingWorld Scene;
+    Scene.Reset({0, 0, 1000}, 0);
+    Scene.Move->Activate(true);
+    Scene.Move->Velocity.Z = -1;
+    Scene.Move->SetMovementMode(MOVE_Falling);
+    const uint8 Falling = Scene.Move->PackNetworkMovementMode();
+    Scene.Move->SetMovementMode(MOVE_Walking);
+    const uint8 Walking = Scene.Move->PackNetworkMovementMode();
+    auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
+    auto Correct = [&](float Timestamp, uint8 Mode)
+    {
+        const auto Saved = Data->AllocateNewMove();
+        Saved->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+        Saved->TimeStamp = Timestamp;
+        Data->SavedMoves.Add(Saved);
+        Scene.Move->ClientAdjustPosition_Implementation(Timestamp, Scene.Horse->GetActorLocation(),
+            FVector(0, 0, -50), static_cast<FMovementBaseInterfaceData*>(nullptr), NAME_None,
+            false, false, Mode, TOptional<FRotator>());
+    };
+
+    Correct(1.f, Falling);
+    TestTrue(TEXT("The real correction was applied"), Scene.Move->IsFalling() && Data->bUpdatePosition);
+    TestFalse(TEXT("An adjustment into falling does not invent ledge grace"), Scene.Move->CanUseCoyoteJump());
+    Scene.Move->CoyoteTimeLeft = .04f;
+    Correct(2.f, Falling);
+    TestEqual(TEXT("A correction that stays falling preserves existing grace"), Scene.Move->CoyoteTimeLeft, .04f);
+    Correct(3.f, Walking);
+    TestFalse(TEXT("A corrected landing clears grace"), Scene.Move->CanUseCoyoteJump());
+    Scene.Move->Velocity.Z = -1;
+    Scene.Move->SetMovementMode(MOVE_Falling);
+    TestTrue(TEXT("A later physical walk-off still grants grace"), Scene.Move->CanUseCoyoteJump());
+    return true;
+}
+
+// A retry is not a new action when a correction lands the horse early.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingJumpRetryCorrection, "HorseGame.RideNaqeeb.JumpRetryCorrection", RidingFlags)
+bool FRidingJumpRetryCorrection::RunTest(const FString&)
+{
+    FRidingWorld Scene;
+    Scene.Move->Activate(true);
+    const FVector Ground = Scene.Horse->GetActorLocation();
+    const uint8 Walking = Scene.Move->PackNetworkMovementMode();
+    auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
+
+    // The local action has already taken off. Record its move in the same
+    // post-CheckJumpInput state in which CMC records a predicted move.
+    Scene.Horse->Jump();
+    Scene.Horse->CheckJumpInput(.01f);
+    if (!TestTrue(TEXT("The original input really took off"), Scene.Move->IsFalling() && Scene.Move->Velocity.Z > 0))
+        return false;
+    const auto Initial = Data->AllocateNewMove();
+    Initial->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    Initial->TimeStamp = 1.f;
+
+    // This later move repeats the already-consumed jump bit while the rider
+    // is falling, as the forgiven-input retry path can do. It is not a fresh
+    // physical press and does not cause another takeoff in the local timeline.
+    const float BeforeRetryVelocity = Scene.Move->Velocity.Z;
+    Scene.Horse->ClearJumpInput(.01f);
+    Scene.Horse->ACharacter::Jump(); // same base call as the internal forgiveness retry
+    Scene.Horse->CheckJumpInput(.01f);
+    if (!TestTrue(TEXT("The retry is still in the original airborne flight"),
+                  Scene.Move->IsFalling() && !Scene.Horse->bWasJumping && Scene.Horse->JumpCurrentCount == 1 &&
+                  FMath::IsNearlyEqual(Scene.Move->Velocity.Z, BeforeRetryVelocity)))
+        return false;
+    const auto Retry = Data->AllocateNewMove();
+    Retry->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    Retry->TimeStamp = 2.f;
+    if (!TestTrue(TEXT("The retry move really carries the jump bit"),
+                  !!(Retry->GetCompressedFlags() & FSavedMove_Character::FLAG_JumpPressed)))
+        return false;
+    Data->SavedMoves.Add(Initial);
+    Data->SavedMoves.Add(Retry);
+    Scene.Horse->StopJumping(); // the live physical input has been released
+
+    // The server landed first and acknowledges only the initiating move. The
+    // retry remains unacknowledged and must replay against that correction.
+    Scene.Move->ClientAdjustPosition_Implementation(1.f, Ground, FVector::ZeroVector,
+        static_cast<FMovementBaseInterfaceData*>(nullptr), NAME_None, false, false,
+        Walking, TOptional<FRotator>());
+    if (!TestTrue(TEXT("A real early-landing correction was applied and queued replay"),
+                  Scene.Move->IsMovingOnGround() && Data->bUpdatePosition))
+        return false;
+    if (!TestTrue(TEXT("The correction acknowledged only the initiating move"),
+                  Data->SavedMoves.Num() == 1 && Data->SavedMoves[0] == Retry))
+        return false;
+    if (!TestTrue(TEXT("The retry was actually replayed"), Scene.Move->ClientUpdatePositionAfterServerUpdate()))
+        return false;
+    TestTrue(TEXT("Replaying a retry cannot produce a second takeoff"),
+             Scene.Move->IsMovingOnGround() && Scene.Horse->GetActorLocation().Z <= Ground.Z + .1);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingJumpEdgeCorrection, "HorseGame.RideNaqeeb.JumpEdgeCorrection", RidingFlags)
+bool FRidingJumpEdgeCorrection::RunTest(const FString&)
+{
+    FRidingWorld Scene;
+    Scene.Move->Activate(true);
+    const FVector Ground = Scene.Horse->GetActorLocation();
+    const uint8 Walking = Scene.Move->PackNetworkMovementMode();
+    auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
+
+    // The authority acknowledges an earlier ordinary ground move, not the
+    // following jump. Exercise the public base-class Jump() entry point.
+    const auto GroundMove = Data->AllocateNewMove();
+    GroundMove->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    GroundMove->TimeStamp = 1.f;
+    ACharacter* Character = Scene.Horse;
+    Character->Jump();
+    Character->CheckJumpInput(.01f);
+    if (!TestTrue(TEXT("The direct input really initiated a jump"), Scene.Move->IsFalling() && Scene.Move->Velocity.Z > 0))
+        return false;
+    const auto JumpMove = Data->AllocateNewMove();
+    JumpMove->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    JumpMove->TimeStamp = 2.f;
+    if (!TestTrue(TEXT("The unacknowledged move carries its initiating jump"),
+                  !!(JumpMove->GetCompressedFlags() & FSavedMove_Character::FLAG_JumpPressed)))
+        return false;
+    Data->SavedMoves.Add(GroundMove);
+    Data->SavedMoves.Add(JumpMove);
+    Character->StopJumping();
+
+    Scene.Move->ClientAdjustPosition_Implementation(1.f, Ground, FVector::ZeroVector,
+        static_cast<FMovementBaseInterfaceData*>(nullptr), NAME_None, false, false,
+        Walking, TOptional<FRotator>());
+    if (!TestTrue(TEXT("The grounded correction was applied and retained the jump move"),
+                  Scene.Move->IsMovingOnGround() && Data->bUpdatePosition &&
+                  Data->SavedMoves.Num() == 1 && Data->SavedMoves[0] == JumpMove))
+        return false;
+    if (!TestTrue(TEXT("The initiating move was actually replayed"), Scene.Move->ClientUpdatePositionAfterServerUpdate()))
+        return false;
+    TestTrue(TEXT("A genuine unacknowledged direct jump still takes off on replay"),
+             Scene.Move->IsFalling() && Scene.Move->Velocity.Z > 0);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingRejectedDirectJumpCorrection, "HorseGame.RideNaqeeb.RejectedDirectJumpCorrection", RidingFlags)
+bool FRidingRejectedDirectJumpCorrection::RunTest(const FString&)
+{
+    FRidingWorld Scene;
+    Scene.Move->Activate(true);
+    const FVector Ground = Scene.Horse->GetActorLocation();
+    const uint8 Walking = Scene.Move->PackNetworkMovementMode();
+    Scene.Horse->SetActorLocation(FVector(0, 0, 1000), false, nullptr, ETeleportType::TeleportPhysics);
+    Scene.Move->Velocity.Z = -100;
+    Scene.Move->SetMovementMode(MOVE_Falling);
+    Scene.Move->CoyoteTimeLeft = 0;
+    auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
+
+    // The first move precedes a fresh direct input. The original prediction is
+    // falling outside coyote time, so this press cannot cause local takeoff.
+    const auto BeforePress = Data->AllocateNewMove();
+    BeforePress->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    BeforePress->TimeStamp = 1.f;
+    ACharacter* Character = Scene.Horse;
+    Character->Jump();
+    Character->CheckJumpInput(.01f);
+    if (!TestTrue(TEXT("The fresh direct input was rejected in the original falling prediction"),
+                  Scene.Move->IsFalling() && Scene.Move->Velocity.Z < 0 && !Scene.Move->CanUseCoyoteJump()))
+        return false;
+    const auto FreshPress = Data->AllocateNewMove();
+    FreshPress->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    FreshPress->TimeStamp = 2.f;
+    if (!TestTrue(TEXT("The unacknowledged fresh press really carries the jump bit"),
+                  !!(FreshPress->GetCompressedFlags() & FSavedMove_Character::FLAG_JumpPressed)))
+        return false;
+    Data->SavedMoves.Add(BeforePress);
+    Data->SavedMoves.Add(FreshPress);
+    Character->StopJumping();
+
+    // The authority corrects the time before the press to an eligible grounded
+    // state. The fresh unacknowledged input must be re-evaluated there.
+    Scene.Move->ClientAdjustPosition_Implementation(1.f, Ground, FVector::ZeroVector,
+        static_cast<FMovementBaseInterfaceData*>(nullptr), NAME_None, false, false,
+        Walking, TOptional<FRotator>());
+    if (!TestTrue(TEXT("The real grounded correction retained the fresh press"),
+                  Scene.Move->IsMovingOnGround() && Data->bUpdatePosition &&
+                  Data->SavedMoves.Num() == 1 && Data->SavedMoves[0] == FreshPress))
+        return false;
+    if (!TestTrue(TEXT("The fresh press was actually replayed"), Scene.Move->ClientUpdatePositionAfterServerUpdate()))
+        return false;
+    TestTrue(TEXT("A fresh direct press can jump when the corrected state makes it eligible"),
+             Scene.Move->IsFalling() && Scene.Move->Velocity.Z > 0);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingFreshDirectAfterJumpCorrection, "HorseGame.RideNaqeeb.FreshDirectAfterJumpCorrection", RidingFlags)
+bool FRidingFreshDirectAfterJumpCorrection::RunTest(const FString&)
+{
+    FRidingWorld Scene;
+    Scene.Move->Activate(true);
+    const FVector Ground = Scene.Horse->GetActorLocation();
+    const uint8 Walking = Scene.Move->PackNetworkMovementMode();
+    auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
+
+    ACharacter* Character = Scene.Horse;
+    Character->Jump();
+    Character->CheckJumpInput(.01f);
+    if (!TestTrue(TEXT("The first direct request took off"), Scene.Move->IsFalling() && Scene.Move->Velocity.Z > 0))
+        return false;
+    const auto Initial = Data->AllocateNewMove();
+    Initial->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    Initial->TimeStamp = 1.f;
+
+    // A discrete tap can arrive without a release from a one-shot caller.
+    Character->ClearJumpInput(.01f);
+    Scene.Horse->JumpOnce();
+    Character->CheckJumpInput(.01f);
+    if (!TestTrue(TEXT("The second direct request was rejected while airborne"),
+                  Scene.Move->IsFalling() && !Character->bWasJumping && Character->JumpCurrentCount == 1))
+        return false;
+    const auto FreshPress = Data->AllocateNewMove();
+    FreshPress->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    FreshPress->TimeStamp = 2.f;
+    if (!TestTrue(TEXT("The second direct request carries a jump flag"),
+                  !!(FreshPress->GetCompressedFlags() & FSavedMove_Character::FLAG_JumpPressed)))
+        return false;
+    Data->SavedMoves.Add(Initial);
+    Data->SavedMoves.Add(FreshPress);
+    Character->StopJumping();
+
+    Scene.Move->ClientAdjustPosition_Implementation(1.f, Ground, FVector::ZeroVector,
+        static_cast<FMovementBaseInterfaceData*>(nullptr), NAME_None, false, false,
+        Walking, TOptional<FRotator>());
+    if (!TestTrue(TEXT("The grounded correction retained only the second direct request"),
+                  Scene.Move->IsMovingOnGround() && Data->bUpdatePosition &&
+                  Data->SavedMoves.Num() == 1 && Data->SavedMoves[0] == FreshPress))
+        return false;
+    if (!TestTrue(TEXT("The second direct request was actually replayed"), Scene.Move->ClientUpdatePositionAfterServerUpdate()))
+        return false;
+    TestTrue(TEXT("A fresh direct request can jump after an earlier correction lands the horse"),
+             Scene.Move->IsFalling() && Scene.Move->Velocity.Z > 0);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingHeldDirectJumpCorrection, "HorseGame.RideNaqeeb.HeldDirectJumpCorrection", RidingFlags)
+bool FRidingHeldDirectJumpCorrection::RunTest(const FString&)
+{
+    FRidingWorld Scene;
+    Scene.Move->Activate(true);
+    const FVector Ground = Scene.Horse->GetActorLocation();
+    const uint8 Walking = Scene.Move->PackNetworkMovementMode();
+    auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
+
+    // Existing direct callers may keep calling Jump() on consecutive frames
+    // while holding an input. The second call below represents that same held
+    // input. UE clearing bPressedJump each frame is not a physical release.
+    ACharacter* Character = Scene.Horse;
+    Character->Jump();
+    Character->CheckJumpInput(.01f);
+    if (!TestTrue(TEXT("The held input really initiated the original takeoff"),
+                  Scene.Move->IsFalling() && Scene.Move->Velocity.Z > 0))
+        return false;
+    const auto Initial = Data->AllocateNewMove();
+    Initial->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    Initial->TimeStamp = 1.f;
+    Character->ClearJumpInput(.01f);
+    if (!TestFalse(TEXT("The engine cleared the input bit between held frames"), Character->bPressedJump))
+        return false;
+    Character->Jump();
+    Character->CheckJumpInput(.01f);
+    if (!TestTrue(TEXT("The next held call did not start a second local takeoff"),
+                  Scene.Move->IsFalling() && !Character->bWasJumping && Character->JumpCurrentCount == 1))
+        return false;
+    const auto Held = Data->AllocateNewMove();
+    Held->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    Held->TimeStamp = 2.f;
+    if (!TestTrue(TEXT("The unacknowledged held move carries the jump bit"),
+                  !!(Held->GetCompressedFlags() & FSavedMove_Character::FLAG_JumpPressed)))
+        return false;
+    Data->SavedMoves.Add(Initial);
+    Data->SavedMoves.Add(Held);
+    Character->StopJumping();
+
+    Scene.Move->ClientAdjustPosition_Implementation(1.f, Ground, FVector::ZeroVector,
+        static_cast<FMovementBaseInterfaceData*>(nullptr), NAME_None, false, false,
+        Walking, TOptional<FRotator>());
+    if (!TestTrue(TEXT("The real early-landing correction retained the held move"),
+                  Scene.Move->IsMovingOnGround() && Data->bUpdatePosition &&
+                  Data->SavedMoves.Num() == 1 && Data->SavedMoves[0] == Held))
+        return false;
+    if (!TestTrue(TEXT("The held move was actually replayed"), Scene.Move->ClientUpdatePositionAfterServerUpdate()))
+        return false;
+    TestTrue(TEXT("A held direct input cannot replay as a second takeoff"),
+             Scene.Move->IsMovingOnGround() && Scene.Horse->GetActorLocation().Z <= Ground.Z + .1);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingGround, "HorseGame.RideNaqeeb.Ground", RidingFlags)
 bool FRidingGround::RunTest(const FString&)
 {
@@ -404,6 +696,9 @@ bool FRidingCamera::RunTest(const FString&)
             {
                 Scene.Reset({-470, Side, 90}, Yaw);
                 State.Offset = FVector(100, -60, 0);
+                State.AllowLead = true;
+                Scene.Move->Velocity = Scene.Horse->GetActorRightVector() * 772;
+                State.Lead = Scene.Horse->GetActorRightVector() * 60;
                 UNaqeebMesh::PositionCamera(*Scene.Horse, State, -10, 1.f / Rate);
                 Boom->TickComponent(1.f / Rate, LEVELTICK_All, &Boom->PrimaryComponentTick);
                 const FTransform Socket = Boom->GetSocketTransform(USpringArmComponent::SocketName);
@@ -414,6 +709,39 @@ bool FRidingCamera::RunTest(const FString&)
                         TestTrue(TEXT("Ultrawide 99 degree near plane outside cabin"),
                                  !Solid.IsInside(Socket.TransformPosition(FVector(10, X * 15.4, Y * 6.6))));
             }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRideCameraTeleport, "HorseGame.RideNaqeeb.CameraTeleport", RidingFlags)
+bool FRideCameraTeleport::RunTest(const FString&)
+{
+    FRidingWorld Scene;
+    Scene.World->GetSubsystem<URideNaqeebFeature>()->HorseReady(*Scene.Horse);
+    auto* Mesh = Scene.Horse->FindComponentByClass<UNaqeebMesh>();
+    if (!TestNotNull(TEXT("Camera mesh"), Mesh))
+        return false;
+    const FVector Start = Scene.Horse->GetActorLocation();
+    Mesh->Follow.Step(Start, 0, 1.f / 60, false);
+    Mesh->Follow.Step(Start, 0, 1.f / 60, false);
+    Mesh->Follow.UpdateLead(FVector(0, 772, 0), FVector::ForwardVector, 1, true);
+    TestTrue(TEXT("Lead exists before teleport"), Mesh->Follow.Lead.Size() > 50);
+    Scene.Move->Activate(true);
+    auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
+    const auto Saved = Data->AllocateNewMove();
+    Saved->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    Saved->TimeStamp = 1.f;
+    Data->SavedMoves.Add(Saved);
+    Scene.Move->ClientAdjustPosition_Implementation(1.f, Start + FVector(2, 0, 0), FVector::ZeroVector,
+        static_cast<FMovementBaseInterfaceData*>(nullptr), NAME_None, false, false,
+        Scene.Move->PackNetworkMovementMode(), TOptional<FRotator>());
+    TestTrue(TEXT("Correction moved the horse"), Data->bUpdatePosition && Scene.Horse->GetActorLocation().Equals(Start + FVector(2, 0, 0), .01));
+    TestFalse(TEXT("Small corrections preserve chase smoothing"), Mesh->Follow.Teleported);
+    Scene.Horse->SetActorLocation(Start + FVector(60, 0, 0), false, nullptr, ETeleportType::TeleportPhysics);
+    TestTrue(TEXT("Root reports a short teleport"), Mesh->Follow.Teleported);
+    TestTrue(TEXT("Short teleport causes a cut"), Mesh->Follow.Step(Scene.Horse->GetActorLocation(), 0, 1.f / 60, false));
+    TestTrue(TEXT("No stale lead after teleport"), Mesh->Follow.Lead.IsZero());
+    Scene.Horse->SetActorLocation(Start + FVector(61, 0, 0));
+    TestFalse(TEXT("Ordinary movement is not a teleport"), Mesh->Follow.Teleported);
     return true;
 }
 
@@ -591,7 +919,7 @@ bool FRideBodySweep::RunTest(const FString&)
             S.Horse->AddMovementInput(S.Horse->GetActorForwardVector());
             S.Move->TickComponent(1.f / Rate, LEVELTICK_All, &S.Move->PrimaryComponentTick);
             Furthest = FMath::Max(Furthest, S.Horse->GetActorLocation().X +
-                156 * FMath::Abs(S.Horse->GetActorForwardVector().X) + 42 * FMath::Abs(S.Horse->GetActorRightVector().X));
+                horse::reachAlong(S.Horse->GetActorForwardVector().X, S.Horse->GetActorRightVector().X));
         }
         TestTrue(TEXT("Whole torso clears the wall while pivoting"), Furthest <= 495.01);
         TestTrue(TEXT("Can still steer away"), S.Horse->GetActorLocation().X < 300);

@@ -10,7 +10,7 @@
 namespace
 {
 const FName HorseGazeSlice(TEXT("HorseGaze"));
-// A request the server has not echoed by then is treated as answered.
+// Retry the latest owned look if a request was dropped by the server's budget.
 constexpr float HorseGazeAckSeconds = 1;
 } // namespace
 
@@ -149,6 +149,8 @@ void UHorseGaze::TickComponent(float Delta, ELevelTick Type, FActorComponentTick
     auto* Horse = CastChecked<AHorseRunner>(GetOwner());
     if (Horse->IsLocallyControlled())
         Steer(*Horse, Delta);
+    else
+        ClearLocalControl();
     if (GetNetMode() != NM_DedicatedServer)
         Pose(*Horse, Delta);
 }
@@ -179,12 +181,55 @@ void UHorseGaze::UpdateIntent(const FHorseGazeInput& Input)
     bHeld = Input.bHold;
 }
 
+void UHorseGaze::ClearLocalControl()
+{
+    if (AActor* Previous = InputSource.Get())
+        RemoveTickPrerequisiteActor(Previous);
+    InputSource.Reset();
+    bHeld = bOwned = bWaiting = false;
+    Intent = {};
+    LastSent = {};
+    SendWait = SentAge = 0;
+}
+
+bool UHorseGaze::PrepareRequest(const FHorseGazeInput& Input, float Delta, FHorseGazeAim& Wanted)
+{
+    SendWait = FMath::Max(0.f, SendWait - Delta);
+    SentAge += Delta;
+    UpdateIntent(Input);
+    Wanted = FHorseGazeAim::From(Intent);
+
+    // Retry only the current owned state. A release remains owned until echoed, so a dropped
+    // final neutral request cannot leave the server and other players looking sideways forever.
+    const bool bRetry = bWaiting && SentAge >= HorseGazeAckSeconds;
+    if (!bOwned || SendWait > 0 || (Wanted == LastSent && !bRetry))
+        return false;
+    LastSent = Wanted;
+    SentSeq = uint8(SentSeq + 1);
+    bWaiting = true;
+    SentAge = 0;
+    SendWait = SendInterval;
+    return true;
+}
+
+void UHorseGaze::FinishRelease(const FHorseGazeAim& Wanted)
+{
+    if (!bHeld && !bWaiting && Wanted == LastSent)
+        bOwned = false;
+}
+
 void UHorseGaze::Steer(AHorseRunner& Horse, float Delta)
 {
     auto* PC = Cast<APlayerController>(Horse.GetController());
-    // Read the mouse after the controller has processed this frame's input.
-    if (PC && InputSource != PC)
+    if (!PC)
     {
+        ClearLocalControl();
+        return;
+    }
+    // Read the mouse after the controller has processed this frame's input.
+    if (InputSource != PC)
+    {
+        ClearLocalControl();
         InputSource = PC;
         AddTickPrerequisiteActor(PC);
     }
@@ -202,35 +247,18 @@ void UHorseGaze::Steer(AHorseRunner& Horse, float Delta)
             Input.bHold = false;
     }
     // A menu or the Rebirth Office shows the cursor. Neither may hold a look, scripted or not.
-    if (!PC || PC->bShowMouseCursor)
+    if (PC->bShowMouseCursor)
         Input.bHold = false;
 
-    SendWait = FMath::Max(0.f, SendWait - Delta);
-    SentAge += Delta;
-    // Reliable requests are answered or refused; this only guards against a lost connection.
-    if (bWaiting && SentAge > HorseGazeAckSeconds)
-        bWaiting = false;
-
-    UpdateIntent(Input);
-
-    // Send whole degrees, at most SendInterval apart, only when the rider's own look changed. The
-    // latest change always goes. A rider who never touches the look leaves a server hold alone.
-    const FHorseGazeAim Wanted = FHorseGazeAim::From(Intent);
-    if (bOwned && Wanted != LastSent && SendWait <= 0)
+    FHorseGazeAim Wanted;
+    if (PrepareRequest(Input, Delta, Wanted))
     {
-        LastSent = Wanted;
-        SentSeq = uint8(SentSeq + 1);
-        bWaiting = true;
-        SentAge = 0;
-        SendWait = SendInterval;
         ServerAim(Wanted.Yaw, Wanted.Pitch, SentSeq);
         // A listen server's own horse has its answer already.
-        if (Horse.HasAuthority() && Aim.Seq == SentSeq)
+        if (Horse.HasAuthority() && Aim.Seq == SentSeq && Aim == Wanted)
             bWaiting = false;
     }
-    // Released, and straight ahead has been sent.
-    if (!bHeld && Wanted == LastSent)
-        bOwned = false;
+    FinishRelease(Wanted);
 }
 
 void UHorseGaze::Pose(AHorseRunner& Horse, float Delta)

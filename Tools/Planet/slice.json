@@ -1,0 +1,14 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "keys": [
+    "B"
+  ],
+  "probes": [
+    {
+      "features": [
+        "Planet",
+        "PlanetProbe"
+      ]
+    }
+  ]
+}
