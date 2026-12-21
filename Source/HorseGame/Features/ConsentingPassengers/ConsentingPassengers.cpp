@@ -52,9 +52,9 @@ void UConsentingPassengersComponent::OnRep_Offer()
     if (OfferMarker) OfferMarker->SetVisibility(bOffering);
 }
 
-void UConsentingPassengersComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Props) const
+void UConsentingPassengersComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-    Super::GetLifetimeReplicatedProps(Props);
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(UConsentingPassengersComponent, Carrier);
     DOREPLIFETIME(UConsentingPassengersComponent, Passenger);
     DOREPLIFETIME(UConsentingPassengersComponent, bOffering);

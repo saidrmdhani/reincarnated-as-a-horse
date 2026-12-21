@@ -34,9 +34,9 @@ void Paint(UStaticMeshComponent& Part, UObject* Owner, FLinearColor Colour)
 }
 
 UMudCoat::UMudCoat() { SetIsReplicatedByDefault(true); }
-void UMudCoat::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const
+void UMudCoat::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-    Super::GetLifetimeReplicatedProps(Out);
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(UMudCoat, bStained);
 }
 void UMudCoat::BeginPlay()
@@ -74,9 +74,9 @@ AMudPatch::AMudPatch()
     PrimaryActorTick.TickInterval = .1f;
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
 }
-void AMudPatch::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const
+void AMudPatch::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-    Super::GetLifetimeReplicatedProps(Out);
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(AMudPatch, Prints);
 }
 void AMudPatch::BeginPlay()

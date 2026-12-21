@@ -5,9 +5,9 @@
 #include "Net/UnrealNetwork.h"
 #include "Pasture.h"
 
-void UMudReplicationProbe::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const
+void UMudReplicationProbe::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-    Super::GetLifetimeReplicatedProps(Out);
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(UMudReplicationProbe, bAcknowledged);
 }
 

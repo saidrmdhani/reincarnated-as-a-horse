@@ -45,9 +45,9 @@ void UBreakawayRopeComponent::BeginPlay()
     Super::BeginPlay();
     ObservedEpoch = Paddock::Epoch(*CastChecked<AHorseRunner>(GetOwner()));
 }
-void UBreakawayRopeComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const
+void UBreakawayRopeComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-    Super::GetLifetimeReplicatedProps(Out);
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(UBreakawayRopeComponent, bOffering);
     DOREPLIFETIME_CONDITION(UBreakawayRopeComponent, Pending, COND_OwnerOnly);
 }
@@ -198,9 +198,9 @@ ABreakawayRope::ABreakawayRope()
     PrimaryActorTick.bCanEverTick = true;
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
 }
-void ABreakawayRope::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const
+void ABreakawayRope::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-    Super::GetLifetimeReplicatedProps(Out);
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ABreakawayRope, EndA); DOREPLIFETIME(ABreakawayRope, EndB);
     DOREPLIFETIME(ABreakawayRope, Maker); DOREPLIFETIME(ABreakawayRope, SlotA); DOREPLIFETIME(ABreakawayRope, SlotB);
 }

@@ -9,9 +9,9 @@
 #include "Net/UnrealNetwork.h"
 #include "Pasture.h"
 
-void UConsentingPassengersProbe::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Props) const
+void UConsentingPassengersProbe::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-    Super::GetLifetimeReplicatedProps(Props);
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(UConsentingPassengersProbe, Role);
     DOREPLIFETIME(UConsentingPassengersProbe, Start);
 }

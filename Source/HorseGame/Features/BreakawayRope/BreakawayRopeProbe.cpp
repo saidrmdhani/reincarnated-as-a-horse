@@ -22,9 +22,9 @@ void UBreakawayRopeProbe::TickComponent(float Delta, ELevelTick Type, FActorComp
     }
 }
 
-void UBreakawayRopeProbe::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const
+void UBreakawayRopeProbe::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-    Super::GetLifetimeReplicatedProps(Out);
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(UBreakawayRopeProbe, Role);
     DOREPLIFETIME(UBreakawayRopeProbe, Start);
     DOREPLIFETIME(UBreakawayRopeProbe, bRejected);

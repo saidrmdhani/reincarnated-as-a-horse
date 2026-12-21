@@ -342,11 +342,11 @@ void UPaddockMouth::UpdateHud()
                 FString::Printf(TEXT("%s   Drop      %s   Get free"), *Key(EAction::Bite), *Key(EAction::Release));
         else if (const auto* Riders = GetOwner()->FindComponentByClass<UConsentingPassengersComponent>(); Riders && Riders->CarrierHorse())
             Text = Gamepad ? TEXT("RIGHT BUTTON   Leave ride") : FString::Printf(TEXT("]   Leave ride      %s   Get free"), *Key(EAction::Release));
-        else if (const auto* Riders = GetOwner()->FindComponentByClass<UConsentingPassengersComponent>(); Riders && Riders->IsOffering())
+        else if (const auto* Offering = GetOwner()->FindComponentByClass<UConsentingPassengersComponent>(); Offering && Offering->IsOffering())
             Text = Gamepad ? TEXT("Ride offered      VIEW + RIGHT SHOULDER   Withdraw      RIGHT BUTTON   Get free") : FString::Printf(TEXT("Ride offered      [   Withdraw      %s   Get free"), *Key(EAction::Release));
         else if (const auto* Rope = GetOwner()->FindComponentByClass<UBreakawayRopeComponent>(); Rope && Rope->HasPending())
             Text = Gamepad ? TEXT("Rope end selected      VIEW + LEFT / TOP BUTTON   Select the other end      RIGHT BUTTON   Cancel") : FString::Printf(TEXT("Rope end selected      , or .   Select the other end      %s   Cancel"), *Key(EAction::Release));
-        else if (const auto* Rope = GetOwner()->FindComponentByClass<UBreakawayRopeComponent>(); Rope && Rope->IsOffering())
+        else if (const auto* RopeOffer = GetOwner()->FindComponentByClass<UBreakawayRopeComponent>(); RopeOffer && RopeOffer->IsOffering())
             Text = Gamepad ? TEXT("Rope offer open      VIEW + LEFT SHOULDER   Withdraw      RIGHT BUTTON   Get free") : FString::Printf(TEXT("Rope offer open      /   Withdraw      %s   Get free"), *Key(EAction::Release));
     }
     if (LastText == Text)

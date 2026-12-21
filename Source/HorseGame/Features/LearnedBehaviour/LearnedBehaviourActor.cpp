@@ -69,9 +69,9 @@ ALearnedBehaviourEvidence* ALearnedBehaviourEvidence::Find(const UWorld* World)
     return It ? *It : nullptr;
 }
 
-void ALearnedBehaviourEvidence::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const
+void ALearnedBehaviourEvidence::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-    Super::GetLifetimeReplicatedProps(Out);
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ALearnedBehaviourEvidence, SerializedEvidence);
     DOREPLIFETIME(ALearnedBehaviourEvidence, bControlled);
 }

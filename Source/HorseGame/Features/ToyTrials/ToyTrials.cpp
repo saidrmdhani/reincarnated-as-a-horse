@@ -103,7 +103,7 @@ void ATrialShelfObject::BeginPlay()
     if (Trial == toytrials::Shelf::Trampoline || Trial == toytrials::Shelf::Ramp)
         Body->SetSimulatePhysics(false);
     else
-        Body->UpdateMassProperties();
+        Body->BodyInstance.UpdateMassProperties();
     if (FApp::CanEverRender())
     {
         TArray<UProceduralMeshComponent*> OldMeshes;
@@ -417,7 +417,7 @@ void ATrialBall::BeginPlay()
     // with welding explicitly requested, so the sphere joins the root body.
     RoundContact->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
     RoundContact->AttachToComponent(Body, FAttachmentTransformRules(EAttachmentRule::KeepWorld, true));
-    Body->UpdateMassProperties();
+    Body->BodyInstance.UpdateMassProperties();
     if (FApp::CanEverRender())
     {
         TArray<UProceduralMeshComponent*> OldMeshes;

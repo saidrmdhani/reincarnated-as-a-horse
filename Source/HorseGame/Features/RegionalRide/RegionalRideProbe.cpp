@@ -18,7 +18,7 @@ AHorseRunner* PeerOf(UWorld* World, const AHorseRunner& Self)
     return nullptr;
 }
 
-void LogStats(const TCHAR* Phase, const streaming::Stats& S)
+void LogStreamStats(const TCHAR* Phase, const streaming::Stats& S)
 {
     UE_LOG(LogTemp, Display, TEXT("RegionalRideProbe: %s resident %d pending %d collision tiles %d bodies %d evicted %llu"), Phase,
            int32(S.resident), int32(S.pending()), int32(S.collisionTiles), int32(S.collisionBodies), static_cast<unsigned long long>(S.evicted));
@@ -88,7 +88,7 @@ void URegionalRideProbe::Drive(AHorseRunner& Self, float DeltaTime)
         if (bAtStart && !CheckGround(*Ground, Self, DeltaTime)) return;
         Settled = bAtStart && !Self.GetCharacterMovement()->IsFalling() ? Settled + DeltaTime : 0;
         if (Settled < 0.5f) return;
-        LogStats(TEXT("before"), Ground->Streamer()->stats());
+        LogStreamStats(TEXT("before"), Ground->Streamer()->stats());
         Self.RequestGait(EHorseGait::Gallop);
         Leg = 1;
     }
@@ -101,7 +101,7 @@ void URegionalRideProbe::Drive(AHorseRunner& Self, float DeltaTime)
     if (Leg <= 4 && ((bOut && At.X >= Target) || (!bOut && At.X <= Target)))
     {
         ++Leg;
-        LogStats(*FString::Printf(TEXT("leg %d"), Leg - 1), Ground->Streamer()->stats());
+        LogStreamStats(*FString::Printf(TEXT("leg %d"), Leg - 1), Ground->Streamer()->stats());
     }
     if (Leg <= 4)
     {
@@ -118,7 +118,7 @@ void URegionalRideProbe::Drive(AHorseRunner& Self, float DeltaTime)
     if (!Watcher || !Watcher->bPeerOut || !Watcher->bPeerBack) return;
     if (!Returns) return Fail(TEXT("no unloaded tile returned during the rides"));
     const auto S = Ground->Streamer()->stats();
-    LogStats(TEXT("after"), S);
+    LogStreamStats(TEXT("after"), S);
     Pass(FString::Printf(TEXT("two out-and-back rides; peer seen across and back; %d matching tile returns; resident %d, pending %d, bodies %d"),
                          Returns, int32(S.resident), int32(S.pending()), int32(S.collisionBodies)));
 }
