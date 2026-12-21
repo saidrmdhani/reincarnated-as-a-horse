@@ -13,7 +13,7 @@ The feature is on by default in every map, including the Entry arena.
 
 ## Rules
 
-- The rider sends the look in whole degrees, at most 15 times a second, and only when its own look changes. Each request carries a number that the server echoes, so the rider knows when the server has caught up. The server clamps every request to the arc and replicates the result to every peer, including the rider. It drops requests beyond 30 a second.
+- The rider sends the look in whole degrees, at most 15 times a second, when its own look changes. Each request carries a number that the server echoes, so the rider knows when the server has caught up. The server clamps every request to the arc and replicates the result to every peer, including the rider. It drops requests beyond 30 a second. If the latest request is not echoed within one second, the rider retries the latest owned look; a released look stays owned until the server acknowledges neutral. Losing local control discards pending retries.
 - A server hold that arrives while the button is down becomes the rider's starting point. The rider does not send its old look back over it.
 - The server refuses a look that is not a direction (not-a-number or infinite) and tells the rider why.
 - A look is cosmetic. It only turns the `Neck`, `Poll`, `Head`, `Ear_L` and `Ear_R` bones on top of the gait through `UNaqeebMesh::SetTurns`, so it never changes speed, heading, jumps or collision. The gaze adds to Spin jump's head spin and to other slices' turns.

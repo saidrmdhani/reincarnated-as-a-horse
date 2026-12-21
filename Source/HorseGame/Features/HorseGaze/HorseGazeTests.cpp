@@ -36,6 +36,52 @@ bool FHorseGazeRules::RunTest(const FString& Parameters)
     Gaze->UpdateIntent(Press);
     TestEqual(TEXT("Re-press preserves the last transmitted yaw"), int32(Gaze->LastSent.Yaw), 40);
     TestTrue(TEXT("Neutral is still due"), FHorseGazeAim::From(Gaze->Intent) != Gaze->LastSent);
+
+    // A final request can be dropped by the server's rate limit even though its RPC is reliable.
+    // Exercise the scheduler used by Steer and its OnRep acknowledgment path without a network.
+    auto* Retry = NewObject<UHorseGaze>();
+    Retry->Aim = FHorseGazeAim::From({45, 0});
+    FHorseGazeAim Wanted;
+    TestFalse(TEXT("An idle rider leaves a server hold alone"), Retry->PrepareRequest({}, 2.f, Wanted));
+    Retry->FinishRelease(Wanted);
+    TestEqual(TEXT("The idle target remains the server hold"), Retry->Target().yaw, 45.);
+
+    FHorseGazeInput Look;
+    Look.bHold = true;
+    Look.Mouse.X = 10;
+    TestTrue(TEXT("Moving the look sends it"), Retry->PrepareRequest(Look, .1f, Wanted));
+    TestEqual(TEXT("The held look starts at the server hold"), int32(Wanted.Yaw), 65);
+    Retry->Aim = Wanted;
+    Retry->Aim.Seq = Retry->SentSeq;
+    Retry->OnRep_Aim();
+    TestTrue(TEXT("Release sends neutral"), Retry->PrepareRequest({}, .1f, Wanted));
+    const uint8 DroppedSeq = Retry->SentSeq;
+    Retry->FinishRelease(Wanted);
+    TestTrue(TEXT("A release remains owned until acknowledged"), Retry->bOwned && Retry->bWaiting);
+    TestFalse(TEXT("No premature retry"), Retry->PrepareRequest({}, .5f, Wanted));
+    TestFalse(TEXT("No retry before the full timeout"), Retry->PrepareRequest({}, .49f, Wanted));
+    TestTrue(TEXT("A dropped release is retried"), Retry->PrepareRequest({}, .02f, Wanted));
+    TestTrue(TEXT("Retry has a new sequence"), Retry->SentSeq != DroppedSeq);
+    TestEqual(TEXT("Retry still sends neutral"), int32(Wanted.Yaw), 0);
+    Retry->Aim.Seq = DroppedSeq;
+    Retry->OnRep_Aim();
+    TestTrue(TEXT("An older answer does not acknowledge the retry"), Retry->bWaiting);
+    Retry->Aim = Wanted;
+    Retry->Aim.Seq = Retry->SentSeq;
+    Retry->OnRep_Aim();
+    Retry->FinishRelease(Wanted);
+    TestFalse(TEXT("Acknowledged release relinquishes the look"), Retry->bOwned || Retry->bWaiting);
+    TestFalse(TEXT("Acknowledged release does not retry"), Retry->PrepareRequest({}, 2.f, Wanted));
+
+    Look.Mouse.X = 10;
+    TestTrue(TEXT("A new look sends immediately"), Retry->PrepareRequest(Look, .1f, Wanted));
+    TestFalse(TEXT("New input still respects the send interval"), Retry->PrepareRequest(Look, .01f, Wanted));
+    Look.Mouse = FVector2D::ZeroVector;
+    TestTrue(TEXT("The latest look replaces the older pending request"), Retry->PrepareRequest(Look, .1f, Wanted));
+    TestEqual(TEXT("The latest look is sent"), int32(Wanted.Yaw), 40);
+    Retry->ClearLocalControl();
+    TestFalse(TEXT("Losing control discards pending retries"), Retry->bHeld || Retry->bOwned || Retry->bWaiting);
+    TestFalse(TEXT("A former rider cannot resend on the next idle frame"), Retry->PrepareRequest({}, 2.f, Wanted));
     return true;
 }
 
