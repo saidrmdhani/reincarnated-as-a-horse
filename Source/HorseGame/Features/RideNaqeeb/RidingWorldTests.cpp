@@ -319,9 +319,7 @@ bool FRidingCoyoteCorrection::RunTest(const FString&)
     return true;
 }
 
-// This regression intentionally fails until jump requests have an identity
-// independent of the raw jump bit. It is a development fixture, not a claim
-// that the current correction/retry implementation is reliable.
+// A retry is not a new action when a correction lands the horse early.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingJumpRetryCorrection, "HorseGame.RideNaqeeb.JumpRetryCorrection", RidingFlags)
 bool FRidingJumpRetryCorrection::RunTest(const FString&)
 {
@@ -374,6 +372,49 @@ bool FRidingJumpRetryCorrection::RunTest(const FString&)
         return false;
     TestTrue(TEXT("Replaying a retry cannot produce a second takeoff"),
              Scene.Move->IsMovingOnGround() && Scene.Horse->GetActorLocation().Z <= Ground.Z + .1);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingJumpEdgeCorrection, "HorseGame.RideNaqeeb.JumpEdgeCorrection", RidingFlags)
+bool FRidingJumpEdgeCorrection::RunTest(const FString&)
+{
+    FRidingWorld Scene;
+    Scene.Move->Activate(true);
+    const FVector Ground = Scene.Horse->GetActorLocation();
+    const uint8 Walking = Scene.Move->PackNetworkMovementMode();
+    auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
+
+    // The authority acknowledges an earlier ordinary ground move, not the
+    // following jump. Exercise the public base-class Jump() entry point.
+    const auto GroundMove = Data->AllocateNewMove();
+    GroundMove->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    GroundMove->TimeStamp = 1.f;
+    ACharacter* Character = Scene.Horse;
+    Character->Jump();
+    Character->CheckJumpInput(.01f);
+    if (!TestTrue(TEXT("The direct input really initiated a jump"), Scene.Move->IsFalling() && Scene.Move->Velocity.Z > 0))
+        return false;
+    const auto JumpMove = Data->AllocateNewMove();
+    JumpMove->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    JumpMove->TimeStamp = 2.f;
+    if (!TestTrue(TEXT("The unacknowledged move carries its initiating jump"),
+                  !!(JumpMove->GetCompressedFlags() & FSavedMove_Character::FLAG_JumpPressed)))
+        return false;
+    Data->SavedMoves.Add(GroundMove);
+    Data->SavedMoves.Add(JumpMove);
+    Character->StopJumping();
+
+    Scene.Move->ClientAdjustPosition_Implementation(1.f, Ground, FVector::ZeroVector,
+        static_cast<FMovementBaseInterfaceData*>(nullptr), NAME_None, false, false,
+        Walking, TOptional<FRotator>());
+    if (!TestTrue(TEXT("The grounded correction was applied and retained the jump move"),
+                  Scene.Move->IsMovingOnGround() && Data->bUpdatePosition &&
+                  Data->SavedMoves.Num() == 1 && Data->SavedMoves[0] == JumpMove))
+        return false;
+    if (!TestTrue(TEXT("The initiating move was actually replayed"), Scene.Move->ClientUpdatePositionAfterServerUpdate()))
+        return false;
+    TestTrue(TEXT("A genuine unacknowledged direct jump still takes off on replay"),
+             Scene.Move->IsFalling() && Scene.Move->Velocity.Z > 0);
     return true;
 }
 
