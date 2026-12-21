@@ -65,7 +65,7 @@ passed() {
     shift
     for feature in "$@"; do
         case "$feature" in
-            SpinJumpProbe|HorseLookRefusalProbe|DateGroveProbe|PasserbyProbe) required=2 ;;
+            SpinJumpProbe|HorseLookRefusalProbe|DateGroveProbe|PasserbyProbe|NeighProbe) required=2 ;;
             *Probe) required=1 ;;
             *) continue ;;
         esac

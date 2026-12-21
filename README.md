@@ -86,6 +86,10 @@ Double-tap Space while moving. The first tap jumps as usual. A second tap within
 
 Run `./Tools/test-unit.sh HorseGame.SpinJump` for the rules and `./Tools/test-server.sh SpinJumpProbe` for a double tap, a late tap and a refused boost on the ground, seen from both clients.
 
+## Neigh
+
+Tap N for a short call, or hold it to draw a breath and release a louder one. A tap during a friend's call cuts it short and a held call joins it in harmony. Friends see the breath, the head toss and a ring on the ground, and their own horse's ears turn to the caller, so calls read with the sound off. The Neigh feature is on by default. See [Neigh](Tools/Neigh/README.md) for the rules, the release event for the mouth interaction and the tests.
+
 ## Date grove
 
 Four date palms stand at the far end of the Pine Valley trail, and to the riders' left in the arena. Start the server and every client with `-PastureFeatures=DateGrove`. Walk up to the tray, stand still and press T to eat a date. See [the grove's guide](Tools/DateGrove/README.md) for the rules and tests.
