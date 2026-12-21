@@ -6,6 +6,9 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "Features/PlanetGround/PlanetGroundActor.h"
 #include "Features/RockCover/RockCoverActor.h"
 #include "Features/StreamFord/StreamFordActor.h"
@@ -286,7 +289,7 @@ void AStrataSite::BuildCover(const genfield::Field& Field, const strata::Ground&
         }
     }
     // Rendering peers draw every stone, one instanced batch per mesh, and the distant ring.
-    int32 Fallbacks = 0;
+    int32 Fallbacks = 0, MineralSigns = 0, FossilSigns = 0;
     if (FApp::CanEverRender() && GetNetMode() != NM_DedicatedServer)
     {
         UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
@@ -332,6 +335,33 @@ void AStrataSite::BuildCover(const genfield::Field& Field, const strata::Ground&
             }
             Batch->AddInstance(T, true);
         };
+        // Two batches of shallow, non-colliding symbols. These indicate only
+        // concentration in the sampled top of the core: they are illustrative,
+        // not reconstructed specimens or identified minerals.
+        UInstancedStaticMeshComponent* SignBatches[2] = {nullptr, nullptr};
+        auto Sign = [&](int32 Kind, const FVector& Position, const FVector& Size, double Yaw) {
+            if (!Cube || !Basic)
+                return;
+            UInstancedStaticMeshComponent*& Batch = SignBatches[Kind];
+            if (!Batch)
+            {
+                Batch = NewObject<UInstancedStaticMeshComponent>(this);
+                Batch->SetupAttachment(GetRootComponent());
+                Batch->SetStaticMesh(Cube);
+                RockCoverArt::ConfigureBatch(*Batch);
+                Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                Batch->SetCastShadow(false);
+                if (auto* Tint = UMaterialInstanceDynamic::Create(Basic, this))
+                {
+                    Tint->SetVectorParameterValue(TEXT("Color"), Kind == 0 ? FLinearColor(.38f, .30f, .20f) : FLinearColor(.72f, .65f, .49f));
+                    Batch->SetMaterial(0, Tint);
+                }
+                Batch->RegisterComponent();
+                Batches.Add(Batch);
+            }
+            Batch->AddInstance(FTransform(FRotator(0, Yaw, 0), Position, Size / 100), true);
+        };
+        const UStrataFeature* Feature = GetWorld() ? GetWorld()->GetSubsystem<UStrataFeature>() : nullptr;
         for (const strata::PatchCover& C : Covers)
         {
             for (const strata::Outcrop& O : C.outcrops)
@@ -340,6 +370,20 @@ void AStrataSite::BuildCover(const genfield::Field& Field, const strata::Ground&
                                     O.look.section == strata::Section::Waterworn;
                 const rocks::Shape Shape = bBlock ? rocks::Boulder : rocks::Ledge;
                 Draw(StrataArt::MeshStone(Shape, O.look), false, StrataArt::OutcropVisual(O), rocks::kModelled[Shape], O.look);
+                strata::core::Sample Surface;
+                if (Feature && Feature->SampleCoreAt(FVector(O.x, O.y, O.z), 0, true, Surface))
+                {
+                    const auto Marks = strata::core::outcropMarks(Surface, Ground.at(O.x, O.y).exposure, O.x, O.y, O.z, O.height,
+                                                                  O.halfLength, O.halfWidth, O.yaw);
+                    for (const strata::core::Mark& Mark : Marks)
+                    {
+                        Sign(Mark.kind, FVector(Mark.x, Mark.y, Mark.z), FVector(Mark.length, Mark.width, Mark.height), Mark.yaw);
+                        if (Mark.kind == 0)
+                            ++MineralSigns;
+                        else if (Mark.kind == 1)
+                            ++FossilSigns;
+                    }
+                }
             }
             for (const strata::Piece& P : C.pieces)
             {
@@ -378,6 +422,9 @@ void AStrataSite::BuildCover(const genfield::Field& Field, const strata::Ground&
     CompareCover();
     UE_LOG(LogTemp, Display, TEXT("Strata cover %s: %d outcrops, %d solids, %d loose stones, %d batches, %d engine-shape fallbacks, solid digest %016llx"),
            ANSI_TO_TCHAR(strata::rockName(Ground.history().rock)), Outcrops, Solids.Num(), Loose, Batches.Num(), Fallbacks, CoverDigest);
+    if (MineralSigns || FossilSigns)
+        UE_LOG(LogTemp, Display, TEXT("Strata: %d illustrative mineral marks, %d illustrative fossil-density marks; no species are identified"),
+               MineralSigns, FossilSigns);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -407,6 +454,7 @@ void UStrataFeature::Deinitialize()
     if (UGenerationFieldFeature* Field = GetWorld() ? GetWorld()->GetSubsystem<UGenerationFieldFeature>() : nullptr)
         Field->SetSource(Previous);
     Previous = {};
+    CoreSnapshot = {};
     Super::Deinitialize();
 }
 
@@ -434,6 +482,7 @@ void UStrataFeature::SetRequest(const StrataArt::FRequest& InRequest)
     Request = InRequest;
     bHasRequest = true;
     Built.reset();
+    CoreSnapshot = {};
     BuiltOn = nullptr;
     bApplied = false;
     if (AGenerationField* Field = AGenerationField::Find(GetWorld()))
@@ -474,6 +523,8 @@ bool UStrataFeature::Fill(genfield::Field& Next)
             Dx = Framed.planetX(0), Dy = Framed.planetY(0);
         }
     }
+    CoreSnapshot = Snap ? *Snap : planetground::Snapshot{};
+    CoreFace = Face;
     const strata::History H = StrataArt::HistoryFor(Next, Request, Snap, Face, Next.layout.originX + Dx, Next.layout.originY + Dy);
     const strata::Design D = StrataArt::DesignFor(H, Next.layout, Request);
     const genfield::Field Wrapped = strata::wrap(Next, H, D, Dx, Dy, true);
@@ -553,3 +604,76 @@ strata::Point UStrataFeature::SampleAt(const FVector& World) const
     const strata::Ground* G = GetGround();
     return G ? G->at(World.X, World.Y) : strata::Point();
 }
+
+// The snapshot and framing come from the same build that produced the displayed ground.
+bool UStrataFeature::SampleCoreAt(const FVector& World, double DepthMetres, bool bCutFace, strata::core::Sample& Out) const
+{
+    const strata::Ground* Ground = GetGround();
+    if (!Ground || !CoreSnapshot.world || !std::isfinite(DepthMetres) || DepthMetres < 0)
+        return false;
+    const auto& Frame = Ground->framing();
+    const double Scale = planetground::cmPerFaceUnit({});
+    const planet::V Direction = planet::cube(CoreFace, (World.X + Frame.dx) / Scale, (World.Y + Frame.dy) / Scale);
+    Out = strata::core::Column(*CoreSnapshot.world, Direction).at(DepthMetres, bCutFace);
+    return true;
+}
+
+namespace
+{
+// Like PlanetGround.Readout, this is local, read-only and does not change the
+// shared simulation. Coordinates, when supplied, are world-space centimetres.
+FAutoConsoleCommandWithWorldAndArgs GStrataCoreReadout(
+    TEXT("Strata.Core"), TEXT("Logs a rock core below your horse or at world coordinates X Y."),
+    FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+        const UStrataFeature* Feature = World ? World->GetSubsystem<UStrataFeature>() : nullptr;
+        if (!Feature || (Args.Num() != 0 && Args.Num() != 2))
+        {
+            UE_LOG(LogTemp, Display, TEXT("Strata.Core: use Strata.Core [X Y] with Strata enabled"));
+            return;
+        }
+        FVector At = FVector::ZeroVector;
+        if (Args.Num() == 2)
+        {
+            if (!Args[0].IsNumeric() || !Args[1].IsNumeric())
+            {
+                UE_LOG(LogTemp, Display, TEXT("Strata.Core: X and Y must be numbers in centimetres"));
+                return;
+            }
+            At.X = FCString::Atod(*Args[0]);
+            At.Y = FCString::Atod(*Args[1]);
+            if (!FMath::IsFinite(At.X) || !FMath::IsFinite(At.Y))
+            {
+                UE_LOG(LogTemp, Display, TEXT("Strata.Core: X and Y must be finite"));
+                return;
+            }
+        }
+        else
+        {
+            const APlayerController* Player = World->GetFirstPlayerController();
+            if (!Player || !Player->GetPawn())
+            {
+                UE_LOG(LogTemp, Display, TEXT("Strata.Core: no local horse; provide X Y"));
+                return;
+            }
+            At = Player->GetPawn()->GetActorLocation();
+        }
+        constexpr double Depths[] = {0, 10, 25, 50, 100, 120, 200, 800, 2200};
+        strata::core::Sample Sample;
+        if (!Feature->SampleCoreAt(At, 0, true, Sample))
+        {
+            UE_LOG(LogTemp, Display, TEXT("Strata.Core: no planet-backed core available at this field"));
+            return;
+        }
+        UE_LOG(LogTemp, Display, TEXT("Strata.Core at %.0f %.0f cm; depth below surface in metres"), At.X, At.Y);
+        UE_LOG(LogTemp, Display, TEXT("Ore and fossils are concentrations only; surface symbols are illustrative, with no mineral species or ancestor identified."));
+        for (double Depth : Depths)
+        {
+            if (!Feature->SampleCoreAt(At, Depth, true, Sample))
+                break;
+            const planet::Stratum& Material = Sample.material;
+            UE_LOG(LogTemp, Display, TEXT("  %.0f m: %s, ore %.4f, fossil density %.4f%s%s"), Depth,
+                   UTF8_TO_TCHAR(Material.rock.data()), Material.ore, Material.fossils,
+                   Material.voidSpace ? TEXT(", void") : TEXT(""), Material.saturated ? TEXT(", saturated") : TEXT(""));
+        }
+    }));
+} // namespace

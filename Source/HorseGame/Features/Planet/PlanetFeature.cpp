@@ -263,13 +263,6 @@ void APlanetAtlas::AdvanceModel()
     const int32 Limit = HasAuthority() ? CompletedStep : FMath::Min(CompletedStep, Model->step + 32);
     while (Model->step < Limit)
     {
-        Model->tick();
-        if (Site >= 0)
-        {
-            auto& Cell = Model->cells[Site];
-            planet::Patch Local(Cell);
-            Local.localMelt(Cell.temp);
-            Local.graze(Seed, Model->step);
-        }
+        planet::advanceAtlasStep(*Model, Site);
     }
 }
