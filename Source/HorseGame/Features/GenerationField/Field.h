@@ -61,6 +61,7 @@ struct Layout
 };
 
 struct Sample;
+struct Rgb;
 
 // An outside source of ground, such as a planet snapshot (PlanetGround). When a Field has one, the
 // source supplies every height and weight, and the preset, runout and fixture features are unused.
@@ -71,6 +72,10 @@ struct Ground
     virtual ~Ground() = default;
     virtual double height(double x, double y) const = 0;               // World Z, cm.
     virtual void weights(double x, double y, Sample& out) const = 0;   // soil, wetness, path, exclusion.
+    // Optional: repaint one face of a built surface. build() calls it with the face centre, its
+    // sample and face normal Z, after surfaceColour has filled `colour`. Colour never changes a
+    // height, so collision and checksums are the same with or without it. The default keeps it.
+    virtual void paint(double /*x*/, double /*y*/, const Sample& /*s*/, double /*faceNz*/, Rgb& /*colour*/) const {}
 };
 
 struct Field
@@ -374,7 +379,11 @@ inline Surface build(const Field& f, const Region& r)
             std::swap(b, c), n = normal(a, b, c);
         const double len = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
         n = {n.x / len, n.y / len, n.z / len};
-        const Rgb colour = surfaceColour(sample(f, (a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3), n.z);
+        const double cx = (a.x + b.x + c.x) / 3, cy = (a.y + b.y + c.y) / 3;
+        const Sample at = sample(f, cx, cy);
+        Rgb colour = surfaceColour(at, n.z);
+        if (f.ground)
+            f.ground->paint(cx, cy, at, n.z, colour);
         for (const P& p : {a, b, c})
             out.vertices.push_back({float(p.x), float(p.y), float(p.z), float(n.x), float(n.y), float(n.z), colour});
     };
