@@ -181,7 +181,7 @@ void AMeadowLight::BeginPlay()
         S.bOverride_BloomIntensity = true;
         S.BloomIntensity = float(Preset.bloom);
         World.RemovePostProcessVolume(Volume);
-        World.InsertPostProcessVolume(Volume);
+        World.AddPostProcessVolume(Volume);
     }
 }
 
