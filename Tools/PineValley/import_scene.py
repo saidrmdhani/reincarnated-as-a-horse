@@ -135,7 +135,8 @@ def update_crossing():
     u.log("Pine Valley crossing meshes saved")
 
 
-if u.SystemLibrary.get_command_line().find("-PineCrossingMeshes") != -1:
+_, switches, _ = u.SystemLibrary.parse_command_line(u.SystemLibrary.get_command_line())
+if any(switch.casefold() == "pinecrossingmeshes" for switch in switches):
     update_crossing()
     raise SystemExit(0)
 

@@ -43,19 +43,31 @@ public:
     double height(double x, double y) const override { return Ford->height(x, y); }
     genfield::Rgb colour(double x, double y, genfield::Rgb base) const override { return Ford->colour(x, y, base); }
 
+    bool allowsSolid(double x, double y, double radius) const override
+    {
+        // The bent approach may pass outside the original layout path and the finite ford mesh.
+        const double trailMargin = ChartGround::kTrailHalfWidth + ChartGround::kTrailFeather + radius;
+        return (std::abs(x) + radius < Ford->layout().patchSize * 0.9 ||
+                std::abs(y - approachY(x)) >= trailMargin) &&
+               Ford->allowsSolid(x, y, radius);
+    }
+
     void weights(double x, double y, genfield::Sample& out) const override
     {
         Ford->weights(x, y, out);
         // Blend its approach back to the original trail before either end of the finite layout.
-        const double extent = Ford->layout().patchSize * 2;
-        if (std::abs(x) > extent * 0.45)
-        {
-            const double fade = genfield::detail::smoothstep(extent * 0.45, extent * 0.89, std::abs(x));
-            out.path = ChartGround::trail(y - Ford->fordY() * (1 - fade));
-        }
+        if (std::abs(x) > Ford->layout().patchSize * 0.9)
+            out.path = ChartGround::trail(y - approachY(x));
     }
 
 private:
+    double approachY(double x) const
+    {
+        const double patch = Ford->layout().patchSize;
+        const double fade = genfield::detail::smoothstep(patch * 0.9, patch * 1.78, std::abs(x));
+        return Ford->fordY() * (1 - fade);
+    }
+
     std::shared_ptr<const stream::Ground> Ford;
 };
 

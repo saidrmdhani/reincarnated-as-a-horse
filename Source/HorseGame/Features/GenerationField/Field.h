@@ -78,6 +78,7 @@ struct Ground
     virtual double height(double x, double y) const = 0;               // World Z, cm.
     virtual void weights(double x, double y, Sample& out) const = 0;   // soil, wetness, path, exclusion.
     virtual Rgb colour(double, double, Rgb base) const { return base; }
+    virtual bool allowsSolid(double, double, double) const { return true; }
 };
 
 struct Field

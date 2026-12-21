@@ -80,6 +80,7 @@ class HORSEGAME_API AStreamWater : public AActor
 public:
     AStreamWater();
     void Build(std::shared_ptr<const stream::Ground> Ground, const genfield::Field& Field);
+    void Clear();
     virtual void Tick(float DeltaSeconds) override;
     bool HasContinuousWaterAt(double Y) const;
     int32 ImpactCount(const AActor& Horse) const;

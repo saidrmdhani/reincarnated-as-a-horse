@@ -146,6 +146,8 @@ inline std::vector<Boulder> boulders(const genfield::Field& f, TileKey key, cons
         const double path = l.originY + genfield::detail::pathCentre(l, c.x - l.originX);
         if (std::abs(c.y - path) < l.pathHalfWidth + l.pathFeather + 1.31 * radius)
             continue;
+        if (f.ground && !f.ground->allowsSolid(c.x, c.y, 1.31 * radius))
+            continue;
         const double height = radius * (0.6 + 0.4 * rng.uniform());
         out.push_back({c.id, c.x, c.y, c.z, radius, height, 360 * rng.uniform()});
     }

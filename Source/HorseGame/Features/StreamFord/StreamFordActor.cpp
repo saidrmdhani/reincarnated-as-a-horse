@@ -130,11 +130,22 @@ AStreamWater::AStreamWater()
     Rings->SetCastShadow(false);
 }
 
+void AStreamWater::Clear()
+{
+    SetActorTickEnabled(false);
+    BuiltGround.reset();
+    Water->ClearAllMeshSections();
+    Rings->ClearInstances();
+    Live.Reset();
+    NextRing = 0;
+    Beat.Reset();
+}
+
 void AStreamWater::Build(std::shared_ptr<const stream::Ground> Ground, const genfield::Field& Field)
 {
+    Clear();
     BuiltGround = MoveTemp(Ground);
     SetActorTickEnabled(true);
-    Water->ClearAllMeshSections();
     UMaterialInterface* Surface = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Features/PineValley/Stream.Stream"));
     if (Surface)
     {
@@ -165,7 +176,6 @@ void AStreamWater::Build(std::shared_ptr<const stream::Ground> Ground, const gen
     if (UStaticMesh* Ring = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Features/PineValley/Ring.Ring")))
     {
         Rings->SetStaticMesh(Ring);
-        // A rebuild keeps the existing ring instances rather than adding another 24.
         for (int32 K = Rings->GetInstanceCount(); K < 24; ++K)
             Rings->AddInstance(FTransform(FQuat::Identity, FVector(0, 0, -10000), FVector::ZeroVector));
     }
@@ -180,7 +190,10 @@ bool AStreamWater::HasContinuousWaterAt(double Y) const
         || !FMath::IsNearlyEqual(Flow.R, float(BuiltGround->downX()))
         || !FMath::IsNearlyEqual(Flow.G, float(BuiltGround->downY())) || Flow.B < 0.99f)
         return false;
-    TMap<int32, FProcMeshVertex> Banks[2];
+    const auto SameVertex = [](const FProcMeshVertex& A, const FProcMeshVertex& B) {
+        return A.Position.Equals(B.Position, 0.01) && A.Color == B.Color;
+    };
+    TMap<int64, FProcMeshVertex> Banks[2];
     for (int32 Index = 0; Index < Water->GetNumSections(); ++Index)
     {
         const FProcMeshSection* Section = Water->GetProcMeshSection(Index);
@@ -188,14 +201,19 @@ bool AStreamWater::HasContinuousWaterAt(double Y) const
         for (const FProcMeshVertex& Vertex : Section->ProcVertexBuffer)
             if (FMath::IsNearlyEqual(Vertex.Position.Y, Y, 0.01) &&
                 BuiltGround->water(Vertex.Position.X, Y).depth > 0.5)
-                Banks[Side].Add(FMath::RoundToInt(Vertex.Position.X), Vertex);
+            {
+                const int64 X = FMath::RoundToInt64(Vertex.Position.X * 100);
+                if (const FProcMeshVertex* Existing = Banks[Side].Find(X); Existing && !SameVertex(*Existing, Vertex))
+                    return false;
+                Banks[Side].Add(X, Vertex);
+            }
     }
     if (Banks[0].Num() < 2 || Banks[0].Num() != Banks[1].Num())
         return false;
     for (const auto& Entry : Banks[0])
     {
         const FProcMeshVertex* Other = Banks[1].Find(Entry.Key);
-        if (!Other || !Entry.Value.Position.Equals(Other->Position, 0.01) || Entry.Value.Color != Other->Color)
+        if (!Other || !SameVertex(Entry.Value, *Other))
             return false;
     }
     return true;
@@ -327,7 +345,7 @@ void UStreamFordFeature::SetRequest(const StreamFordArt::FRequest& InRequest)
     BuiltOn = nullptr;
     bApplied = false;
     if (WaterActor)
-        WaterActor->SetActorTickEnabled(false);
+        WaterActor->Clear();
     // If the field already exists it is waiting for this; otherwise its BeginPlay will ask.
     if (AGenerationField* Field = AGenerationField::Find(GetWorld()))
         Field->Refresh();
@@ -363,7 +381,7 @@ bool UStreamFordFeature::Fill(genfield::Field& Next)
     const stream::Design Design = StreamFordArt::DesignFor(Next, Request, bPlanet ? &Planet : nullptr);
     const stream::Built Carved = stream::build(Next, Design);
     if (WaterActor)
-        WaterActor->SetActorTickEnabled(false);
+        WaterActor->Clear();
     BuiltOn = Next.ground.get();
     BuiltLayout = Layout;
     BuiltSeed = Next.seed;

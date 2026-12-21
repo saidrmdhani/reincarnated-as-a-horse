@@ -128,13 +128,15 @@ public:
     // Which start this horse takes, from 0. INDEX_NONE until the server assigns it.
     UPROPERTY(Replicated)
     int32 Slot = INDEX_NONE;
+    UPROPERTY(Replicated)
+    uint32 ReservationRevision = 0;
 
     // True once the server has moved the horse to its start.
     UPROPERTY(Replicated)
     bool bPlaced = false;
 
     UFUNCTION(Server, Reliable)
-    void ServerGroundReady();
+    void ServerGroundReady(int32 ReadySlot, uint32 ReadyRevision);
 
     // This peer has seen the horse at its start after the server placed it.
     bool HasArrived() const { return bArrived; }
@@ -142,7 +144,11 @@ public:
 private:
     bool bArrived = false;     // Every peer, local only.
     bool bClientReady = false; // Server: the owning client has ground at the start.
-    bool bReported = false;    // Owning client: ServerGroundReady sent.
+    bool bLoggedWaiting = false;
+    int32 ReportedSlot = INDEX_NONE;
+    uint32 ReportedRevision = 0;
+    double ReservationExpires = 0;
+    double NextReservationTry = 0;
 };
 
 // Opt-in: -PastureFeatures=GroundStreaming,GlobeEntry on the server and every client, on the
@@ -170,7 +176,7 @@ public:
     const stream::Ground* GetFord() const { return Ford.get(); }
 
     // Server: find a validated start that no live rider has reserved.
-    int32 AvailableStart() const;
+    int32 AvailableStart(const AHorseRunner& Arriving) const;
 
     // Logs what the planet says at a world position: the developer readout.
     void LogReadout(const FVector& World) const;

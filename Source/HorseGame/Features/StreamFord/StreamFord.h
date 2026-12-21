@@ -344,6 +344,22 @@ public:
             base.b * original + 138 * m.gravel + 98 * m.silt + 121 * m.stone);
     }
 
+    bool allowsSolid(double x, double y, double radius) const override
+    {
+        const double trailMargin = D.trailHalfWidth + D.trailShoulder + radius;
+        for (const detail::Line* line : {&Main, &Raised})
+            if (!line->outside(x, y, trailMargin) && line->nearest(x, y).distance < trailMargin)
+                return false;
+        if (!Centre.outside(x, y, Reach + radius))
+        {
+            const Section bank = section(x, y);
+            const double waterReach = bank.halfWidth + (D.flood + 5) / bank.slope;
+            if (bank.distance < waterReach + radius)
+                return false;
+        }
+        return Base->allowsSolid(x, y, radius);
+    }
+
     Water water(double x, double y) const
     {
         Water w;

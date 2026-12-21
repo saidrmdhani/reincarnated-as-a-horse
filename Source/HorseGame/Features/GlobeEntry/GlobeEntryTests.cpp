@@ -264,6 +264,22 @@ bool FGlobeEntryFordSurface::RunTest(const FString& Parameters)
         const auto AtFord = genfield::sample(Shifted, 0, Y);
         TestTrue(TEXT("Wetness and gravel move to the new ford"),
                  AtFord.wetness > 0.99 && Built->ground->materials(0, Y).gravel > 0.99);
+        bool bClear = true;
+        int32 BoulderCount = 0;
+        for (int64 TileY = -2; TileY < 2; ++TileY)
+            for (int64 TileX = -2; TileX < 2; ++TileX)
+                for (const streaming::Boulder& Boulder : streaming::boulders(Shifted, {TileX, TileY}))
+                {
+                    ++BoulderCount;
+                    for (int32 Sample = 0; Sample < 16; ++Sample)
+                    {
+                        const double Angle = Sample * UE_DOUBLE_PI / 8;
+                        const double X = Boulder.x + 1.31 * Boulder.radius * FMath::Cos(Angle);
+                        const double YAt = Boulder.y + 1.31 * Boulder.radius * FMath::Sin(Angle);
+                        bClear &= !Built->ground->water(X, YAt).wet && genfield::sample(Shifted, X, YAt).path < 0.3;
+                    }
+                }
+        TestTrue(TEXT("Streamed solids leave the shifted water and riding surfaces clear"), BoulderCount > 0 && bClear);
     }
     return true;
 }

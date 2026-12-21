@@ -69,6 +69,8 @@ UGlobeEntryFeature* GlobeEntryFeatureOf(const UWorld* World)
 constexpr double GlobeEntryFarRecentre = 15000; // cm the viewer may move before the far field follows.
 constexpr double GlobeEntryFarSnap = 5000;      // Far-field centres sit on a 50 m lattice.
 constexpr uint32 GlobeEntryAnchorId = 0x7fff0000u;
+constexpr double GlobeEntryStartLease = 15.0;
+constexpr double GlobeEntryStartRetry = 0.25;
 
 bool GlobeEntryStartOccupied(const UWorld& World, const AHorseRunner& Arriving, const globeentry::Start& Start)
 {
@@ -354,12 +356,15 @@ void UGlobeEntryRider::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(UGlobeEntryRider, Slot);
+    DOREPLIFETIME(UGlobeEntryRider, ReservationRevision);
     DOREPLIFETIME(UGlobeEntryRider, bPlaced);
 }
 
-void UGlobeEntryRider::ServerGroundReady_Implementation()
+void UGlobeEntryRider::ServerGroundReady_Implementation(int32 ReadySlot, uint32 ReadyRevision)
 {
-    bClientReady = true;
+    if (Slot != INDEX_NONE && Slot == ReadySlot && ReservationRevision == ReadyRevision &&
+        !bPlaced && GetWorld()->GetTimeSeconds() < ReservationExpires)
+        bClientReady = true;
 }
 
 void UGlobeEntryRider::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -371,8 +376,33 @@ void UGlobeEntryRider::TickComponent(float DeltaTime, ELevelTick TickType, FActo
     const streaming::Streamer* Stream = Ground ? Ground->Streamer() : nullptr;
     if (!Horse || bArrived || !Feature || !Feature->IsReady())
         return;
-    if (Slot == INDEX_NONE && Horse->HasAuthority())
-        Slot = Feature->AvailableStart();
+    if (Horse->HasAuthority() && !bPlaced)
+    {
+        const double Now = GetWorld()->GetTimeSeconds();
+        const auto* Start = GlobeEntryArt::StartFor(Feature->GetRegion(), Slot);
+        if (Start && (Now >= ReservationExpires || (bClientReady && GlobeEntryStartOccupied(*GetWorld(), *Horse, *Start))))
+        {
+            Slot = INDEX_NONE;
+            bClientReady = false;
+            NextReservationTry = Now + (Now >= ReservationExpires ? 1.0 : GlobeEntryStartRetry);
+        }
+        if (Slot == INDEX_NONE && Now >= NextReservationTry)
+        {
+            NextReservationTry = Now + GlobeEntryStartRetry;
+            Slot = Feature->AvailableStart(*Horse);
+            if (Slot != INDEX_NONE)
+            {
+                ++ReservationRevision;
+                ReservationExpires = Now + GlobeEntryStartLease;
+                bLoggedWaiting = false;
+            }
+            else if (!bLoggedWaiting)
+            {
+                UE_LOG(LogTemp, Display, TEXT("GlobeEntry: %s waits in Entry for a free start"), *Horse->GetName());
+                bLoggedWaiting = true;
+            }
+        }
+    }
     const globeentry::Start* Reserved = GlobeEntryArt::StartFor(Feature->GetRegion(), Slot);
     if (!Reserved || !Stream)
         return;
@@ -390,10 +420,12 @@ void UGlobeEntryRider::TickComponent(float DeltaTime, ELevelTick TickType, FActo
     if (!Horse->HasAuthority())
     {
         // The owning client reports once it has collision at the start.
-        if (Horse->IsLocallyControlled() && !bReported)
+        if (Horse->IsLocallyControlled() && ReservationRevision &&
+            (ReportedSlot != Slot || ReportedRevision != ReservationRevision))
         {
-            bReported = true;
-            ServerGroundReady();
+            ReportedSlot = Slot;
+            ReportedRevision = ReservationRevision;
+            ServerGroundReady(Slot, ReservationRevision);
         }
         return;
     }
@@ -478,13 +510,16 @@ void UGlobeEntryFeature::HorseReady(AHorseRunner& Horse)
     AddReplicatedComponent<UGlobeEntryRider>(Horse);
 }
 
-int32 UGlobeEntryFeature::AvailableStart() const
+int32 UGlobeEntryFeature::AvailableStart(const AHorseRunner& Arriving) const
 {
     TBitArray<> Reserved(false, int32(Region.starts.size()));
     for (TActorIterator<AHorseRunner> It(GetWorld()); It; ++It)
         if (const UGlobeEntryRider* Rider = It->FindComponentByClass<UGlobeEntryRider>(); Rider && Reserved.IsValidIndex(Rider->Slot))
             Reserved[Rider->Slot] = true;
-    return Reserved.Find(false);
+    for (int32 Slot = 0; Slot < Reserved.Num(); ++Slot)
+        if (!Reserved[Slot] && !GlobeEntryStartOccupied(*GetWorld(), Arriving, Region.starts[size_t(Slot)]))
+            return Slot;
+    return INDEX_NONE;
 }
 
 void UGlobeEntryFeature::Install(globeentry::Region InRegion, std::shared_ptr<const stream::Ground> InFord)

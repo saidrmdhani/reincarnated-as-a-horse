@@ -388,7 +388,13 @@ class STrailMenu final : public SLeafWidget
                 Settings->SetShadowQuality((Settings->GetShadowQuality() + Delta + 5) % 5);
             else
                 return;
+            const IConsoleVariable* Limit = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS"));
+            const bool bKeepOverride = Id != TEXT("FPS LIMIT") && Limit &&
+                (Limit->GetFlags() & ECVF_SetByMask) >= ECVF_SetByCommandline;
+            const float PreviousLimit = bKeepOverride ? Limit->GetFloat() : 0.f;
             Settings->ApplyNonResolutionSettings();
+            if (bKeepOverride)
+                GEngine->SetMaxFPS(PreviousLimit);
             Settings->SaveSettings();
         }
         Message.Empty();
