@@ -31,8 +31,9 @@ public:
     UPROPERTY()
     TObjectPtr<USoundBase> Creek;
 
-    // Places a looping water bed (a creek, a weir) that fades with distance.
-    static void AddWater(UWorld* World, const FVector& Where, float Radius);
+    // Places a looping water bed (a creek, a weir) that fades with distance. Returns the playing
+    // component (null without a soundscape or creek sound) so a caller can retune or stop it.
+    static UAudioComponent* AddWater(UWorld* World, const FVector& Where, float Radius, float Volume = 0.7f, float Pitch = 1.f);
 
 private:
     void Hoofbeat(const UHorseWeathering::FPlant& Plant);
