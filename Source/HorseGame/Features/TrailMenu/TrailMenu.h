@@ -75,6 +75,11 @@ class UTrailMenuFeature : public UPastureFeature
     // Default name for a new field.
     FString SuggestedFieldName() const;
 
+    // Extra Escape-menu entries from other slices, listed above SETTINGS while riding. Choosing one
+    // closes the menu, then runs it. Adding a label twice replaces its action.
+    void AddSessionEntry(const FString& Label, TFunction<void()> Run);
+    void RemoveSessionEntry(const FString& Label);
+
     const TArray<TrailMenu::FNotice>& Notices() const { return Hud; }
     double ChipUntil() const { return Chip; }
     bool IsMenuOpen() const;
@@ -107,4 +112,5 @@ class UTrailMenuFeature : public UPastureFeature
     double JoinStarted = 0;
     FTimerHandle Retry;
     FTimerHandle WatchTimer;
+    TArray<TPair<FString, TFunction<void()>>> SessionEntries;
 };
