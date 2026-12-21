@@ -49,8 +49,8 @@ Keep one **low-poly diorama** world across every slice. Review world changes fro
 
 ## Environment references
 
-Use the [PolyZ reference board](Art/References/PolyZ/index.html) when designing and reviewing environments. Apply these ideas to original low-poly dioramas. Keep the screenshots out of the game build.
+Use the [PolyZ reference board](Art/References/PolyZ/index.html) and the [environment set](Art/References/Environments/README.md) when designing and reviewing environments. Apply these ideas to original low-poly dioramas. Keep the screenshots out of the game build.
 
-- **Lighting and depth** — Use gaps in the [pine canopy](Art/References/PolyZ/01-sun-through-the-pines.jpg) to backlight Naqeeb’s mane. Keep the detail of [distant ridges](Art/References/PolyZ/04-snow-above-the-meadow.jpg) above the horse’s silhouette.
-- **Trail visibility** — Frame a [pale track](Art/References/PolyZ/02-a-clear-line-through-camp.jpg) with darker props. Follow the [shoreline curve](Art/References/PolyZ/03-a-trail-along-the-shore.jpg) to show the next turn and keep tall grass clear of the hooves.
-- **Landmarks and terrain** — Let a [distinct roofline](Art/References/PolyZ/05-a-landmark-beyond-the-roofs.jpg) guide players toward a settlement. Shape [rock ledges](Art/References/PolyZ/06-faceted-rock-shelves.jpg) with a few broad planes.
+- **Lighting and depth** — Use gaps in the [pine canopy](Art/References/PolyZ/01-sun-through-the-pines.jpg) to backlight Naqeeb’s mane. Keep the detail of distant ridges above the horse’s silhouette.
+- **Trail visibility** — Frame a pale track with darker props. Follow the shoreline curve to show the next turn and keep tall grass clear of the hooves.
+- **Landmarks and terrain** — Let a distinct roofline guide players toward a settlement. Shape rock ledges with a few broad planes.
