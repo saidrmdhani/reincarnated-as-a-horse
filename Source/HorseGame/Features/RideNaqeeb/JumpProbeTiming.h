@@ -2,12 +2,17 @@
 
 namespace riding_probe
 {
-// The 15 cm fixture can keep the owner airborne for 200 ms. Queue
-// near the apex so next frame's sample fits the 150 ms input buffer.
-inline bool queueBufferPress(bool authority, bool higherCeiling, bool corrections, double verticalSpeed, double airTime)
+// At 30 Hz a 15 cm jump can outlast the 150 ms buffer after an
+// early press. Keep a mismatch with the server's 2 cm ceiling.
+inline float ownerGap(bool corrections)
 {
-    if (authority || !higherCeiling)
-        return true;
-    return corrections ? airTime >= 0.060 : verticalSpeed <= 0;
+    return corrections ? 9.f : 15.f;
+}
+
+// With a short ceiling or forced corrections the first airborne frame
+// can be the only opportunity to queue input before a corrected landing.
+inline bool queueBufferPress(bool authority, bool higherCeiling, bool corrections, double verticalSpeed)
+{
+    return authority || !higherCeiling || corrections || verticalSpeed <= 0;
 }
 }

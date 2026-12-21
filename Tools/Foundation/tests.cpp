@@ -409,8 +409,9 @@ PROPERTY(correctionsPreserveCameraLead, 100)
 PROPERTY(bufferProbeQueuesBeforeCorrectedLanding, 100)
 {
     const double rise = g.range(1., 500.);
-    CHECK(!riding_probe::queueBufferPress(false, true, true, rise, .033));
-    CHECK(riding_probe::queueBufferPress(false, true, true, rise, .067));
-    CHECK(!riding_probe::queueBufferPress(false, true, false, rise, .067));
-    CHECK(riding_probe::queueBufferPress(false, true, false, -rise, .067));
+    CHECK(riding_probe::ownerGap(true) > 2.f && riding_probe::ownerGap(true) < 10.f);
+    CHECK(riding_probe::ownerGap(false) == 15.f);
+    CHECK(riding_probe::queueBufferPress(false, true, true, rise));
+    CHECK(!riding_probe::queueBufferPress(false, true, false, rise));
+    CHECK(riding_probe::queueBufferPress(false, true, false, -rise));
 }

@@ -83,7 +83,7 @@ window remains untested.
 
 The ceiling clears the collision torso by 2 cm and the probe checks its trace
 on both peers and requires an early server landing. `-JumpReliabilityServerEarly`
-deliberately gives a remote owner 15 cm clearance while the server has 2 cm; a
+deliberately gives a remote owner 15 cm clearance (9 cm with forced corrections to keep the first airborne press within the buffer) while the server has 2 cm; a
 listen host uses its authoritative 2 cm geometry. This may exercise a server
 landing before its owner, but it does not establish that a retry-marked move
 arrived at the grounded server. Logs include each sampled edge, owner and server

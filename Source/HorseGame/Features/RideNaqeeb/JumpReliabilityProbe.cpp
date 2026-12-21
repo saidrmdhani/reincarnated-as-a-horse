@@ -27,6 +27,11 @@ bool DivergentCeiling()
     return FParse::Param(FCommandLine::Get(), TEXT("JumpReliabilityServerEarly"));
 }
 
+float DivergentOwnerGap()
+{
+    return riding_probe::ownerGap(FParse::Param(FCommandLine::Get(), TEXT("JumpReliabilityCorrections")));
+}
+
 double AuthorityMoveTime(ACharacter& Character)
 {
     const auto* Move = Character.GetCharacterMovement();
@@ -51,10 +56,10 @@ AJumpReliabilityCeiling::AJumpReliabilityCeiling()
 void AJumpReliabilityCeiling::BeginPlay()
 {
     Super::BeginPlay();
-    // Test-only mismatch: the autonomous client sees 15 cm of clearance,
+    // Test-only mismatch: the autonomous client sees 9 or 15 cm of clearance,
     // while the server sees 2 cm. The collision component is not replicated.
     if (HasAuthority() && DivergentCeiling())
-        Box->SetRelativeLocation(FVector(0, 0, -13));
+        Box->SetRelativeLocation(FVector(0, 0, 2.f - DivergentOwnerGap()));
 }
 
 void UJumpReliabilityProbeFeature::OnWorldBeginPlay(UWorld& World)
@@ -222,7 +227,7 @@ void UJumpReliabilityProbe::ServerArmCeiling_Implementation()
         return;
     // In the divergent test the replicated origin is higher, then only the
     // server's collision component moves down. Otherwise both sides use 2 cm.
-    const float OwnerGap = DivergentCeiling() ? 15.f : 2.f;
+    const float OwnerGap = DivergentCeiling() ? DivergentOwnerGap() : 2.f;
     const FVector At = Horse->GetActorLocation() + FVector(0, 0, CollisionTop(*Horse) + OwnerGap + 5.f);
     FActorSpawnParameters Params;
     Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -273,7 +278,7 @@ float UJumpReliabilityProbe::FixtureClearance(AHorseRunner& Horse) const
 
 bool UJumpReliabilityProbe::HasClearanceFixture(AHorseRunner& Horse) const
 {
-    const float Expected = DivergentCeiling() && !Horse.HasAuthority() ? 15.f : 2.f;
+    const float Expected = DivergentCeiling() && !Horse.HasAuthority() ? DivergentOwnerGap() : 2.f;
     return FMath::Abs(FixtureClearance(Horse) - Expected) < 1.5f;
 }
 
@@ -289,7 +294,7 @@ FString UJumpReliabilityProbe::State(AHorseRunner& Horse) const
         ReplayTransitions, CorrectionsObserved, CorrectionsWithJumpMove, int(bBufferedEdge), int(bBufferedJumpInactive), int(bBufferedRequest),
         int(bBufferedConsumedCoyote),
         int(Horse.GetCharacterMovement()->MovementMode), int(IsValid(Ceiling)),
-        int(bServerCeilingVerified), FixtureClearance(Horse), DivergentCeiling() && !Horse.HasAuthority() ? 15.f : 2.f,
+        int(bServerCeilingVerified), FixtureClearance(Horse), DivergentCeiling() && !Horse.HasAuthority() ? DivergentOwnerGap() : 2.f,
         int(bGroundedRetryArmed), int(bGroundedRetryObserved), int(bGroundedRetryChecked), int(bGroundedRetryNoExtra));
 }
 
@@ -437,8 +442,7 @@ void UJumpReliabilityProbe::Drive(AHorseRunner& Self, float Delta)
         // Simulated input is sampled next frame. Under forced corrections
         // waiting for descent can put that sample after the server landing.
         const bool Ready = riding_probe::queueBufferPress(Self.HasAuthority(), DivergentCeiling(),
-            FParse::Param(FCommandLine::Get(), TEXT("JumpReliabilityCorrections")), Move->Velocity.Z,
-            GetWorld()->GetTimeSeconds() - LocalTakeoffTime);
+            FParse::Param(FCommandLine::Get(), TEXT("JumpReliabilityCorrections")), Move->Velocity.Z);
         if (bStarterReleased && Move->IsFalling() && Ready)
         {
             Key(IE_Pressed);
