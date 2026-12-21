@@ -32,6 +32,7 @@ Each slice owns one folder per kind of file, named after the slice in PascalCase
 | Clear a rail | `Source/HorseGame/Features/RailScoring/` | `Content/Features/RailScoring/` | `RailScoring` |
 | Find the jump | `Source/HorseGame/Features/FindTheJump/` | `Content/Features/FindTheJump/` | `FindTheJump` |
 | Spin jump | `Source/HorseGame/Features/SpinJump/` | none | `SpinJump` |
+| Horse gaze | `Source/HorseGame/Features/HorseGaze/` | none | `HorseGaze` |
 | Date grove | `Source/HorseGame/Features/DateGrove/` | none | `DateGrove` |
 | Passerby | `Source/HorseGame/Features/Passerby/` | none | `Passerby` |
 | Online play | `Source/HorseGame/Features/OnlinePlay/` | none | `OnlinePlay` |
@@ -45,6 +46,7 @@ Check existing bindings before choosing an input. Coordinate new shared bindings
 | W A S D, 1–4, Space | Movement (foundation) |
 | Space, second tap within 0.3 s of a jump | Spin jump (high jump) |
 | C | Ride Naqeeb (camera) |
+| Right mouse button held, mouse movement while held | Horse gaze (look around) |
 | H, J, K, L | Horse styles (wardrobe slots) |
 | E, Q, R | Place a rail (place, remove, rotate) |
 | T | Date grove (eat a date) |
