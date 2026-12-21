@@ -22,6 +22,7 @@ The probe drives the ordinary controls on two clients. Both see the offers, canc
 The rapid-toggle probe presses the mapped flop key twice before the first posture
 can return to the remote owner, samples both authoritative transitions, checks
 a slower flop visible to the peer, and rejects a queued flop after self-rescue.
+Both riders hold the slower flop until each has acknowledged seeing the other.
 On the remote owner it temporarily changes only the local test copy of the mouth
 round to exercise both split-update orders: stale posture is rejected, and a fresh
 posture request works with an old round. It fails if the stale-view precondition

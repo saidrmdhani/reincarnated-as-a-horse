@@ -15,6 +15,8 @@ void UPaddockFlopRapidProbe::GetLifetimeReplicatedProps(TArray<FLifetimeProperty
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(UPaddockFlopRapidProbe, Samples);
+    DOREPLIFETIME(UPaddockFlopRapidProbe, bThirdFlop);
+    DOREPLIFETIME(UPaddockFlopRapidProbe, bPeerThirdFlopObserved);
     DOREPLIFETIME(UPaddockFlopRapidProbe, bBoundsRecovered);
     DOREPLIFETIME(UPaddockFlopRapidProbe, bBoundsChecked);
 }
@@ -52,6 +54,22 @@ void UPaddockFlopRapidProbe::ServerSample_Implementation(uint8 Check, uint32 Bef
     else
         UE_LOG(LogTemp, Warning, TEXT("Flop rapid probe sample %d: down %d expected %d"),
                int(Check), int(Body->IsDown()), int(ExpectedDown));
+    GetOwner()->ForceNetUpdate();
+}
+
+void UPaddockFlopRapidProbe::ServerMarkThirdFlop_Implementation()
+{
+    const auto* Body = GetOwner()->FindComponentByClass<UPaddockFlop>();
+    if (Body && Body->IsDown() && (Samples & 7) == 7)
+    {
+        bThirdFlop = true;
+        GetOwner()->ForceNetUpdate();
+    }
+}
+
+void UPaddockFlopRapidProbe::ServerAckPeerThirdFlop_Implementation()
+{
+    bPeerThirdFlopObserved = true;
     GetOwner()->ForceNetUpdate();
 }
 
@@ -109,11 +127,23 @@ void UPaddockFlopRapidProbe::Drive(AHorseRunner& Self, float Delta)
     };
     const auto Advance = [this] { ++Stage; Since = Elapsed; bReleased = bSampled = false; };
     const float Age = Elapsed - Since;
+    bool bPeerConfirmedThird = false;
     if (Stage == 3)
         for (TActorIterator<AHorseRunner> It(GetWorld()); It; ++It)
             if (*It != &Self)
-                if (const auto* Peer = It->FindComponentByClass<UPaddockFlop>(); Peer && Peer->IsDown())
-                    bPeerDown = true;
+                if (const auto* PeerProbe = It->FindComponentByClass<UPaddockFlopRapidProbe>())
+                {
+                    bPeerConfirmedThird |= PeerProbe->bPeerThirdFlopObserved;
+                    if (const auto* Peer = It->FindComponentByClass<UPaddockFlop>(); Peer && Peer->IsDown() && PeerProbe->bThirdFlop)
+                    {
+                        bPeerDown = true;
+                        if (!bPeerAckSent)
+                        {
+                            ServerAckPeerThirdFlop();
+                            bPeerAckSent = true;
+                        }
+                    }
+                }
     if (Stage >= 10)
         for (TActorIterator<AHorseRunner> It(GetWorld()); It; ++It)
             if (*It != &Self)
@@ -177,9 +207,11 @@ void UPaddockFlopRapidProbe::Drive(AHorseRunner& Self, float Delta)
         if (Age > .12f && !bSampled)
         {
             ServerSample(2, 0);
+            ServerMarkThirdFlop();
             bSampled = true;
         }
-        if (Age > 1.f && (Samples & 7) == 7 && Body->IsDown() && bPeerDown)
+        if (Age > 1.f && (Samples & 7) == 7 && Body->IsDown() && bPeerDown &&
+            bPeerThirdFlopObserved && bPeerConfirmedThird)
         {
             Key(Flop, IE_Pressed);
             Advance();
