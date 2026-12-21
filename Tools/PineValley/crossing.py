@@ -1,4 +1,4 @@
-"""Fixed route layout, in the same Blender metres as Pine Valley."""
+"""Fixed route layout and the arch, in the same Blender metres as Pine Valley."""
 
 from math import hypot, sin, sqrt
 
@@ -34,37 +34,23 @@ def high_deck(x):
     return 1.78 * max(0, min(1, (x + 14) / 7, (6 - x) / 7))
 
 
-def draw_ford(face):
-    # Match the existing bed and banks at the edges of the cut.
-    xs = [-10, -9.15, -7.05, -7, -6.93, -6.6, -5.2, -4, -2.8, -1.4, -1.07, -1, -0.95, 1.15, 2]
-    ys = [-16, -15.3, -14.6, -13.4, -12, -10.6, -9.4, -8.7, -8]
-    for j, (y, next_y) in enumerate(zip(ys, ys[1:])):
-        for i, (x, next_x) in enumerate(zip(xs, xs[1:])):
-            bed = -7 <= x and next_x <= -1
-            colors = ("b59a6a", "c2b08a", "a39a86")
-            color = colors[(i + j) % len(colors)] if bed else "78a543"
-            face([(a, b, ford_floor(a, b)) for a, b in
-                  [(x, y), (next_x, y), (next_x, next_y), (x, next_y)]], color)
-
-
-def draw_trail(face, route, high=False):
-    # Paired shoulders give each bend a readable edge without a straight-edged ribbon.
-    edges = []
-    for i, (x, y) in enumerate(route):
-        before, after = route[max(0, i - 1)], route[min(i + 1, len(route) - 1)]
-        dx, dy = after[0] - before[0], after[1] - before[1]
-        length = hypot(dx, dy)
-        width = 1.95 + 0.15 * sin(i * 2.1)
-        edges.append([(x - dy / length * width * f, y + dx / length * width * f)
-                      for f in (-1, -0.73, -0.29, 0.29, 0.73, 1)])
-    for j, (start, end) in enumerate(zip(edges, edges[1:])):
-        if not high and 3 <= j <= 4:
-            continue  # Worn gravel is painted on the actual submerged shelf.
-        for i, color in enumerate(("a59f47", "e8b775", "f2c688", "dba960", "a59f47")):
-            corners = [start[i], end[i], end[i + 1], start[i + 1]]
-            face([(x, y, (high_deck(x) if high and y < -22 else
-                          ford_floor(x, y) if abs(y - FORD_Y) < 4 else 0) + 0.023)
-                  for x, y in corners], color)
+def draw_setts(face):
+    """Worn stone setts over the arch. Loose ones thin out where each ramp meets the soil."""
+    rows, across = 48, 7
+    for j in range(rows):
+        x, next_x = -14 + 20 * j / rows, -14 + 20 * (j + 1) / rows
+        end = min(x + 14, 6 - next_x)
+        for i in range(-1, across):
+            chance = abs(sin(j * 12.9898 + i * 78.233) * 43758.5453) % 1
+            if chance > 0.45 + end * 0.5:
+                continue
+            a = max(-1.94, -1.94 + (i + 0.5 * (j % 2) + 0.16 * chance) * 3.88 / across)
+            b = min(1.94, -1.94 + (i + 1 + 0.5 * (j % 2)) * 3.88 / across)
+            if b - a < 0.12:
+                continue
+            color = ("a89a84", "9a8f80", "b5a78c", "8f877c", "a39479")[int(chance * 97) % 5]
+            face([(u, HIGH_Y + v, high_deck(u) + 0.023) for u, v in
+                  [(x + 0.03, a + 0.02), (next_x - 0.01, a + 0.03), (next_x - 0.02, b - 0.02), (x + 0.02, b - 0.01)]], color)
 
 
 def draw_high_span(face, block):
@@ -79,7 +65,7 @@ def draw_high_span(face, block):
         for y in (y0, y1):
             # Low sandstone voussoirs, recessed mortar, then a continuous coping course.
             for bottom, upper, color in [
-                (0, 0.42, light), (0.42, 0.47, "6c767a"), (0.47, 0.86, "767d76"), (0.86, 1, "c2b08a")
+                (0, 0.42, light), (0.42, 0.47, "6c767a"), (0.47, 0.86, "767d76"), (0.86, 1, "b5a78c")
             ]:
                 a = base + (top - base) * bottom
                 b = next_base + (next_top - next_base) * bottom
@@ -87,7 +73,7 @@ def draw_high_span(face, block):
                 d = base + (top - base) * upper
                 side = [(x, y, a), (next_x, y, b), (next_x, y, c), (x, y, d)]
                 face(side if y == y0 else side[::-1], color)
-        face([(x, y0, top), (next_x, y0, next_top), (next_x, y1, next_top), (x, y1, top)], "c2b08a")
+        face([(x, y0, top), (next_x, y0, next_top), (next_x, y1, next_top), (x, y1, top)], "bc8748")
         face([(x, y1, base), (next_x, y1, next_base), (next_x, y0, next_base), (x, y0, base)], "6c767a")
     for x in (-7.4, -5.7, -4, -2.3, -0.6):
         for y in (HIGH_Y - 1.9, HIGH_Y + 1.9):
@@ -98,6 +84,6 @@ def draw_high_span(face, block):
     for x0, x1 in [(-14, -8), (0, 6)]:
         y0, y1 = HIGH_Y - 1.98, HIGH_Y + 1.98
         z0, z1 = high_deck(x0), high_deck(x1)
-        face([(x0, y0, z0), (x1, y0, z1), (x1, y1, z1), (x0, y1, z0)], "c2b08a")
+        face([(x0, y0, z0), (x1, y0, z1), (x1, y1, z1), (x0, y1, z0)], "bc8748")
         face([(x0, y0, -0.1), (x1, y0, -0.1), (x1, y0, z1), (x0, y0, z0)], "647679")
         face([(x1, y1, -0.1), (x0, y1, -0.1), (x0, y1, z0), (x1, y1, z1)], "879193")

@@ -96,7 +96,7 @@ void UHoofSpray::Footfall(const AHorseRunner& Horse, const FVector& Hoof, uint8 
         // Powder kicks up pale and falls quickly.
         for (int32 I = 0; I < (Speed > 600 ? 3 : 1) * Burst; ++I)
             Emit(Puff, Hoof + FVector(0, 0, 4), Back * Random.FRandRange(20, 60) + FVector(0, 0, Random.FRandRange(20, 50)),
-                 Random.FRandRange(0.5f, 0.8f), Random.FRandRange(0.4f, 0.8f));
+                 Random.FRandRange(0.5f, 0.8f), Random.FRandRange(0.4f, 0.8f), 1);
         return;
     }
     if (Now.Ground.Wet > 0.3f)

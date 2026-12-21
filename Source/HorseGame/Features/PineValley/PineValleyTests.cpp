@@ -1,5 +1,6 @@
 #include "Features/PineValley/HoofSpray.h"
 #include "Features/PineValley/ValleyCrossing.h"
+#include "Features/PineValley/ValleyGround.h"
 #include "Features/PineValley/ValleyMotion.h"
 #include "Misc/AutomationTest.h"
 #include "Pasture.h"
@@ -24,6 +25,35 @@ bool FPineMeadowClear::RunTest(const FString& Parameters)
     TestEqual(TEXT("Tufts in the stream"), InStream, 0);
     TestEqual(TEXT("Tufts on the new routes"), OnCrossing, 0);
     TestEqual(TEXT("Same layout on every client"), PineValley::MeadowTufts().Num(), Tufts.Num());
+    const TArray<TArray<FTransform>> Flora = PineValley::MeadowFlora();
+    TestEqual(TEXT("One layout per plant"), Flora.Num(), int32(UE_ARRAY_COUNT(PineValley::FloraNames)));
+    int32 InWay = 0;
+    for (const TArray<FTransform>& Plants : Flora)
+    {
+        TestTrue(TEXT("Every plant grows somewhere"), Plants.Num() > 50);
+        for (const FTransform& Plant : Plants)
+        {
+            const FVector At = Plant.GetLocation();
+            InWay += FMath::Abs(At.Y - PineValley::TrailY(At.X)) < 240 || PineValley::OnCrossingTrail(FVector2D(At), 220) ||
+                PineValley::InStream(At);
+        }
+    }
+    TestEqual(TEXT("Flowers on a route or in the stream"), InWay, 0);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPineGround, "HorseGame.PineValley.GroundMatchesModel",
+                                EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FPineGround::RunTest(const FString& Parameters)
+{
+    // Heights from Tools/PineValley/ground.py at its SAMPLES, in Unreal centimetres.
+    const FVector Samples[] = {{-5000, -3000, 68.7}, {-3000, 4000, 209.7}, {-2000, -1800, 137.5}, {1400, -3200, 101.4}, {2800, 2800, 181.1}, {4500, -4000, 139.6}, {5000, 4500, 284.6}, {800, 3800, 52.1}, {-6200, 1000, 199.1}};
+    for (const FVector& At : Samples)
+        TestTrue(FString::Printf(TEXT("Ground at %s"), *At.ToString()),
+                 FMath::IsNearlyEqual(PineValley::GroundHeight(FVector2D(At)), At.Z, 0.2));
+    for (double X = -6800; X < 6200; X += 50)
+        TestEqual(TEXT("The trail stays level"), PineValley::GroundHeight({X, PineValley::TrailY(X)}), 0.);
     return true;
 }
 

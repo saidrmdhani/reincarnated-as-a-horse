@@ -1,4 +1,4 @@
-"""Create Naqeeb's rim light: an additive Fresnel overlay, brightest on the sunlit edge."""
+"""Create Naqeeb's rim light: an additive overlay of warm sun on the edges and cool sky on the back."""
 import unreal as u
 
 root = "/Game/Features/RideNaqeeb"
@@ -28,9 +28,16 @@ code.set_editor_property("inputs", inputs)
 code.set_editor_property(
     "code",
     """
-float edge = pow(1 - saturate(dot(N, V)), 5.0);
-float sun = saturate(dot(N, L) * 0.6 + 0.4) + pow(saturate(dot(-V, L)), 3) * 0.6;
-return float3(1.0, 0.74, 0.46) * edge * sun * 0.3;
+float facing = 1 - saturate(dot(N, V));
+float edge = pow(facing, 4.0);
+// Riding into the sun, light spills around the mane, neck and legs.
+float into = pow(saturate(dot(-V, L)), 3);
+float sun = saturate(dot(N, L) * 0.6 + 0.4) + into * 1.5;
+float day = saturate(L.z * 8.0 + 0.3);
+float3 warm = float3(1.0, 0.70, 0.40) * edge * sun * 0.34 * day;
+// Open sky lifts the crest, back and tail, so dark hair keeps its planes in the shade.
+float3 cool = float3(0.34, 0.50, 0.80) * pow(facing, 2.0) * saturate(N.z * 0.7 + 0.3) * 0.045 * day;
+return warm + cool;
 """,
 )
 for key, src in pins.items():

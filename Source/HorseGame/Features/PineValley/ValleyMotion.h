@@ -28,6 +28,10 @@ public:
     UPROPERTY()
     TObjectPtr<UStaticMesh> Tuft;
 
+    // Flowers, ferns, reeds and shrubs, in the order of PineValley::FloraNames.
+    UPROPERTY()
+    TArray<TObjectPtr<UStaticMesh>> Flora;
+
     UPROPERTY()
     TArray<TObjectPtr<UStaticMesh>> Spray;
 };
@@ -61,4 +65,8 @@ bool InStream(const FVector& Location);
 Weather::ESurface HoofSurface(const FVector& Hoof);
 // Deterministic meadow tufts around the trail. Keeps the trail, stream and buildings clear.
 TArray<FTransform> MeadowTufts();
+inline const TCHAR* const FloraNames[] = {TEXT("BloomGold"), TEXT("BloomDaisy"), TEXT("BloomViolet"), TEXT("BloomPoppy"),
+                                          TEXT("Fern"), TEXT("Shrub"), TEXT("Reed")};
+// Drifts of one flower at a time, ferns and shrubs in the glades and reeds along the banks.
+TArray<TArray<FTransform>> MeadowFlora();
 } // namespace PineValley

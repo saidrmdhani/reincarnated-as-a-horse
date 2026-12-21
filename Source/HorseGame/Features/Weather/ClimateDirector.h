@@ -7,6 +7,7 @@
 
 class UDirectionalLightComponent;
 class UExponentialHeightFogComponent;
+class USkyAtmosphereComponent;
 class UPostProcessComponent;
 class USkyLightComponent;
 class UStaticMeshComponent;
@@ -55,7 +56,7 @@ private:
     {
         FRotator SunRotation;
         float SunIntensity = 0, SkyIntensity = 0, FogDensity = 0, FogFalloff = 0, BloomScale = 0;
-        FLinearColor SunColor, SkyColor, FogColor;
+        FLinearColor SunColor, SkyColor, FogColor, FogGlow, AirTint;
         FPostProcessSettings Post;
         bool bPost = false;
     } Authored;
@@ -63,6 +64,7 @@ private:
     TWeakObjectPtr<UDirectionalLightComponent> Sun;
     TWeakObjectPtr<USkyLightComponent> Sky;
     TWeakObjectPtr<UExponentialHeightFogComponent> Fog;
+    TWeakObjectPtr<USkyAtmosphereComponent> Atmosphere;
 
     UPROPERTY()
     TObjectPtr<UPostProcessComponent> Grade;
@@ -77,7 +79,7 @@ private:
     {
         FRotator SunRotation;
         float SunIntensity = -1, SkyIntensity = -1, FogDensity = -1, FogFalloff = -1;
-        FLinearColor SunColor, SkyColor, FogColor;
+        FLinearColor SunColor, SkyColor, FogColor, FogGlow;
     } Written;
     float Rescan = 0, Age = 0;
 

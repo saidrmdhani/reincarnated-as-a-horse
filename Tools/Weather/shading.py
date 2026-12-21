@@ -184,6 +184,18 @@ float contact = D.y;
 float3 c = C;
 float rain = Air.y, cloud = Air.x;
 
+// Where a mesh blends from turf (family 1) to trail (family 2), tear the soft blend into a ragged edge.
+float worn = S.x * 16 - 1.25;
+if (worn > 0.02 && worn < 0.98)
+{
+    float ragged = worn + (L.N(P.xy * 0.031 + 7.0) - 0.5) * 0.5 + (L.N(P.xy * 0.11 + 19.0) - 0.5) * 0.4;
+    float blur = 0.05 + fwidth(worn) * 1.5;
+    float torn = smoothstep(0.4 - blur, 0.4 + blur, ragged);
+    c = saturate(c + (torn - worn) * float3(0.24, -0.06, 0.07));
+    fam = torn > 0.5 ? 2 : 1;
+    k = K[fam];
+}
+
 // Hillside- and clump-scale variation in value and temperature breaks repetition without noise.
 float macro = L.F(P.xy * 0.00042) - 0.5;
 float clump = L.N(P.xy * 0.0065 + 41.0) - 0.5;
@@ -227,8 +239,9 @@ if (fam == 4)
 float open = saturate(N.z * 0.5 + 0.6) * (1 - shelter * 0.85);
 float wet = saturate(Gr.x * 1.15 - max(drain - 0.5, 0) * (1 - rain) * 0.9) * open * k.x;
 // A dark band just above a waterline: banks, stones and posts that the current splashes.
-if (WL.w > 0 && P.x > WL.x && P.x < WL.y)
-    wet = max(wet, saturate(1 - abs(P.z - WL.z - 5.0) / 14.0) * max(k.x, 0.5));
+// Turf roots above the band stay green.
+if (WL.w > 0 && fam != 1 && P.x > WL.x && P.x < WL.y)
+    wet = max(wet, saturate(1 - abs(P.z - WL.z - 1.0) / 9.0) * max(k.x, 0.5));
 if (fam == 12) wet = 1;
 float puddle = 0;
 if (fam == 1 || fam == 2)
@@ -254,7 +267,11 @@ if (fam == 7) snow = 1;
 if (fam == 13)
 {
     float snowline = lerp(2400.0, 1150.0, saturate(max(Gr.x, Gr.z * 1.5))) - drift * 350.0;
-    snow = max(snow, smoothstep(snowline - 60.0, snowline + 60.0, P.z) * saturate(up * 1.6 + 0.35));
+    // A mesh with raised drainage carries a higher, broken snow line that leaves steep rock bare.
+    float tall = saturate((drain - 0.5) * 2.9);
+    snowline += tall * (1120.0 + (L.F(P.xy * 0.0009) - 0.5) * 2600.0);
+    float hold = lerp(saturate(up * 1.6 + 0.35), saturate((N.z - 0.47) * 6.5), tall);
+    snow = max(snow, smoothstep(snowline - 60.0, snowline + 60.0, P.z) * hold);
 }
 // Seen from the saddle, pines show their undersides: frost them so a snowy wood still reads white.
 float frost = (fam == 8 && N.z < 0.2) ? saturate(cover) * 0.45 : 0;
@@ -268,6 +285,25 @@ c = wetColor;
 Rough = lerp(k.y, lerp(0.28, 0.45, fam == 1 || fam == 8), wet * 0.9);
 Spec = lerp(0.12, 0.38, wet);
 float3 n = N;
+// Worked surfaces hold fine relief: sawn grain, furrowed bark, chipped stone and crumbed soil. It
+// follows the pixel's own footprint and fades before it could shimmer.
+float3 sx = ddx(P), sy = ddy(P);
+float near = saturate(1.3 - max(length(sx), length(sy)) * 1.1);
+if (near > 0)
+{
+    float3 w = abs(N);
+    float2 q = w.z > max(w.x, w.y) ? P.xy : w.x > w.y ? P.yz : P.xz;
+    float h = 0;
+    if (fam == 3) h = L.N(float2(G.x * 2.2, G.y * 46.0)) * 0.3 + L.N(float2(G.x * 0.6, G.y * 13.0)) * 0.35;
+    else if (fam == 9) h = L.N(float2(G.x * 5.0, G.y * 21.0)) * 1.3;
+    else if (fam == 4 || fam == 13) h = L.N(q * 0.16) * 1.1 + L.N(q * 0.5 + 9.0) * 0.4;
+    else if (fam == 5) h = L.N(float2(q.x * 0.55, q.y * 0.07)) * 0.5;
+    else if (fam == 2 || fam == 12) h = L.N(P.xy * 0.13) * 0.9 + L.N(P.xy * 0.41 + 5.0) * 0.45;
+    else if (fam == 6) h = L.N(q * 0.1) * 0.7;
+    float3 r1 = cross(sy, N), r2 = cross(N, sx);
+    float det = dot(sx, r1);
+    n = normalize(max(abs(det), 1e-6) * N - near * sign(det) * (ddx(h) * r1 + ddy(h) * r2));
+}
 if (puddle > 0)
 {
     float2 g = L.Rings(P.xy, Time, rain * 0.9) * rain;
@@ -302,11 +338,11 @@ return c;
 # dims it toward moonlit blue, lightning lights every face at once, and windows glow at dusk.
 FILL = """
 float day = Sun.w;
-float3 sky = lerp(float3(.030, .046, .085), float3(.055, .060, .070), saturate(Nz * .5 + .5));
+float3 sky = lerp(float3(.040, .046, .062), float3(.052, .060, .074), saturate(Nz * .5 + .5));
 sky = lerp(sky, float3(.07, .076, .085), Air.x * 0.8);
 sky = lerp(float3(.008, .012, .03), sky, day);
 float ao = 1 - Contact * 0.45;
-float glow = A * lerp(6.5, 5.0, day);
+float glow = A * lerp(6.5, 2.1, day);
 return B * (sky * ao + Air2.w * 0.6) + C * glow;
 """
 

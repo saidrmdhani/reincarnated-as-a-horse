@@ -3,6 +3,7 @@
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/PostProcessComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/DirectionalLight.h"
@@ -156,6 +157,11 @@ void UClimateDirector::Adopt(float Dt)
             Sky = It->GetLightComponent(), Written.SkyIntensity = -1;
         for (TActorIterator<AExponentialHeightFog> It(World); It && !Fog.IsValid(); ++It)
             Fog = It->GetComponent(), Written.FogDensity = -1;
+        for (TActorIterator<ASkyAtmosphere> It(World); It && !Atmosphere.IsValid(); ++It)
+        {
+            Atmosphere = It->GetComponent();
+            Authored.AirTint = Atmosphere->SkyLuminanceFactor;
+        }
     }
     // Anything another feature wrote since our last write becomes the new authored value.
     if (auto* L = Sun.Get())
@@ -182,6 +188,8 @@ void UClimateDirector::Adopt(float Dt)
             Authored.FogFalloff = F->FogHeightFalloff;
         if (Written.FogDensity < 0 || !F->FogInscatteringLuminance.Equals(Written.FogColor, 1e-4f))
             Authored.FogColor = F->FogInscatteringLuminance;
+        if (Written.FogDensity < 0 || !F->DirectionalInscatteringLuminance.Equals(Written.FogGlow, 1e-4f))
+            Authored.FogGlow = F->DirectionalInscatteringLuminance;
     }
 }
 
@@ -266,6 +274,8 @@ void UClimateDirector::Light(const FWeatherCue& Cue, double Time, float Dt)
     // Measured from fair weather (cloud 0.1), so a clear sky reproduces the authored light exactly.
     const float Veil = FMath::Pow(FMath::Clamp((A.Cloud - 0.1f) / 0.9f, 0.f, 1.f), 1.6f);
     const float Direct = FMath::Lerp(1.f, 0.07f, Veil) * (1 - 0.5f * A.Storm) * (1 - 0.35f * A.Mist);
+    // The level's own colour casts go before its light does.
+    const float Hush = FMath::Min(1.f, Veil * 1.5f);
     float Night = 0;
     if (auto* L = Sun.Get())
     {
@@ -333,7 +343,16 @@ void UClimateDirector::Light(const FWeatherCue& Cue, double Time, float Dt)
         F->SetFogInscatteringColor(Mix(Grey, FLinearColor(0.07f, 0.09f, 0.16f), Night) * (1 + 2.5f * Showing.Flash));
         Written.FogDensity = F->FogDensity;
         Written.FogFalloff = F->FogHeightFalloff;
+        // Cloud hides the sun, so its warm glow leaves the haze.
+        F->SetDirectionalInscatteringColor(Authored.FogGlow * (1 - Hush));
         Written.FogColor = F->FogInscatteringLuminance;
+        Written.FogGlow = F->DirectionalInscatteringLuminance;
+    }
+    // A level's tinted blue sky greys over, which keeps snow and wet ground from turning violet.
+    if (auto* Air = Atmosphere.Get())
+    {
+        const float Grey = Authored.AirTint.GetLuminance();
+        Air->SetSkyLuminanceFactor(Mix(Authored.AirTint, FLinearColor(Grey, Grey, Grey), Hush));
     }
     if (Grade)
     {
@@ -345,7 +364,13 @@ void UClimateDirector::Light(const FWeatherCue& Cue, double Time, float Dt)
         P.ColorSaturation = Scale(Sat, 1 - 0.22f * Veil - 0.12f * Night);
         P.bOverride_AutoExposureBias = true;
         // Let the storm darken the valley, but never crush the shade.
-        P.AutoExposureBias = (Authored.bPost && B.bOverride_AutoExposureBias ? B.AutoExposureBias : 0) - 0.85f * Veil - 0.35f * A.Storm - 1.5f * Night;
+        P.AutoExposureBias = (Authored.bPost && B.bOverride_AutoExposureBias ? B.AutoExposureBias : 0) - 0.85f * Veil - 0.35f * A.Storm - 1.5f * Night
+            + 0.7f * A.Snow * (1 - Night); // Fresh snow bounces what light there is.
+        // A low warm sun and a blue sky add up to violet on white ground. Pull snowfall back to a clean, cool white.
+        const float Powder = FMath::Min(1.f, A.Snow * 1.6f) * (1 - Night);
+        const FVector4 Gain = Authored.bPost && B.bOverride_ColorGain ? B.ColorGain : FVector4(1, 1, 1, 1);
+        P.bOverride_ColorGain = true;
+        P.ColorGain = FVector4(Gain.X * (1 - 0.06f * Powder), Gain.Y * (1 + 0.12f * Powder), Gain.Z * (1 - 0.06f * Powder), Gain.W);
         P.bOverride_WhiteTemp = true;
         P.WhiteTemp = (Authored.bPost && B.bOverride_WhiteTemp ? B.WhiteTemp : 6500) + 700 * Veil + 900 * Night;
         P.bOverride_BloomIntensity = true;

@@ -81,9 +81,10 @@ def collection(mat, key, x=-900, y=0):
 
 
 # Matte painted surfaces. The faint cool fill keeps shade blue and lets the warm sun read.
+# These meshes keep motion data in vertex alpha, so nothing here glows from it.
 FILL = """
-float3 shade = lerp(float3(.030, .046, .085), float3(.055, .060, .070), saturate(N.z * .5 + .5));
-return C * shade + C * A * 5.0;
+float3 shade = lerp(float3(.040, .046, .062), float3(.052, .060, .074), saturate(N.z * .5 + .5));
+return C * shade;
 """
 
 
@@ -124,7 +125,7 @@ def import_mesh(name):
 
 
 def update_crossing():
-    for name, material_name in [("Valley", "Paint"), ("Grove", "Paint"), ("Foliage", "Breeze")]:
+    for name, material_name in [("Valley", "Paint"), ("Grove", "Paint"), ("Ridge", "Paint"), ("Cliff", "Paint"), ("Foliage", "Breeze")]:
         mesh = import_mesh(name)
         mesh.set_material(0, assets.load_asset(root + "/" + material_name))
         mesh.get_editor_property("body_setup").set_editor_property(
@@ -141,7 +142,11 @@ if any(switch.casefold() == "pinecrossingmeshes" for switch in switches):
 
 mpc = create_weather_collection()
 assert level.new_level(root + "/PineTrail")
-MESHES = ["Valley", "Grove", "Foliage", "Sails", "Clouds", "Current", "Water", "Leaves", "Birds", "Tuft", "Droplet", "Puff", "Ring", "Smoke"]
+MESHES = ["Valley", "Grove", "Foliage", "Sails", "Clouds", "Current", "Water", "Leaves", "Birds", "Tuft", "Droplet", "Puff", "Dust", "Ring", "Smoke",
+          "Ridge", "Cliff", "Falls"]
+# Planted at runtime by ValleyMotion, in the order of PineValley::FloraNames.
+FLORA = ["BloomGold", "BloomDaisy", "BloomViolet", "BloomPoppy", "Fern", "Shrub", "Reed"]
+MESHES += FLORA
 # Import first. Building meshes while new shaders compile needs an editor window.
 imported = {name: import_mesh(name) for name in MESHES}
 # Painted surfaces share the Weather slice's shading: each family soaks, shines and holds snow in
@@ -179,7 +184,8 @@ cp = sh.climate_pins(water, -1200, 560)
 FLOW = sh.LIB + """
 float d = max(D, 0);
 float across = saturate(1 - abs(P.x + 400) / 300.0);
-float speed = 70.0 + 170.0 * across;
+// One speed for the whole sheet. A slower edge would shear the pattern without limit.
+float speed = 130.0;
 float2 q = float2(P.x * 0.024, (P.y - T * speed) * 0.016);
 // Broad swells from one smooth octave; finer detail is added near the eye only (see the normal).
 float n0 = L.N(q);
@@ -189,7 +195,7 @@ float2 slope = float2(L.N(q + float2(e, 0)) - n0, L.N(q + float2(0, e)) - n0) / 
 slope *= (0.5 + 0.5 * across) * 0.38;
 float edge = 1 - saturate(d / 22.0);
 float streak = L.N(float2(P.x * 0.06, (P.y - T * speed) * 0.006)) * 0.6 + L.N(q * 2.7) * 0.4;
-float foam = saturate((edge * 1.2 + streak * 0.6 - 0.86 + Air.y * 0.08) * 9.0);
+float foam = saturate((edge * 0.95 + streak * 0.95 - 1.0 + Air.y * 0.08) * 5.0) * 0.85;
 """
 pins = {"D": depth, "P": position, "T": clock, "V": view, "Air": cp["Air"]}
 wire(
@@ -281,10 +287,13 @@ wire(
     custom(
         cloud,
         """
-float up = saturate(N.z * .5 + .55);
-float lit = saturate(dot(N, L)) * 0.25;
-float3 fair = lerp(float3(.60, .72, .93), float3(1.0, .95, .86), up) * (2.6 + lit * 2.6);
-float3 grey = lerp(float3(.42, .45, .52), float3(.78, .8, .84), up) * (1.6 + lit);
+float up = saturate(N.z * .5 + .5);
+// Light wraps around each heap and scatters through its edges, warm toward the sun.
+float wrap = saturate(dot(N, L) * .5 + .5);
+float body = saturate(up * .55 + wrap * .6 - .08);
+float3 fair = lerp(float3(.46, .58, .80), float3(1.0, .93, .82), smoothstep(.12, .85, body));
+fair = lerp(fair, float3(1.0, .80, .58), pow(wrap, 4) * .35) * lerp(2.3, 4.2, body);
+float3 grey = lerp(float3(.42, .45, .52), float3(.78, .8, .84), up) * (1.6 + wrap * .25);
 float3 c = lerp(fair, grey, saturate(Air.x * 1.2 - 0.25));
 c = lerp(c, c * 0.45, Air2.y);
 c *= lerp(0.05, 1.0, Sun.w);
@@ -295,6 +304,23 @@ return c * (1 + Air2.w * 4.0);
     P.MP_EMISSIVE_COLOR,
 )
 assets.save_loaded_asset(cloud, False)
+
+# The falls at the head of the valley: ropes of white water over a darker sheet.
+falls = material("WhiteWater", two_sided=True)
+cp = sh.climate_pins(falls, -900, 400)
+FALL = sh.LIB + """
+float down = 1 - G.y;
+float t = down - T * 2.6;
+float rope = L.N(float2(G.x * 5.0 + 3.0, t * 0.55)) * .6 + L.N(float2(G.x * 13.0, t * 1.5)) * .4;
+float white = saturate((rope - .34) * 2.6 + saturate(down * .11 - .62) * 2.0);
+"""
+pins = {"G": node(falls, u.MaterialExpressionTextureCoordinate, -900, 0, coordinate_index=0),
+        "T": node(falls, u.MaterialExpressionTime, -900, 120), "Sun": cp["Sun"]}
+wire(falls, custom(falls, FALL + "return lerp(float3(.16, .47, .54), float3(.92, .97, 1.0), white);", pins), P.MP_BASE_COLOR)
+wire(falls, custom(falls, FALL + "return lerp(float3(.01, .04, .05), float3(.20, .24, .28), white) * lerp(.1, 1, Sun.w);", pins, y=200),
+     P.MP_EMISSIVE_COLOR)
+wire(falls, const(falls, 0.35, -300, 400), P.MP_ROUGHNESS)
+assets.save_loaded_asset(falls, False)
 
 # Leaves fall and wrap through nine metres. Alpha holds each leaf's phase.
 DRIFT = """
@@ -311,7 +337,12 @@ return float3(0, 0, A * 38.0 * sin(T * 8.5 + phase * 6.2831));
 for name, code in [("Drift", DRIFT), ("Flock", FLAP)]:
     mover = material(name, two_sided=True)
     color, normal = paint(mover)
-    wire(mover, custom(mover, FILL, {"C": color, "A": (color, "A"), "N": normal}), P.MP_EMISSIVE_COLOR)
+    if name == "Drift":  # Sun shines through a falling leaf, so it stays gold against the light.
+        lit = custom(mover, FILL.replace("return C * shade;", "return C * (shade + 1.1 * Sun.w);"),
+                     {"C": color, "N": normal, "Sun": sh.climate_pins(mover, -900, 600)["Sun"]})
+    else:
+        lit = custom(mover, FILL, {"C": color, "N": normal})
+    wire(mover, lit, P.MP_EMISSIVE_COLOR)
     pins = {"A": (color, "A"), "T": node(mover, u.MaterialExpressionTime, -900, 300)}
     if name == "Flock":
         pins["L"] = node(mover, u.MaterialExpressionLocalPosition, -900, 400)
@@ -331,12 +362,26 @@ wire(spray, custom(spray, "return lerp(0.92, 0.35, saturate(M));", {"M": mud}, u
      P.MP_ROUGHNESS)
 assets.save_loaded_asset(spray, False)
 
+# Trail dust dissolves at its edges, so a hoofbeat leaves a soft cloud. Custom data 0 whitens it into powder snow.
+dust = material("SoftDust", used_with_instanced_static_meshes=True, blend_mode=u.BlendMode.BLEND_TRANSLUCENT)
+color, normal = paint(dust)
+powder = node(dust, u.MaterialExpressionPerInstanceCustomData, -900, 300, data_index=0)
+pins = {"C": color, "M": powder}
+wire(dust, custom(dust, "return lerp(C, float3(.80, .86, .95), saturate(M));", pins, y=100), P.MP_BASE_COLOR)
+wire(dust, custom(dust, "return lerp(C, float3(.80, .86, .95), saturate(M)) * 0.12;", pins, y=300), P.MP_EMISSIVE_COLOR)
+view = node(dust, u.MaterialExpressionCameraVectorWS, -900, 500)
+wire(dust, custom(dust, "return smoothstep(.05, .95, saturate(dot(N, V))) * .42;", {"N": normal, "V": view},
+                  u.CustomMaterialOutputType.CMOT_FLOAT1, y=500), P.MP_OPACITY)
+assets.save_loaded_asset(dust, False)
+
 # Chimney smoke: each puff leaves the chimney mouth, swells, rises and is carried downwind, then
 # vanishes and starts again. Rain presses it low; a calm evening lets it climb.
 smoke = material("ChimneySmoke")
 color, normal = paint(smoke)
 cp = sh.climate_pins(smoke, -900, 500)
-wire(smoke, custom(smoke, FILL, {"C": color, "A": (color, "A"), "N": normal}), P.MP_EMISSIVE_COLOR)
+# Light scatters inside smoke, so its shaded side stays soft.
+wire(smoke, custom(smoke, FILL.replace("return C * shade;", "return C * (shade + float3(.62, .6, .64) * Sun.w * (1 - Air.x * .5));"),
+                   {"C": color, "N": normal, "Sun": cp["Sun"], "Air": cp["Air"]}), P.MP_EMISSIVE_COLOR)
 uv1 = node(smoke, u.MaterialExpressionTextureCoordinate, -900, 300, coordinate_index=1)
 uv2 = node(smoke, u.MaterialExpressionTextureCoordinate, -900, 380, coordinate_index=2)
 wire(smoke, custom(smoke, """
@@ -363,11 +408,16 @@ meshes = {
     "Leaves": assets.load_asset(root + "/Drift"),
     "Birds": assets.load_asset(root + "/Flock"),
     "Smoke": smoke,
+    "Ridge": mat,
+    "Cliff": mat,
+    "Falls": falls,
     # Instanced or pooled at runtime by ValleyMotion and HoofSpray. Not placed in the level.
     "Tuft": wind,
     "Droplet": spray,
     "Puff": spray,
+    "Dust": dust,
     "Ring": spray,
+    **{name: wind for name in FLORA},
 }
 for name, surface in meshes.items():
     mesh = imported[name]
@@ -377,7 +427,7 @@ for name, surface in meshes.items():
             "collision_trace_flag", u.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE
         )
     assets.save_loaded_asset(mesh, False)
-    if name in ["Tuft", "Droplet", "Puff", "Ring"]:
+    if name in ["Tuft", "Droplet", "Puff", "Dust", "Ring"] + FLORA:
         continue
     actor = spawn(u.StaticMeshActor)
     comp = actor.static_mesh_component
@@ -387,7 +437,7 @@ for name, surface in meshes.items():
     if name in ["Sails", "Clouds", "Current", "Birds"]:
         comp.set_mobility(u.ComponentMobility.MOVABLE)
         actor.set_editor_property("tags", ["Valley" + name])
-    if name in ["Clouds", "Current", "Water", "Leaves", "Birds", "Smoke"]:
+    if name in ["Clouds", "Current", "Water", "Leaves", "Birds", "Smoke", "Falls"]:
         comp.set_cast_shadow(False)
     if name == "Smoke":
         # The puffs travel metres from where they are modelled.
@@ -406,17 +456,22 @@ light.set_intensity(10)
 light.set_light_color(u.LinearColor(1, 0.76, 0.5, 1))
 light.set_editor_property("light_source_angle", 3.0)
 light.set_editor_property("atmosphere_sun_light", True)
-light.set_editor_property("enable_light_shaft_occlusion", True)
-light.set_editor_property("occlusion_mask_darkness", 0.55)
+# Volumetric fog carries the shafts between the pines; the screen-space mask greyed the whole sky.
+light.set_editor_property("enable_light_shaft_occlusion", False)
+light.set_editor_property("volumetric_scattering_intensity", 1.6)
 light.set_editor_property("enable_light_shaft_bloom", True)
-light.set_editor_property("bloom_scale", 0.12)
+light.set_editor_property("bloom_scale", 0.05)
 light.set_editor_property("bloom_threshold", 0.6)
-light.set_editor_property("bloom_tint", u.Color(255, 214, 160, 255))
-spawn(u.SkyAtmosphere)
+light.set_editor_property("bloom_tint", u.Color(255, 196, 140, 255))
+air = spawn(u.SkyAtmosphere).get_component_by_class(u.SkyAtmosphereComponent)
+# A clear autumn blue overhead that warms toward the sun, instead of a dusty slate.
+air.set_editor_property("sky_luminance_factor", u.LinearColor(1.55, 1.75, 2.75, 1))
+# Less dust: a tighter, cleaner glow around the sun.
+air.set_editor_property("mie_scattering_scale", 0.0018)
 sky = spawn(u.SkyLight, (0, 0, 800))
 sky.light_component.set_mobility(u.ComponentMobility.MOVABLE)
 sky.light_component.set_editor_property("real_time_capture", True)
-sky.light_component.set_light_color(u.LinearColor(0.82, 0.9, 1.15, 1))
+sky.light_component.set_light_color(u.LinearColor(1.12, 1.0, 0.9, 1))
 # Reflections that dip below the horizon see meadow and soil, not black.
 sky.light_component.set_editor_property("lower_hemisphere_is_black", False)
 sky.light_component.set_editor_property("lower_hemisphere_color", u.LinearColor(0.09, 0.11, 0.06, 1))
@@ -425,6 +480,18 @@ fog.set_fog_density(0.03)
 fog.set_start_distance(1800)
 fog.set_fog_height_falloff(0.12)
 fog.set_fog_inscattering_color(u.LinearColor(0.36, 0.5, 0.78, 1))
+# Air between the ridges glows warm around the sun and stays blue away from it.
+fog.set_directional_inscattering_color(u.LinearColor(1.0, 0.56, 0.34, 1))
+fog.set_directional_inscattering_exponent(7)
+fog.set_directional_inscattering_start_distance(2500)
+# Fog belongs to the valley. Past the last ridge the atmosphere paints its own haze.
+fog.set_fog_cutoff_distance(60000)
+fog.set_fog_max_opacity(0.82)
+fog.set_volumetric_fog(True)
+fog.set_volumetric_fog_scattering_distribution(0.55)
+fog.set_volumetric_fog_extinction_scale(0.45)
+fog.set_volumetric_fog_albedo(u.Color(255, 226, 212, 255))
+fog.set_volumetric_fog_distance(7000)
 # Grade for a vivid diorama: saturated greens and water, warm highlights and blue shade.
 post = spawn(u.PostProcessVolume)
 post.set_editor_property("unbound", True)
@@ -432,7 +499,7 @@ s = post.settings
 for key, value in [
     ("bloom_intensity", 0.55),
     ("bloom_threshold", 1.2),
-    ("auto_exposure_bias", 0.15),
+    ("auto_exposure_bias", 0.3),
     ("color_saturation", u.Vector4(1.12, 1.12, 1.12, 1.12)),
     ("color_contrast", u.Vector4(1.06, 1.06, 1.06, 1.0)),
     ("color_gain_shadows", u.Vector4(0.9, 0.96, 1.12, 1.0)),

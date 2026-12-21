@@ -1,5 +1,5 @@
 #include "Features/PineValley/PinePostcard.h"
-#include "Features/PineValley/ValleyCrossing.h"
+#include "Features/PineValley/ValleyGround.h"
 #include "Features/PineValley/ValleyMotion.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -278,7 +278,9 @@ void UPineGuide::Shoot(AHorseRunner& Horse, float T)
             Camera->GetCameraComponent()->SetFieldOfView(70);
             Camera->GetCameraComponent()->bConstrainAspectRatio = false;
         }
-        Camera->SetActorLocationAndRotation(View.Eye, (View.Look - View.Eye).Rotation());
+        // Eyes keep their height above the rolling meadow.
+        const FVector Eye = View.Eye + FVector(0, 0, FMath::Abs(View.Eye.X + 400) < 300 ? 0 : PineValley::GroundHeight(FVector2D(View.Eye)));
+        Camera->SetActorLocationAndRotation(Eye, (View.Look - Eye).Rotation());
         PC->SetViewTarget(Camera.Get());
         // Capture next frame once the view has settled.
         GetWorld()->GetTimerManager().SetTimerForNextTick([Name = FString(View.Name)] {
