@@ -1018,7 +1018,7 @@ int32 STrailMenu::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRec
         for (int I = 0; I < Lines.Num(); ++I)
             Label(57, 245 + I * Step, 26, Lines[I], I >= 6 ? Lime : FLinearColor::White);
         const float PanelX = FMath::Max(740.f, G.GetLocalSize().X / S - 490.f);
-        Box(PanelX, 225, 470, 350, FLinearColor(.001f, .005f, .004f, .8f));
+        Box(PanelX, 225, 470, 400, FLinearColor(.001f, .005f, .004f, .8f));
         Label(PanelX + 20, 245, 24, TEXT("CONTROLLER"), Lime);
         Label(PanelX + 20, 300, 21, TEXT("LEFT STICK    MOVE"));
         Label(PanelX + 20, 345, 21, TEXT("RIGHT STICK    LOOK"));
@@ -1026,6 +1026,7 @@ int32 STrailMenu::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRec
         Label(PanelX + 20, 435, 21, TEXT("BOTTOM BUTTON    JUMP"));
         Label(PanelX + 20, 480, 21, TEXT("RIGHT STICK CLICK    VIEW"));
         Label(PanelX + 20, 525, 21, TEXT("MENU BUTTON    MENU"));
+        Label(PanelX + 20, 570, 21, TEXT("LEFT STICK CLICK    PADDOCK GUIDE"));
         Keys(TEXT("[ ESC / RIGHT BUTTON ]    BACK"));
         break;
     }

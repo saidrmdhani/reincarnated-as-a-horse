@@ -74,29 +74,29 @@ void UPaddockExpressionComponent::ReadInput(AHorseRunner& Horse)
     auto* PC = Cast<APlayerController>(Horse.GetController());
     if (!PC || !PC->IsLocalController())
         return;
-    const bool Active = Paddock::InputActive(Horse) && !Paddock::Down(Horse) &&
-                        !PC->WasInputKeyJustPressed(EKeys::X) && !PC->WasInputKeyJustPressed(EKeys::R);
-    const int8 Side = Active ? int8(int(PC->IsInputKeyDown(EKeys::E)) - int(PC->IsInputKeyDown(EKeys::Q))) : 0;
+    const bool Active = Paddock::InputActive(Horse) && !Paddock::Down(Horse) && !Paddock::InterruptPressed(*PC);
+    const int8 Side = Active ? int8(int(PC->IsInputKeyDown(EKeys::E) || PC->IsInputKeyDown(EKeys::Gamepad_RightTrigger)) -
+                                    int(PC->IsInputKeyDown(EKeys::Q) || PC->IsInputKeyDown(EKeys::Gamepad_LeftTrigger))) : 0;
     if (KeySide != Side)
     {
         KeySide = Side;
         SetGaze(Side);
     }
-    if (Active && PC->WasInputKeyJustPressed(EKeys::N))
+    if (Active && !KeyHeld && (PC->WasInputKeyJustPressed(EKeys::N) || PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftShoulder)))
     {
         BeginCall();
         KeyHeld = true;
     }
-    if (KeyHeld && (!Active || !PC->IsInputKeyDown(EKeys::N)))
+    if (KeyHeld && (!Active || (!PC->IsInputKeyDown(EKeys::N) && !PC->IsInputKeyDown(EKeys::Gamepad_LeftShoulder))))
     {
         // A flushed press without a real release is a cancelled breath.
-        if (Active && PC->WasInputKeyJustReleased(EKeys::N))
+        if (Active && (PC->WasInputKeyJustReleased(EKeys::N) || PC->WasInputKeyJustReleased(EKeys::Gamepad_LeftShoulder)))
             FinishCall();
         else
             CancelCall();
         KeyHeld = false;
     }
-    if (Active && PC->WasInputKeyJustPressed(EKeys::V))
+    if (Active && (PC->WasInputKeyJustPressed(EKeys::V) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top)))
         Kick();
 }
 

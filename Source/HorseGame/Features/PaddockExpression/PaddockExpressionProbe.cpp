@@ -1,6 +1,8 @@
 #include "Features/PaddockExpression/PaddockExpressionProbe.h"
 #include "Features/PaddockExpression/PaddockExpression.h"
 #include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "InputKeyEventArgs.h"
 #include "Pasture.h"
 
 void UPaddockExpressionProbe::Drive(AHorseRunner& Self, float DeltaTime)
@@ -16,6 +18,69 @@ void UPaddockExpressionProbe::Drive(AHorseRunner& Self, float DeltaTime)
         return;
     }
     const float T = Elapsed - Start;
+    if (FParse::Param(FCommandLine::Get(), TEXT("PaddockGamepad")))
+    {
+        auto* PC = CastChecked<APlayerController>(Self.GetController());
+        const auto Key = [PC](FKey K, EInputEvent E)
+        {
+            PC->InputKey(FInputKeyEventArgs::CreateSimulated(K, E, E == IE_Pressed ? 1 : 0));
+        };
+        if (Stage == 0 && T > .75f)
+        {
+            Key(EKeys::Gamepad_RightTrigger, IE_Pressed);
+            Key(EKeys::Gamepad_LeftShoulder, IE_Pressed);
+            ++Stage;
+        }
+        else if (Stage == 1 && T > 1.45f)
+        {
+            PC->bShowMouseCursor = true; // Opening a menu cancels the held breath.
+            ++Stage;
+        }
+        else if (Stage == 2 && T > 1.7f)
+        {
+            Key(EKeys::Gamepad_LeftShoulder, IE_Released);
+            Key(EKeys::Gamepad_RightTrigger, IE_Released);
+            PC->bShowMouseCursor = false;
+            Key(EKeys::Gamepad_LeftTrigger, IE_Pressed);
+            ++Stage;
+        }
+        else if (Stage == 3 && T > 2.5f)
+        {
+            Key(EKeys::Gamepad_LeftShoulder, IE_Pressed);
+            ++Stage;
+        }
+        else if (Stage == 4 && T > 2.62f)
+        {
+            Key(EKeys::Gamepad_LeftShoulder, IE_Released);
+            ++Stage;
+        }
+        else if (Stage == 5 && T > 3.f)
+        {
+            Key(EKeys::Gamepad_LeftTrigger, IE_Released);
+            ++Stage;
+        }
+        else if (Stage == 6 && T > 3.5f)
+        {
+            Key(EKeys::Gamepad_LeftShoulder, IE_Pressed);
+            ++Stage;
+        }
+        else if (Stage == 7 && T > 4.75f)
+        {
+            Key(EKeys::Gamepad_LeftShoulder, IE_Released);
+            ++Stage;
+        }
+        else if (Stage == 8 && T > 4.87f)
+        {
+            Key(EKeys::Gamepad_LeftShoulder, IE_Pressed); // Cooldown rejects a repeat.
+            ++Stage;
+        }
+        else if (Stage == 9 && T > 5.f)
+        {
+            Key(EKeys::Gamepad_LeftShoulder, IE_Released);
+            ++Stage;
+        }
+        return;
+    }
     if (Stage == 0 && T > .75f)
     {
         Actions->SetGaze(120);

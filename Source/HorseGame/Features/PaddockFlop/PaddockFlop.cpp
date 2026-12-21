@@ -235,14 +235,14 @@ void UPaddockFlop::TickComponent(float Delta, ELevelTick Type, FActorComponentTi
     auto& Horse = *CastChecked<AHorseRunner>(GetOwner());
     if (Horse.IsLocallyControlled() && Paddock::InputActive(Horse))
     {
-        if (auto* PC = Cast<APlayerController>(Horse.GetController()); PC &&
-            !PC->WasInputKeyJustPressed(EKeys::X) && !PC->WasInputKeyJustPressed(EKeys::R))
+        if (auto* PC = Cast<APlayerController>(Horse.GetController()); PC && !Paddock::InterruptPressed(*PC))
         {
-            if (PC->WasInputKeyJustPressed(EKeys::F))
+            const bool Modifier = PC->IsInputKeyDown(EKeys::Gamepad_Special_Left);
+            if (PC->WasInputKeyJustPressed(EKeys::F) || PC->WasInputKeyJustPressed(EKeys::Gamepad_RightShoulder))
                 RequestFlop();
-            else if (PC->WasInputKeyJustPressed(EKeys::T))
+            else if (PC->WasInputKeyJustPressed(EKeys::T) || (!Modifier && PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Left)))
                 RequestOffer();
-            else if (PC->WasInputKeyJustPressed(EKeys::Y))
+            else if (PC->WasInputKeyJustPressed(EKeys::Y) || (!Modifier && PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Right)))
                 RequestLaunch();
         }
     }
