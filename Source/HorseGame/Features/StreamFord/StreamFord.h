@@ -593,11 +593,12 @@ struct WaterVertex
     bool operator==(const WaterVertex&) const = default;
 };
 
-// The water sheet over lattice cells [x0, x1) × [y0, y1), on the field's own lattice, so neighbouring
-// patches share every edge vertex. Six vertices per wet cell, facing up, in row-major order.
-inline std::vector<WaterVertex> waterSheet(const Ground& g, const genfield::Region& r)
+// The water sheet over lattice cells [x0, x1) × [y0, y1), on the layout's own lattice, so neighbouring
+// patches share every edge vertex. Six vertices per wet cell, facing up, in row-major order. Any
+// source with `Water water(double x, double y) const` can use it (Watercourse's network does).
+template <class Source>
+inline std::vector<WaterVertex> waterSheetOf(const Source& g, const genfield::Layout& l, const genfield::Region& r)
 {
-    const genfield::Layout& l = g.layout();
     std::vector<WaterVertex> out;
     struct Corner
     {
@@ -623,6 +624,9 @@ inline std::vector<WaterVertex> waterSheet(const Ground& g, const genfield::Regi
         }
     return out;
 }
+
+// The stream's water sheet over lattice cells [x0, x1) × [y0, y1).
+inline std::vector<WaterVertex> waterSheet(const Ground& g, const genfield::Region& r) { return waterSheetOf(g, g.layout(), r); }
 
 // A fingerprint of the water and the carved ground over the fixture, for peers to compare.
 inline uint64_t digest(const Ground& g)

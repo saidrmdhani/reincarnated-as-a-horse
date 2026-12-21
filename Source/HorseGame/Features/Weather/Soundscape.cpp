@@ -84,18 +84,18 @@ void USoundscape::TickComponent(float DeltaTime, ELevelTick TickType, FActorComp
         UGameplayStatics::PlaySound2D(GetWorld(), Thunder, Random.FRandRange(0.6f, 1.f), Random.FRandRange(0.85f, 1.1f));
 }
 
-void USoundscape::AddWater(UWorld* World, const FVector& Where, float Radius)
+UAudioComponent* USoundscape::AddWater(UWorld* World, const FVector& Where, float Radius, float Volume, float Pitch)
 {
     auto* Settings = World ? World->GetWorldSettings() : nullptr;
     auto* Scape = Settings ? Settings->FindComponentByClass<USoundscape>() : nullptr;
     if (!Scape)
-        return;
+        return nullptr;
     USoundBase* Creek = Scape->Creek;
     if (!Creek)
-        return;
+        return nullptr;
     auto* Attenuation = NewObject<USoundAttenuation>(Scape);
     Attenuation->Attenuation.bAttenuate = Attenuation->Attenuation.bSpatialize = true;
     Attenuation->Attenuation.AttenuationShapeExtents = FVector(Radius * 0.25f);
     Attenuation->Attenuation.FalloffDistance = Radius;
-    UGameplayStatics::SpawnSoundAtLocation(World, Creek, Where, FRotator::ZeroRotator, 0.7f, 1, 0, Attenuation);
+    return UGameplayStatics::SpawnSoundAtLocation(World, Creek, Where, FRotator::ZeroRotator, Volume, Pitch, 0, Attenuation);
 }
