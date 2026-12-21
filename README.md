@@ -40,6 +40,10 @@ One friend hosts a ride and gets a six-character code. Friends type the code and
 
 Run `./Tools/test-unit.sh HorseGame.OnlinePlay` for codes, host options, travel addresses and messages, and `./Tools/test-server.sh --listen OnlinePlay ListenHostProbe` to check that a listen host and a client see each other gallop and jump. The probe runs over IP. A signed-in EOS ride needs two machines and is a manual check.
 
+## Playtest HUD
+
+Press F6 during play to open a read-only debug menu showing performance, network, character, and world and session readings. F6 or Escape closes it and returns riding controls. In the menu, F shows the FPS counter, P shows your ping to the server and X hides both. The counters remain in the top-right corner after the menu closes. See [Playtest HUD](Tools/PlaytestHud/README.md).
+
 ## Editor Hot Reload
 
 With this project open in Unreal Editor, run `./Tools/server.sh reload` after a C++ implementation change. Look for **Reload/Re-instancing Complete** in the editor log. Restart Play In Editor to recreate characters after setup changes. The usual `build` command lets Unreal detect a running editor. For reflected type changes or standalone testing, close the project, run `./Tools/server.sh build-cold`, then restart the server and clients. Standalone sessions do not receive editor patches.

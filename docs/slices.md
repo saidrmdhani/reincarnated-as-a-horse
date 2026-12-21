@@ -53,6 +53,7 @@ Check existing bindings before choosing an input. Coordinate new shared bindings
 | T | Date grove (eat a date) |
 | F | Bridge span (build, repair) |
 | Esc, Tab, I | Trail menu (menu, herd, invite) |
+| F6 | Playtest HUD (debug menu; F, P and X only while it is open) |
 
 ## Attach to the game
 
