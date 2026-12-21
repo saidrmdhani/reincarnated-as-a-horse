@@ -81,6 +81,10 @@ void UStreamFordProbe::Plan(const stream::Ground& G, bool bFirst, bool bRegional
         }
     };
     const FVector2D Near = Ford - Across * StreamProbeApproach, Far = Ford + Across * StreamProbeApproach;
+    // Arena starts span both banks. Line up on the flat apron before entering the field
+    // so a random start cannot send a rider diagonally into the steep southern runout.
+    if (!bRegional)
+        Add(FVector2D(G.fordX() - 1800, Near.Y - Lane * 1.5), false);
     Add(Near, false);
     if (G.design().fordClosed)
     {
