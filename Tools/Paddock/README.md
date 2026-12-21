@@ -36,6 +36,10 @@ and current ownership. The front cart grip pulls and the side grip brakes.
 A second bite press drops the held target even if the grip has not yet reached
 the rider over the network. Release and self-rescue take priority over a bite
 pressed in the same frame.
+A kick can nudge a standing horse a little without taking away its controls;
+the receiver is briefly protected against further nudges. A stronger launch
+still requires the receiver to brace. A rider who is down or recovering is not
+given the ordinary nudge.
 A field reset has a ten-second window. A veto, timeout or change of riders
 cancels the request. Solo resets are immediate. No save data is involved.
 
@@ -88,6 +92,17 @@ physical controller.
 
 `python3 Tools/PaddockField/ride.py --stress --flags='-PaddockGamepad -CheckRumble'`
 also verifies that a successful kick requests vibration for its rider.
+
+The nudge check drives the kick key and checks server, rider and observer
+movement, target protection and the rider's ability to move afterwards:
+
+```sh
+./Tools/verify.sh --slice HorseGame.PaddockFlop --no-perf --probe 'PaddockExpression PaddockFlop PaddockKickNudgeProbe' --probe '--listen PaddockExpression PaddockFlop PaddockKickNudgeProbe'
+PROBE_FPS=30 EXTRA_ARGS='-PktLag=80 -PktLoss=5' ./Tools/verify.sh --slice HorseGame.PaddockFlop.KickNudge --no-perf --probe 'PaddockExpression PaddockFlop PaddockKickNudgeProbe'
+```
+
+Use a rendered four-player Paddock ride as well; headless movement checks do
+not establish how the contact feels or whether it reads from the gameplay camera.
 
 `./Tools/Paddock/remap-check.sh` supplies a non-default set through temporary
 command-line overrides, checks recovery on dedicated and listen servers, and

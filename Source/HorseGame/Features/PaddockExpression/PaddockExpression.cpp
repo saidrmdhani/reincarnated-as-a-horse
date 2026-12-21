@@ -190,7 +190,7 @@ bool UPaddockExpressionComponent::Strike(AHorseRunner& Horse)
     }
     if (auto* Rider = Cast<AHorseRunner>(Impact.GetActor()))
         if (auto* Flop = Rider->FindComponentByClass<UPaddockFlop>())
-            return Flop->TryLaunch(&Horse, Back);
+            return Flop->IsLaunchReady() ? Flop->TryLaunch(&Horse, Back) : Flop->TryNudge(&Horse, Back);
     return false;
 }
 
