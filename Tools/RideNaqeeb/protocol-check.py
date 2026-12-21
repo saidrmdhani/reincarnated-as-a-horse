@@ -49,7 +49,7 @@ async def main():
         current = await start("current", [f"127.0.0.1:{PORT}", "-game"], log_dir)
         processes.append(current[0])
         old_clients = []
-        for version in ("1.0.0.2", "1.0.0.3"):
+        for version in ("1.0.0.2", "1.0.0.3", "1.0.0.4"):
             old = await start(f"old-{version}", [
                 f"127.0.0.1:{PORT}", "-game",
                 f"-ini:Game:[/Script/EngineSettings.GeneralProjectSettings]:ProjectVersion={version}",
