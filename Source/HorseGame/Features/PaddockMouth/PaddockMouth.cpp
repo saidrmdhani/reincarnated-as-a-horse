@@ -118,7 +118,13 @@ void UPaddockMouth::ServerBite_Implementation(uint32 AtRound)
 {
     auto& Horse = *CastChecked<AHorseRunner>(GetOwner());
     const double Now = GetWorld()->GetTimeSeconds();
-    if (AtRound != Round || Target || Now < NextBite || Paddock::Down(Horse))
+    if (AtRound != Round)
+        return;
+    // Target is authoritative. Two quick taps can arrive before the first
+    // grip replicates back to the rider, so resolve each toggle on the server.
+    if (Target)
+        return ReleaseNow();
+    if (Now < NextBite || Paddock::Down(Horse))
         return;
     NextBite = Now + 0.25;
     if (auto* Voice = Horse.FindComponentByClass<UPaddockExpressionComponent>(); Voice && Voice->Calling())
@@ -329,12 +335,7 @@ void UPaddockMouth::TickComponent(float Dt, ELevelTick Type, FActorComponentTick
         else if (Press(Keys.Get(EAction::SelfRescue)) || (Modifier && Press(EKeys::Gamepad_DPad_Right)))
             Rescue(true);
         else if (Press(Keys.Get(EAction::Bite)) || Press(EKeys::Gamepad_FaceButton_Left))
-        {
-            if (Target)
-                LetGo();
-            else
-                Bite();
-        }
+            Bite();
         else if (Press(Keys.Get(EAction::ToyRescue)) || (Modifier && Press(EKeys::Gamepad_DPad_Left)))
             Rescue(false);
         if (Press(Keys.Get(EAction::Veto)) || (Modifier && Press(EKeys::Gamepad_DPad_Down)))

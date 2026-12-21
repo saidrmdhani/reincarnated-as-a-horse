@@ -33,6 +33,9 @@ Share is not held.
 
 The server checks a bite against the horse's body, the clear path to the grip
 and current ownership. The front cart grip pulls and the side grip brakes.
+A second bite press drops the held target even if the grip has not yet reached
+the rider over the network. Release and self-rescue take priority over a bite
+pressed in the same frame.
 A field reset has a ten-second window. A veto, timeout or change of riders
 cancels the request. Solo resets are immediate. No save data is involved.
 
@@ -89,3 +92,12 @@ also verifies that a successful kick requests vibration for its rider.
 `./Tools/Paddock/remap-check.sh` supplies a non-default set through temporary
 command-line overrides, checks recovery on dedicated and listen servers, and
 runs the four-player scenario with remapped keyboard events.
+
+This focused probe gives each rider a reachable bale, verifies the server sees
+the first grip before the second tap and verifies that the second tap occurs
+before the delayed client receives the grip. It also checks simultaneous
+release and bite, re-gripping, and peer visibility on dedicated and listen hosts:
+
+```sh
+PROBE_FPS=60 EXTRA_ARGS="-PktLag=150" ./Tools/verify.sh --slice HorseGame.Paddock.Mouth --probe 'PaddockMouth PaddockMouthToggleProbe' --probe '--listen PaddockMouth PaddockMouthToggleProbe' --no-perf
+```
