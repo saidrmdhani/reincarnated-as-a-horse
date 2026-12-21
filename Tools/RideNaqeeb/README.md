@@ -34,6 +34,8 @@ The project network version rejects clients using the earlier movement format.
 ./Tools/verify.sh --slice HorseGame.RideNaqeeb --probe "CoyoteProbe" --probe "SpinJump SpinJumpProbe" --no-perf
 ./Tools/verify.sh --slice HorseGame.RideNaqeeb.JumpHeight --probe "JumpHeightProbe" --probe "--listen JumpHeightProbe" --no-perf
 ./Tools/verify.sh --slice HorseGame.RideNaqeeb.AirControl --probe "CoyoteProbe" --probe "SpinJump SpinJumpProbe" --no-perf
+./Tools/verify.sh --slice HorseGame.RideNaqeeb.AirControl --probe "AirControlProbe" --probe "--listen AirControlProbe" --no-perf
+PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=5 -AirControlCorrections" ./Tools/verify.sh --slice HorseGame.RideNaqeeb.AirControl --probe "AirControlProbe" --no-perf
 PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=5" ./Tools/verify.sh --slice HorseGame.RideNaqeeb.JumpHeight --probe "JumpHeightProbe" --probe "JumpBufferProbe" --no-perf
 ./Tools/verify.sh --slice HorseGame.RideNaqeeb.LandingWindow --probe "JumpBufferProbe" --probe "--listen JumpBufferProbe" --no-perf
 PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=5" ./Tools/verify.sh --slice HorseGame.RideNaqeeb.LandingWindow --probe "JumpBufferProbe" --no-perf
@@ -50,6 +52,11 @@ FEATURES=JumpHeightProbe CLIENT_ARGS=-JumpHeightView ./Tools/perf-check.sh
 ```
 
 Screenshot readback can hitch; measure performance separately without `-JumpHeightView`.
+
+The air-control probe jumps once without directional input and once with a
+short sideways stick input while airborne. It compares the rider's displacement
+at the apex and landing with the authority's measurements. `-AirControlCorrections`
+forces server corrections during that scenario.
 
 The ledge probe checks that each rider can jump after leaving the platform, the
 other rider sees the jump and spin, an expired input causes no server jump and
