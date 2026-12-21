@@ -38,6 +38,7 @@ private:
     UFUNCTION()
     void MovementChanged(ACharacter* Character, EMovementMode Previous, uint8 PreviousCustom);
     void InputEdge();
+    void InputConsumed(bool bBuffered, bool bCoyote);
     UFUNCTION(Server, Reliable)
     void ServerArmCeiling();
 
@@ -47,6 +48,7 @@ private:
     UPROPERTY(Replicated) float ServerAirTime = 0;
     UPROPERTY(Replicated) bool bServerCeilingVerified = false;
     int32 LocalEdges = 0, LocalTakeoffs = 0, LocalLandings = 0, ReplayTransitions = 0;
+    int32 LocalConsumptions = 0, BaseConsumptions = 0;
     int32 CorrectionsObserved = 0, CorrectionsWithJumpMove = 0;
     int32 BaseEdges = 0, BaseLocalTakeoffs = 0, BaseLocalLandings = 0;
     int32 BaseServerTakeoffs = 0, BaseServerLandings = 0;

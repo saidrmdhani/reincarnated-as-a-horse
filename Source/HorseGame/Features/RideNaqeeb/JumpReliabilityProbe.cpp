@@ -75,10 +75,24 @@ void UJumpReliabilityProbe::BeginPlay()
     auto* Horse = CastChecked<AHorseRunner>(GetOwner());
     Horse->MovementModeChangedDelegate.AddDynamic(this, &UJumpReliabilityProbe::MovementChanged);
     Horse->JumpInputPressed.AddUObject(this, &UJumpReliabilityProbe::InputEdge);
+    Horse->JumpInputConsumed.AddUObject(this, &UJumpReliabilityProbe::InputConsumed);
     // Sample after the actor handles input, but before movement consumes it or
     // replays a received correction. This is only a test fixture dependency.
     AddTickPrerequisiteActor(Horse);
     Horse->GetCharacterMovement()->AddTickPrerequisiteComponent(this);
+}
+
+void UJumpReliabilityProbe::InputConsumed(bool bBuffered, bool bCoyote)
+{
+    ++LocalConsumptions;
+    auto* Horse = CastChecked<AHorseRunner>(GetOwner());
+    const bool Grounded = Horse->GetCharacterMovement()->IsMovingOnGround();
+    if (Stage == 1 && !bBuffered && !bCoyote && Grounded)
+        bOwnerJumpRequest = true;
+    if (Stage == 5 && bBufferedEdge && bBuffered && !bCoyote && Grounded)
+        bBufferedRequest = true;
+    UE_LOG(LogTemp, Display, TEXT("JumpReliability consumed %d stage %d buffered %d coyote %d grounded %d replay %d"),
+           LocalConsumptions, Stage, int(bBuffered), int(bCoyote), int(Grounded), int(Horse->bClientUpdating));
 }
 
 void UJumpReliabilityProbe::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -154,6 +168,10 @@ void UJumpReliabilityProbe::MovementChanged(ACharacter* Character, EMovementMode
     UE_LOG(LogTemp, Display, TEXT("JumpReliability %s authority %d local %d at %.3f local %d/%d server %d/%d Z %.2f"),
            Takeoff ? TEXT("takeoff") : TEXT("landing"), int(Character->HasAuthority()), int(Character->IsLocallyControlled()),
            Now, LocalTakeoffs, LocalLandings, ServerTakeoffs, ServerLandings, Character->GetActorLocation().Z);
+    if (Character->HasAuthority() && !Character->IsLocallyControlled())
+        if (const auto* Data = Move->GetCurrentNetworkMoveData())
+            UE_LOG(LogTemp, Display, TEXT("JumpReliability authority move timestamp %.3f flags 0x%02x type %d"),
+                   Data->TimeStamp, uint32(Data->CompressedMoveFlags), int(Data->NetworkMoveType));
 }
 
 void UJumpReliabilityProbe::ServerArmCeiling_Implementation()
@@ -194,11 +212,12 @@ bool UJumpReliabilityProbe::HasClearanceFixture(AHorseRunner& Horse) const
 
 FString UJumpReliabilityProbe::State(AHorseRunner& Horse) const
 {
-    return FString::Printf(TEXT("round %d stage %d age %.3f edge %d/%d local takeoff %d/%d land %d/%d "
+    return FString::Printf(TEXT("round %d stage %d age %.3f edge %d/%d consumed %d/%d local takeoff %d/%d land %d/%d "
                                 "server takeoff %d/%d land %d/%d air %.3f/%.3f replay transitions %d "
                                 "corrections %d jump moves pending %d buffered edge %d inactive before request %d owner request %d "
                                 "mode %d ceiling %d server trace %d owner gap %.2f expected %.2f"),
-        Round, Stage, StageTime, LocalEdges, BaseEdges, LocalTakeoffs, BaseLocalTakeoffs, LocalLandings, BaseLocalLandings,
+        Round, Stage, StageTime, LocalEdges, BaseEdges, LocalConsumptions, BaseConsumptions,
+        LocalTakeoffs, BaseLocalTakeoffs, LocalLandings, BaseLocalLandings,
         ServerTakeoffs, BaseServerTakeoffs, ServerLandings, BaseServerLandings, LocalAirTime, ServerAirTime,
         ReplayTransitions, CorrectionsObserved, CorrectionsWithJumpMove, int(bBufferedEdge), int(bBufferedJumpInactive), int(bBufferedRequest),
         int(Horse.GetCharacterMovement()->MovementMode), int(IsValid(Ceiling)),
@@ -262,6 +281,7 @@ void UJumpReliabilityProbe::Drive(AHorseRunner& Self, float Delta)
         if (Round >= 4 && (!bServerCeilingVerified || !HasClearanceFixture(Self)))
             return;
         BaseEdges = LocalEdges;
+        BaseConsumptions = LocalConsumptions;
         BaseLocalTakeoffs = LocalTakeoffs;
         BaseLocalLandings = LocalLandings;
         BaseServerTakeoffs = ServerTakeoffs;
@@ -275,17 +295,17 @@ void UJumpReliabilityProbe::Drive(AHorseRunner& Self, float Delta)
     }
     else if (Stage == 1)
     {
-        if (LocalEdges == BaseEdges + 1 && Self.bPressedJump)
-            bOwnerJumpRequest = true;
         if (!bReleased && StageTime > .16f)
         {
             Key(IE_Released);
             bReleased = true;
             UE_LOG(LogTemp, Display, TEXT("JumpReliability release %s"), *State(Self));
         }
-        if (LocalEdges > BaseEdges + 1 || ServerTakeoffs > BaseServerTakeoffs + 1 || ServerLandings > BaseServerLandings + 1)
+        if (LocalEdges > BaseEdges + 1 || LocalConsumptions > BaseConsumptions + 1 ||
+            ServerTakeoffs > BaseServerTakeoffs + 1 || ServerLandings > BaseServerLandings + 1)
             return Fail(TEXT("duplicate input or jump: ") + State(Self));
         if (StageTime < 1.2f || !bReleased || !bOwnerJumpRequest || !Move->IsMovingOnGround() || LocalEdges != BaseEdges + 1 ||
+            LocalConsumptions != BaseConsumptions + 1 ||
             ServerTakeoffs != BaseServerTakeoffs + 1 || ServerLandings != BaseServerLandings + 1)
             return;
         if (Round >= 4 && (ServerAirTime > .135f || ServerAirTime < 0 ||
@@ -312,6 +332,7 @@ void UJumpReliabilityProbe::Drive(AHorseRunner& Self, float Delta)
         if (StageTime < .8f || !Move->IsMovingOnGround() || !HasClearanceFixture(Self))
             return;
         BaseEdges = LocalEdges;
+        BaseConsumptions = LocalConsumptions;
         BaseLocalTakeoffs = LocalTakeoffs;
         BaseLocalLandings = LocalLandings;
         BaseServerTakeoffs = ServerTakeoffs;
@@ -325,7 +346,8 @@ void UJumpReliabilityProbe::Drive(AHorseRunner& Self, float Delta)
     }
     else if (Stage == 4)
     {
-        if (LocalEdges > BaseEdges + 1 || ServerTakeoffs > BaseServerTakeoffs + 1 || ServerLandings > BaseServerLandings + 1)
+        if (LocalEdges > BaseEdges + 1 || LocalConsumptions > BaseConsumptions + 1 ||
+            ServerTakeoffs > BaseServerTakeoffs + 1 || ServerLandings > BaseServerLandings + 1)
             return Fail(TEXT("starter produced a duplicate: ") + State(Self));
         if (LocalEdges == BaseEdges + 1 && Move->IsFalling() && !bStarterReleased)
         {
@@ -351,23 +373,23 @@ void UJumpReliabilityProbe::Drive(AHorseRunner& Self, float Delta)
     }
     else if (Stage == 5)
     {
-        // Actor tick has already sampled the buffered edge and, after landing,
-        // calls Jump() before this probe and the movement component tick.
+        // The input-consumption delegate observes the actual actor branch;
+        // movement corrections may change the mode before this component tick.
         if (bBufferedEdge && !Self.bPressedJump)
             bBufferedJumpInactive = true;
-        if (bBufferedEdge && bBufferedJumpInactive && Move->IsMovingOnGround() && Self.bPressedJump)
-            bBufferedRequest = true;
         if (!bReleased && LocalEdges >= BaseEdges + 2 && StageTime > .04f)
         {
             Key(IE_Released);
             bReleased = true;
         }
-        if (LocalEdges > BaseEdges + 2 || ServerTakeoffs > BaseServerTakeoffs + 2 || ServerLandings > BaseServerLandings + 2)
+        if (LocalEdges > BaseEdges + 2 || LocalConsumptions > BaseConsumptions + 2 ||
+            ServerTakeoffs > BaseServerTakeoffs + 2 || ServerLandings > BaseServerLandings + 2)
             return Fail(TEXT("buffered input produced an extra authoritative jump: ") + State(Self));
         if (LocalEdges == BaseEdges + 2 && !bBufferedEdge)
             return Fail(TEXT("second edge was not sampled while falling outside coyote time: ") + State(Self));
         if (StageTime < 1.2f || !bReleased || !bBufferedEdge || !bBufferedRequest || !Move->IsMovingOnGround() ||
-            LocalEdges != BaseEdges + 2 || ServerTakeoffs != BaseServerTakeoffs + 2 || ServerLandings != BaseServerLandings + 2)
+            LocalEdges != BaseEdges + 2 || LocalConsumptions != BaseConsumptions + 2 ||
+            ServerTakeoffs != BaseServerTakeoffs + 2 || ServerLandings != BaseServerLandings + 2)
             return;
         if (ServerAirTime > .135f || ServerAirTime < 0 || !HasClearanceFixture(Self))
             return Fail(TEXT("buffered takeoff did not land early under the ceiling: ") + State(Self));
