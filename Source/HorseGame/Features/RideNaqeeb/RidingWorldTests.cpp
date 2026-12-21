@@ -468,6 +468,94 @@ bool FRidingPressDuringCorrection::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingRepeatedPress, "HorseGame.RideNaqeeb.RepeatedPress", RidingFlags)
+bool FRidingRepeatedPress::RunTest(const FString&)
+{
+    FRidingWorld Scene;
+    Scene.Move->Activate(true);
+    const FVector Ground = Scene.Horse->GetActorLocation();
+    auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
+    auto Land = [&]
+    {
+        Scene.Horse->SetActorLocation(Ground, false, nullptr, ETeleportType::TeleportPhysics);
+        Scene.Move->Velocity = FVector::ZeroVector;
+        Scene.Move->SetMovementMode(MOVE_Walking);
+        Scene.Horse->ResetJumpState();
+    };
+    auto Input = [&](uint8 Number)
+    {
+        Scene.Move->JumpNumber.Current = Number;
+        Scene.Horse->ACharacter::Jump();
+        Scene.Horse->CheckJumpInput(.01f);
+        Scene.Horse->ClearJumpInput(.01f);
+        return Scene.Move->IsFalling();
+    };
+    TestTrue(TEXT("A press jumps"), Input(5));
+    Land();
+    TestFalse(TEXT("A repeat of it that arrives after landing does not"), Input(5));
+    TestTrue(TEXT("The next press does"), Input(6));
+    Land();
+
+    // The number survives the trip to the server, and costs nothing without a jump input.
+    Scene.Horse->Jump();
+    const uint8 Number = Scene.Move->JumpNumber.Current;
+    const auto Pressed = Data->AllocateNewMove();
+    Pressed->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    Scene.Horse->StopJumping();
+    const auto Idle = Data->AllocateNewMove();
+    Idle->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    FRidingNetworkMove Sent, Read;
+    for (const auto& Move : {Pressed, Idle})
+    {
+        Sent.ClientFillNetworkMoveData(*Move.Get(), FCharacterNetworkMoveData::ENetworkMoveType::NewMove);
+        FBitWriter Writer(4096, true);
+        Sent.Serialize(*Scene.Move, Writer, nullptr, FCharacterNetworkMoveData::ENetworkMoveType::NewMove);
+        FBitReader Reader(Writer.GetData(), Writer.GetNumBits());
+        TestTrue(TEXT("A move round trips"), Read.Serialize(*Scene.Move, Reader, nullptr, FCharacterNetworkMoveData::ENetworkMoveType::NewMove));
+        TestEqual(TEXT("Only a jump input carries its press number"), Read.JumpNumber, Move == Pressed ? Number : uint8(0));
+    }
+
+    // The rider lands a moment before the server and jumps. The server, still in the air, refuses.
+    // Its correction arrives either for the move before the press or for the press itself.
+    for (const float Answered : {1.f, 2.f})
+    {
+        Land();
+        Data->SavedMoves.Empty();
+        Scene.Horse->SetRole(ROLE_Authority);
+        const auto Before = Data->AllocateNewMove();
+        Before->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+        Before->TimeStamp = 1.f;
+        Scene.Horse->SampleJump(true, true, .01f, true);
+        Scene.Horse->CheckJumpInput(.01f);
+        if (!TestTrue(TEXT("The rider jumped"), Scene.Move->IsFalling()))
+            return false;
+        const auto Refused = Data->AllocateNewMove();
+        Refused->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+        Refused->TimeStamp = 2.f;
+        Data->SavedMoves.Add(Before);
+        Data->SavedMoves.Add(Refused);
+        Scene.Horse->ClearJumpInput(.01f);
+        Scene.Horse->SetRole(ROLE_AutonomousProxy);
+        Scene.Move->ClientAdjustPosition_Implementation(Answered, Ground + FVector(0, 0, .5), FVector(0, 0, -100),
+            static_cast<FMovementBaseInterfaceData*>(nullptr), NAME_None, false, false,
+            uint8(MOVE_Falling), TOptional<FRotator>());
+        Scene.Horse->SampleJump(false, true, .01f, true);
+        TestFalse(TEXT("The correction takes the jump back"), Scene.Move->Velocity.Z > 0);
+        Land();
+        Scene.Horse->SampleJump(false, true, .01f, true);
+        Scene.Horse->CheckJumpInput(.01f);
+        TestTrue(TEXT("The repeated press still jumps"), Scene.Move->IsFalling() && Scene.Move->Velocity.Z > 0);
+        Scene.Horse->ClearJumpInput(.01f);
+        Land();
+        Scene.Horse->SampleJump(false, true, .01f, true);
+        Scene.Horse->CheckJumpInput(.01f);
+        TestTrue(TEXT("And only once"), Scene.Move->IsMovingOnGround());
+        Scene.Horse->ClearJumpInput(.01f);
+        Scene.Horse->SampleJump(false, false, 1.f, true);
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingRejectedDirectJumpCorrection, "HorseGame.RideNaqeeb.RejectedDirectJumpCorrection", RidingFlags)
 bool FRidingRejectedDirectJumpCorrection::RunTest(const FString&)
 {

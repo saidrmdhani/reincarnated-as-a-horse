@@ -9,6 +9,7 @@ struct FRidingNetworkMove : FCharacterNetworkMoveData
 {
     uint8 SpinRequest = 0;
     uint8 bSustainJump = 0;
+    uint8 JumpNumber = 0; // sent only with a jump input
     virtual void ClientFillNetworkMoveData(const FSavedMove_Character& Move, ENetworkMoveType Type) override;
     virtual bool Serialize(UCharacterMovementComponent& Movement, FArchive& Ar, UPackageMap* Map, ENetworkMoveType Type) override;
 };
@@ -75,6 +76,8 @@ public:
     bool bSustainEligible = false;
     // Local input-origin bookkeeping only; never sent to or trusted by authority.
     horse::JumpRequest JumpRequest;
+    // Which press each jump input belongs to. The number travels with the move.
+    horse::JumpNumber JumpNumber;
     bool bReplayMoveHasFreshJumpRequest = false;
     int8 Steering = 0;
     virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;

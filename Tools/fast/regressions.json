@@ -174,7 +174,7 @@
   "found_by": "HorseGame.RideNaqeeb.HeldDirectJumpCorrection",
   "what": "A held jump became a new takeoff when replayed after an early landing correction.",
   "file": "Source/HorseGame/Foundation/HorseRules.h",
-  "find": "Pending |= !Held;",
+  "find": "Pending |= fresh;",
   "replace": "Pending = true;",
   "caught_by": [
    "unit:Foundation"
@@ -255,6 +255,17 @@
   "replace": "",
   "caught_by": [
    "lint:stale-ground-press"
+  ]
+ },
+ {
+  "id": "repeated-press-double-jump",
+  "found_by": "JumpReliabilityProbe with forced corrections",
+  "what": "The server landed under a low ceiling while the rider was still repeating the press, and took the repeat for a second jump.",
+  "file": "Source/HorseGame/Foundation/HorseRules.h",
+  "find": "return Current == 0 || Current != Jumped;",
+  "replace": "return Current == 0 || Current != Jumped || true;",
+  "caught_by": [
+   "unit:Foundation"
   ]
  }
 ]

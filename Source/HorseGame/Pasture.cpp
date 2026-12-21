@@ -155,7 +155,8 @@ void AHorseRunner::Jump()
 {
     if (!bClientUpdating)
         if (auto* Move = Cast<URidingMovement>(GetCharacterMovement()))
-            Move->JumpRequest.Press();
+            if (Move->JumpRequest.Press())
+                Move->JumpNumber.Press();
     Super::Jump();
 }
 
@@ -301,8 +302,8 @@ void AHorseRunner::SampleJump(bool bJumpPressed, bool bJumpHeld, float DeltaSeco
     if (bReleaseBufferedJump)
     {
         ForgivenJumpRepeat = FMath::Max(0.f, ForgivenJumpRepeat - DeltaSeconds);
-        if (Active && ForgivenJumpRepeat > 0 && Movement->IsFalling())
-            Super::Jump(); // retransmit the original input, not a fresh request
+        if (Active && ForgivenJumpRepeat > 0)
+            Super::Jump(); // the same press again, so it keeps its number
         else
         {
             StopJumping();
@@ -319,9 +320,9 @@ void AHorseRunner::SampleJump(bool bJumpPressed, bool bJumpHeld, float DeltaSeco
         JumpOnce();
         Movement->bSustainJump = bJumpHeld;
         bReleaseBufferedJump = true;
-        // Repeat forgiven inputs in several predicted moves so a lost packet or
-        // a small server/client landing discrepancy does not erase the jump.
-        ForgivenJumpRepeat = bCoyote || !bJumpPressed ? .1f : 0.f;
+        // Repeat the press in several predicted moves so a lost packet or a
+        // small server/client landing discrepancy does not erase the jump.
+        ForgivenJumpRepeat = horse::JumpNumber::kRepeat;
         JumpInputConsumed.Broadcast(!bJumpPressed, bCoyote);
     }
 }

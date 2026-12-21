@@ -61,10 +61,13 @@ inline bool cameraTeleport(bool teleport, bool correcting)
 struct JumpRequest
 {
     bool Held = false, Pending = false;
-    void Press()
+    // False while the same press is still held.
+    bool Press()
     {
-        Pending |= !Held;
+        const bool fresh = !Held;
+        Pending |= fresh;
         Held = true;
+        return fresh;
     }
     void Release() { Held = Pending = false; }
     bool Save(bool jumpBit)
@@ -72,6 +75,32 @@ struct JumpRequest
         const bool fresh = Pending && jumpBit;
         Pending = false;
         return fresh;
+    }
+};
+
+// An accepted press is repeated for a moment, in case the server missed it or had not landed yet.
+// Every repeat carries the press's number, so however many arrive, one press makes one jump.
+struct JumpNumber
+{
+    static constexpr float kRepeat = .1f;
+    uint8_t Current = 0; // the press in this move; 0 is none
+    uint8_t Jumped = 0;  // the last press that took off
+    void Press() { Current = Current == 255 ? 1 : uint8_t(Current + 1); }
+    bool CanJump() const { return Current == 0 || Current != Jumped; }
+    void TookOff() { Jumped = Current; }
+    // The server has handled the move that carried this press. If its rider is not rising, it
+    // refused the press, so the rider's own repeats may take off with the server's.
+    void Answered(uint8_t press, bool rising)
+    {
+        if (press && press == Jumped && !rising)
+            Jumped = 0;
+    }
+    // Replaying the move that first carried a press decides again whether it took off.
+    void Replay(uint8_t saved, bool fresh)
+    {
+        Current = saved;
+        if (fresh)
+            Jumped = 0;
     }
 };
 

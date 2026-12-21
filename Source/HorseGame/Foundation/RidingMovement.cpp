@@ -18,10 +18,11 @@ public:
     bool bSavedSustainJump = false;
     bool bSavedSustainEligible = false;
     bool bSavedFreshJumpRequest = false;
+    uint8 SavedJumpNumber = 0;
     virtual void Clear() override
     {
         Super::Clear();
-        Inputs = SavedSpinRequest = 0;
+        Inputs = SavedSpinRequest = SavedJumpNumber = 0;
         SavedCoyoteTime = 0;
         SavedSpin = {};
         bSavedSpinEdge = false;
@@ -38,6 +39,7 @@ public:
         bSavedSustainJump = Move->bSustainJump;
         bSavedSustainEligible = Move->bSustainEligible;
         bSavedFreshJumpRequest = Move->JumpRequest.Save(!!(Super::GetCompressedFlags() & FLAG_JumpPressed));
+        SavedJumpNumber = Move->JumpNumber.Current;
         SavedCoyoteTime = Move->bCoyoteSnapshotPending ? Move->CoyoteBeforeJump : Move->CoyoteTimeLeft;
         Move->bCoyoteSnapshotPending = false;
         SavedSpin = {};
@@ -56,6 +58,7 @@ public:
         Super::PrepMoveFor(Character);
         auto* Move = CastChecked<URidingMovement>(Character->GetCharacterMovement());
         Move->bReplayMoveHasFreshJumpRequest = bSavedFreshJumpRequest;
+        Move->JumpNumber.Replay(SavedJumpNumber, bSavedFreshJumpRequest);
         Move->bSustainJump = bSavedSustainJump;
         Move->bSustainEligible = bSavedSustainEligible;
         Move->CoyoteTimeLeft = Move->IsFalling() ? SavedCoyoteTime : 0.f;
@@ -96,6 +99,7 @@ void FRidingNetworkMove::ClientFillNetworkMoveData(const FSavedMove_Character& M
     FCharacterNetworkMoveData::ClientFillNetworkMoveData(Move, Type);
     SpinRequest = static_cast<const FRidingMove&>(Move).SavedSpinRequest;
     bSustainJump = static_cast<const FRidingMove&>(Move).bSavedSustainJump;
+    JumpNumber = CompressedMoveFlags & FSavedMove_Character::FLAG_JumpPressed ? static_cast<const FRidingMove&>(Move).SavedJumpNumber : 0;
 }
 
 bool FRidingNetworkMove::Serialize(UCharacterMovementComponent& Movement, FArchive& Ar,
@@ -109,6 +113,10 @@ bool FRidingNetworkMove::Serialize(UCharacterMovementComponent& Movement, FArchi
         Ar << SpinRequest;
     else if (Ar.IsLoading())
         SpinRequest = 0;
+    if (CompressedMoveFlags & FSavedMove_Character::FLAG_JumpPressed)
+        Ar << JumpNumber;
+    else if (Ar.IsLoading())
+        JumpNumber = 0;
     return bBaseOk && !Ar.IsError();
 }
 
@@ -154,6 +162,7 @@ bool URidingMovement::ClientUpdatePositionAfterServerUpdate()
     const int8 CurrentSteering = Steering;
     const bool CurrentFacing = FaceController;
     const bool CurrentSustain = bSustainJump;
+    const uint8 CurrentJump = JumpNumber.Current;
     if (GetPredictionData_Client_Character()->bUpdatePosition)
         CorrectionReplayObserved.Broadcast();
     const bool Replayed = Super::ClientUpdatePositionAfterServerUpdate();
@@ -161,6 +170,7 @@ bool URidingMovement::ClientUpdatePositionAfterServerUpdate()
     Steering = CurrentSteering;
     FaceController = CurrentFacing;
     bSustainJump = CurrentSustain;
+    JumpNumber.Current = CurrentJump;
     return Replayed;
 }
 
@@ -179,6 +189,13 @@ void URidingMovement::ClientAdjustPosition_Implementation(float TimeStamp, FVect
     // The engine applies the server's mode before marking saved-move replay.
     // That mode change is not itself a physical departure from a ledge.
     TGuardValue<bool> Guard(bApplyingClientAdjustment, true);
+    if (HasPredictionData_Client())
+    {
+        const auto* Data = GetPredictionData_Client_Character();
+        for (int32 I = 0, Last = Data->GetSavedMoveIndex(TimeStamp); I <= Last; ++I)
+            if (Data->SavedMoves[I]->GetCompressedFlags() & FSavedMove_Character::FLAG_JumpPressed)
+                JumpNumber.Answered(static_cast<const FRidingMove*>(Data->SavedMoves[I].Get())->SavedJumpNumber, NewVel.Z > 0);
+    }
     Super::ClientAdjustPosition_Implementation(TimeStamp, NewLoc, NewVel, NewBase, NewBaseBoneName,
                                                bHasBase, bBaseRelativePosition, ServerMovementMode, OptionalRotation);
 }
@@ -198,11 +215,16 @@ void URidingMovement::OnMovementModeChanged(EMovementMode Previous, uint8 Previo
 
 bool URidingMovement::DoJump(bool bReplayingMoves, float DeltaTime)
 {
+    if (!JumpNumber.CanJump())
+        return false;
     const bool WasCoyote = CanUseCoyoteJump();
     const float BeforeJump = CoyoteTimeLeft;
     const bool Jumped = Super::DoJump(bReplayingMoves, DeltaTime);
     if (Jumped)
+    {
+        JumpNumber.TookOff();
         bSustainEligible = true;
+    }
     if (Jumped && WasCoyote)
     {
         if (!bReplayingMoves)
@@ -253,6 +275,7 @@ void URidingMovement::UpdateFromCompressedFlags(uint8 Flags)
         {
             ServerMoveObserved.Broadcast(Data->TimeStamp, Flags);
             bSustainJump = Data->bSustainJump != 0;
+            JumpNumber.Current = Data->JumpNumber;
             if (Data->SpinRequest)
                 ServerSpinMove.Broadcast(Data->SpinRequest);
         }
