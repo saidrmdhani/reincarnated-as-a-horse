@@ -3,6 +3,7 @@
 #include "Foundation/LowPolyMesh.h"
 #include "Engine/SkeletalMesh.h"
 #include "Misc/AutomationTest.h"
+#include <limits>
 
 #if WITH_DEV_AUTOMATION_TESTS
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHorseGazeRules, "HorseGame.HorseGaze.Rules",
@@ -12,8 +13,9 @@ bool FHorseGazeRules::RunTest(const FString& Parameters)
 {
     TestNull(TEXT("An ordinary look"), UHorseGaze::Refusal(40, -10));
     TestNull(TEXT("An extreme look is clamped, not refused"), UHorseGaze::Refusal(170, -90));
-    TestNotNull(TEXT("Not a direction"), UHorseGaze::Refusal(NAN, 0));
-    TestNotNull(TEXT("Not a direction either"), UHorseGaze::Refusal(0, INFINITY));
+    const float NotANumber = std::numeric_limits<float>::quiet_NaN();
+    TestNotNull(TEXT("Not a direction"), UHorseGaze::Refusal(NotANumber, 0));
+    TestNotNull(TEXT("Not a direction either"), UHorseGaze::Refusal(0, std::numeric_limits<float>::infinity()));
 
     const FHorseGazeAim Far = FHorseGazeAim::From({170, -90});
     TestEqual(TEXT("Yaw stops at the arc"), int32(Far.Yaw), int32(horsegaze::kMaxYaw));
@@ -21,7 +23,7 @@ bool FHorseGazeRules::RunTest(const FString& Parameters)
     const FHorseGazeAim Left = FHorseGazeAim::From({-500, 500});
     TestEqual(TEXT("Left stops at the arc"), int32(Left.Yaw), -int32(horsegaze::kMaxYaw));
     TestEqual(TEXT("Up stops at the arc"), int32(Left.Pitch), int32(horsegaze::kMaxPitch));
-    TestTrue(TEXT("Not a direction is straight ahead"), FHorseGazeAim::From({NAN, 3}) == FHorseGazeAim());
+    TestTrue(TEXT("Not a direction is straight ahead"), FHorseGazeAim::From({NotANumber, 3}) == FHorseGazeAim());
     TestEqual(TEXT("Whole degrees"), int32(FHorseGazeAim::From({12.6, 0}).Yaw), 13);
     TestTrue(TEXT("The arc fits the wire"), horsegaze::kMaxYaw <= 127 && -horsegaze::kMinPitch <= 128);
     TestTrue(TEXT("The rider sends often enough to follow a sweep"), UHorseGaze::SendInterval <= .1f);

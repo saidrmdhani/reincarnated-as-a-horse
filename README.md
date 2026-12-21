@@ -10,6 +10,17 @@ Start with [the daily workflow](docs/contributing.md). Read [why we play](docs/v
 
 Use [Art/References](Art/References/README.md) for art direction. The [validation archive](ValidationCaptures/README.md) holds project previews and screenshots for checking changes only.
 
+## Build and play on Windows
+
+Install Unreal Engine 5.9, Visual Studio Build Tools with the C++ toolchain and a Windows SDK, and the .NET Framework 4.8.1 Developer Pack. Close the editor before building. From PowerShell at the repository root, run:
+
+```powershell
+.\Tools\windows.ps1 build
+.\Tools\windows.ps1 play
+```
+
+If Unreal Engine 5.9 has no machine-wide registry entry, set `UE_ROOT` or pass `-EngineRoot` with the path to your trusted installation directory containing `Engine`. The `play` command opens standalone Pine Valley and accepts extra editor flags via `-UnrealArgs`. The multiplayer and verification commands below use Linux.
+
 ## Run local multiplayer
 
 Use the Linux Unreal Engine 5.9 installation. Set `UE_ROOT` if the installation is outside `~/.local/opt/UnrealEngine-5.9.0`. From the repository root, build once and start the dedicated server.

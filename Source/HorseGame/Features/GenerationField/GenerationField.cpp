@@ -198,10 +198,10 @@ void AGenerationField::Rebuild()
         }
     BuiltChecksum = Digest;
     bBuilt = true;
-    const TCHAR* Role = GetNetMode() == NM_Client ? TEXT("client") : TEXT("server");
+    const TCHAR* NetSide = GetNetMode() == NM_Client ? TEXT("client") : TEXT("server");
     UE_LOG(LogTemp, Display, TEXT("GenerationField built seed %u version %u preset %s patches %dx%d checksum %016llx on %s%s"),
            uint32(Field.seed), Field.version, Field.preset == genfield::Preset::Flat ? TEXT("Flat") : TEXT("Hill"),
-           Field.layout.patchesX, Field.layout.patchesY, BuiltChecksum, Role, Layout.Num() ? TEXT(", caller layout") : TEXT(""));
+           Field.layout.patchesX, Field.layout.patchesY, BuiltChecksum, NetSide, Layout.Num() ? TEXT(", caller layout") : TEXT(""));
     for (auto& Callback : TArray<TFunction<void(AGenerationField&)>>(MoveTemp(Waiting)))
         Callback(*this);
 }

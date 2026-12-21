@@ -142,15 +142,15 @@ FVector2D SunAngles(float Hour)
     return FVector2D(Elevation, Azimuth);
 }
 
-float Lightning(double Time, float Storm)
+float Lightning(double Time, float StormStrength)
 {
-    if (Storm < 0.4f)
+    if (StormStrength < 0.4f)
         return 0;
     // One chance in each 9-second slot, more often as the storm peaks. Two soft pulses per strike.
     constexpr double Slot = 9.0;
     const int64 Index = int64(FMath::FloorToDouble(Time / Slot));
     const uint32 H = Hash(uint32(Index * 2654435761u));
-    if ((H & 0xffff) / 65535.f > (Storm - 0.4f) * 1.1f)
+    if ((H & 0xffff) / 65535.f > (StormStrength - 0.4f) * 1.1f)
         return 0;
     const float Offset = 1.f + ((H >> 16) & 0xff) / 255.f * 6.f;
     const float Local = float(Time - Index * Slot) - Offset;

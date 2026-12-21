@@ -76,7 +76,10 @@ public:
     int32 SolidCount() const { return Solids.Num(); }
     int32 Count(biome::Layer Layer) const { return Counts[Layer]; }
 
-    static constexpr float GroundCull = 4200, UnderstoryCull = 3500, TreeCull = 6000, WindEnd = 3000;
+    static constexpr float GroundCull = 4200;
+    static constexpr float UnderstoryCull = 3500;
+    static constexpr float TreeCull = 6000;
+    static constexpr float WindEnd = 3000;
 
 private:
     // Starts planning for the field as it is now, on a background task.
