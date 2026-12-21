@@ -77,6 +77,30 @@ struct FRidingWorld
 constexpr auto RidingFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingAcceleration, "HorseGame.RideNaqeeb.Acceleration", RidingFlags)
+bool FRidingAcceleration::RunTest(const FString&)
+{
+    FRidingWorld Scene;
+    float Previous = 0;
+    for (uint8 Gait = 0; Gait < 4; ++Gait)
+    {
+        Scene.Horse->RequestGait(EHorseGait(Gait));
+        const float Limit = Scene.Move->GetMaxAcceleration();
+        TestTrue(TEXT("Higher gaits accelerate more strongly"), Limit > Previous);
+        TestTrue(TEXT("Acceleration stays within the configured engine maximum"), Limit <= Scene.Move->MaxAcceleration);
+        Previous = Limit;
+        auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
+        const auto Saved = Data->AllocateNewMove();
+        Saved->SetMoveFor(Scene.Horse, .01f, FVector::ForwardVector, *Data);
+        Scene.Horse->RequestGait(EHorseGait::Walk);
+        Scene.Move->UpdateFromCompressedFlags(Saved->GetCompressedFlags());
+        TestEqual(TEXT("Replayed gait restores acceleration"), Scene.Move->GetMaxAcceleration(), Limit);
+    }
+    Scene.Move->SetMovementMode(MOVE_Falling);
+    TestEqual(TEXT("Air control retains the engine acceleration limit"), Scene.Move->GetMaxAcceleration(), Scene.Move->MaxAcceleration);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingGround, "HorseGame.RideNaqeeb.Ground", RidingFlags)
 bool FRidingGround::RunTest(const FString&)
 {

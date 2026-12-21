@@ -10,6 +10,7 @@ class URidingMovement : public UCharacterMovementComponent
     GENERATED_BODY()
 public:
     URidingMovement();
+    virtual float GetMaxAcceleration() const override;
     bool FaceController = false;
     int8 Steering = 0;
     virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;

@@ -36,6 +36,20 @@ URidingMovement::URidingMovement()
     bTickBeforeOwner = false;
 }
 
+float URidingMovement::GetMaxAcceleration() const
+{
+    // Gait is part of each saved move, so prediction and server replay use the
+    // same limit. Leave falling acceleration to the engine's air-control rules.
+    if (!IsMovingOnGround())
+        return Super::GetMaxAcceleration();
+    const auto* Horse = Cast<AHorseRunner>(CharacterOwner);
+    if (!Horse)
+        return Super::GetMaxAcceleration();
+    constexpr float Scale[] = {0.80f, 0.86f, 0.93f, 1.0f};
+    const uint8 Gait = FMath::Min<uint8>(static_cast<uint8>(Horse->Gait), UE_ARRAY_COUNT(Scale) - 1);
+    return Super::GetMaxAcceleration() * Scale[Gait];
+}
+
 FNetworkPredictionData_Client* URidingMovement::GetPredictionData_Client() const
 {
     if (!ClientPredictionData)
