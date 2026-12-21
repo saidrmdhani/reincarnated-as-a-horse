@@ -36,7 +36,7 @@ AHorseRunner* UPaddockFlop::Holder() const { return Puller.Get(); }
 
 void UPaddockFlop::RequestFlop()
 {
-    ServerPose(IsDown() ? EPaddockPosture::Standing : EPaddockPosture::Limp, Paddock::Epoch(*CastChecked<AHorseRunner>(GetOwner())));
+    ServerToggleFlop(Paddock::Epoch(*CastChecked<AHorseRunner>(GetOwner())), IsDown());
 }
 
 void UPaddockFlop::RequestOffer()
@@ -60,6 +60,22 @@ void UPaddockFlop::OnRep_Posture()
     }
     else if (Move->MovementMode == MOVE_None)
         Move->SetMovementMode(MOVE_Falling);
+}
+
+void UPaddockFlop::ServerToggleFlop_Implementation(uint32 Epoch, bool bClientSawDown)
+{
+    auto& Horse = *CastChecked<AHorseRunner>(GetOwner());
+    if (Epoch != Paddock::Epoch(Horse))
+    {
+        // Keep the old recovery guarantee across a reset without letting a queued
+        // pre-reset collapse change the rider's new posture.
+        if (bClientSawDown && IsDown())
+            Stand(Horse);
+        return;
+    }
+    // Reliable taps arrive in order; resolve each against the server's current
+    // state, even when the owner has not received the preceding posture yet.
+    ServerPose_Implementation(IsDown() ? EPaddockPosture::Standing : EPaddockPosture::Limp, Epoch);
 }
 
 void UPaddockFlop::ServerPose_Implementation(EPaddockPosture Wanted, uint32 Epoch)
