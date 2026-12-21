@@ -88,7 +88,7 @@ Run `./Tools/test-unit.sh HorseGame.SpinJump` for the rules and `./Tools/test-se
 
 ## Look around
 
-Hold the right mouse button and move the mouse to turn Naqeeb's head up to 70 degrees either side, 20 up or 30 down. The head turns first, the ears follow and the body keeps its course. Release to ease home. Opening a menu or switching windows also lets go. Friends, including late joiners, see where you are looking. The HorseGaze feature is on by default. See [the gaze guide](Tools/HorseGaze/README.md) for the rules, the server API and the tests.
+Hold the right mouse button and move the mouse to turn Naqeeb's head up to 70 degrees either side, 20 up or 30 down. The head turns first, the ears follow and the body keeps its course. Like Alt, the held button stops the mouse from steering, and the camera swings with the look. Release to ease home. Opening a menu or switching windows also lets go. Friends, including late joiners, see where you are looking. The HorseGaze feature is on by default. See [the gaze guide](Tools/HorseGaze/README.md) for the rules, the server API and the tests.
 
 ## Date grove
 

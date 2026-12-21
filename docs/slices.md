@@ -46,7 +46,7 @@ Check existing bindings before choosing an input. Coordinate new shared bindings
 | W A S D, 1–4, Space | Movement (foundation) |
 | Space, second tap within 0.3 s of a jump | Spin jump (high jump) |
 | C | Ride Naqeeb (camera) |
-| Right mouse button held, mouse movement while held | Horse gaze (look around) |
+| Right mouse button held, mouse movement while held | Horse gaze (look around). The foundation treats it as free look, so the mouse never steers then |
 | H, J, K, L | Horse styles (wardrobe slots) |
 | E, Q, R | Place a rail (place, remove, rotate) |
 | T | Date grove (eat a date) |
