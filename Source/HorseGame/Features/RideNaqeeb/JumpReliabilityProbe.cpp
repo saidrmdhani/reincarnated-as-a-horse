@@ -1,4 +1,5 @@
 #include "Features/RideNaqeeb/JumpReliabilityProbe.h"
+#include "Features/RideNaqeeb/JumpProbeTiming.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SceneComponent.h"
@@ -433,10 +434,10 @@ void UJumpReliabilityProbe::Drive(AHorseRunner& Self, float Delta)
             Key(IE_Released);
             bStarterReleased = true;
         }
-        // The remote owner has the higher test ceiling. Queue on its way down;
-        // the authority/listen host has only a short airborne interval, so use
-        // the first available falling frame after the starter edge instead.
-        const bool Ready = Self.HasAuthority() || !DivergentCeiling() || Move->Velocity.Z <= 0;
+        // Simulated input is sampled next frame. Under forced corrections
+        // waiting for descent can put that sample after the server landing.
+        const bool Ready = riding_probe::queueBufferPress(Self.HasAuthority(), DivergentCeiling(),
+            FParse::Param(FCommandLine::Get(), TEXT("JumpReliabilityCorrections")), Move->Velocity.Z);
         if (bStarterReleased && Move->IsFalling() && Ready)
         {
             Key(IE_Pressed);

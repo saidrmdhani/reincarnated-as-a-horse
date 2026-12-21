@@ -4,6 +4,7 @@
 
 #include "Features/RailFixture/RailRules.h"
 #include "Features/RideNaqeeb/RidingStressRules.h"
+#include "Features/RideNaqeeb/JumpProbeTiming.h"
 #include "Foundation/CommandLine.h"
 #include "Foundation/HorseRules.h"
 #include "Foundation/ProbeRules.h"
@@ -403,4 +404,12 @@ PROPERTY(correctionsPreserveCameraLead, 100)
     const bool teleport = g.chance(.5);
     CHECK(!horse::cameraTeleport(teleport, true));
     CHECK(horse::cameraTeleport(teleport, false) == teleport);
+}
+
+PROPERTY(bufferProbeQueuesBeforeCorrectedLanding, 100)
+{
+    const double rise = g.range(1., 500.);
+    CHECK(riding_probe::queueBufferPress(false, true, true, rise));
+    CHECK(!riding_probe::queueBufferPress(false, true, false, rise));
+    CHECK(riding_probe::queueBufferPress(false, true, false, -rise));
 }
