@@ -5,6 +5,7 @@
 #include "Features/PaddockField/PaddockField.h"
 #include "Features/ConsentingPassengers/ConsentingPassengers.h"
 #include "Features/PaddockFlop/FlopMotion.h"
+#include "Features/PaddockFlop/FlopOrder.h"
 #include "Features/PaddockMouth/PaddockMouth.h"
 #include "Features/PaddockMouth/PaddockControls.h"
 #include "Features/PaddockMouth/PaddockRules.h"
@@ -23,6 +24,7 @@ bool FPaddockPostureState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bO
     uint8 Value = uint8(Posture);
     Ar.SerializeBits(&Value, 3);
     Ar.SerializeIntPacked(Recovery);
+    Ar << Flops;
     if (Ar.IsLoading())
         Posture = EPaddockPosture(Value);
     bOutSuccess = !Ar.IsError();
@@ -121,6 +123,7 @@ void UPaddockFlop::ServerPose_Implementation(EPaddockPosture Wanted, uint32 Reco
         DownAt = Horse.GetActorLocation();
         DownYaw = Horse.GetActorRotation().Yaw;
         Loose = 1;
+        ++Pose.Flops;
     }
     if (Holder())
     {
@@ -246,16 +249,18 @@ void UPaddockFlop::Stand(AHorseRunner& Horse)
         ++Pose.Recovery;
         Horse.ForceNetUpdate();
     }
-    ClientRecovered(Horse.GetActorLocation(), Horse.GetActorRotation().Yaw);
+    ClientRecovered(Horse.GetActorLocation(), Horse.GetActorRotation().Yaw, Pose.Flops);
 }
 
-void UPaddockFlop::ClientRecovered_Implementation(FVector_NetQuantize10 At, float Yaw)
+void UPaddockFlop::ClientRecovered_Implementation(FVector_NetQuantize10 At, float Yaw, uint8 Flops)
 {
     auto& Horse = *CastChecked<AHorseRunner>(GetOwner());
 #if WITH_DEV_AUTOMATION_TESTS
-    if (auto* Probe = Horse.FindComponentByClass<UPaddockFlopRecoveryOrderProbe>(); Probe && Probe->CaptureRecovery(At, Yaw))
+    if (auto* Probe = Horse.FindComponentByClass<UPaddockFlopRecoveryOrderProbe>(); Probe && Probe->CaptureRecovery(At, Yaw, Flops))
         return;
 #endif
+    if (paddockflop::standIsStale(Pose.Flops, Flops))
+        return;
     Horse.SetActorLocationAndRotation(At, FRotator(0, Yaw, 0), false, nullptr, ETeleportType::TeleportPhysics);
 }
 

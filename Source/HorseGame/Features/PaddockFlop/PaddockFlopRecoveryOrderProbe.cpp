@@ -27,12 +27,13 @@ void UPaddockFlopRecoveryOrderProbe::TickComponent(float Delta, ELevelTick Type,
     }
 }
 
-bool UPaddockFlopRecoveryOrderProbe::CaptureRecovery(const FVector& At, float Yaw)
+bool UPaddockFlopRecoveryOrderProbe::CaptureRecovery(const FVector& At, float Yaw, uint8 Flops)
 {
     if (!bArmed || bCaptured)
         return false;
     CapturedAt = At;
     CapturedYaw = Yaw;
+    CapturedFlops = Flops;
     bCaptured = true;
     bArmed = false;
     return true;
@@ -129,7 +130,7 @@ void UPaddockFlopRecoveryOrderProbe::Drive(AHorseRunner& Self, float Delta)
         {
             // Release the actual response after observing the newer authoritative pose.
             // Check immediately, before a later movement tick could hide a rewind.
-            Body->ClientRecovered_Implementation(CapturedAt, CapturedYaw);
+            Body->ClientRecovered_Implementation(CapturedAt, CapturedYaw, CapturedFlops);
             if (FVector::DistSquared2D(Self.GetActorLocation(), Target) > FMath::Square(100.))
                 return Fail(TEXT("delayed stand response rewound the newly down owner"));
             Stage = 4;

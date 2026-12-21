@@ -50,8 +50,10 @@ response on the remote owner, re-flops the rider, moves the server rider and
 waits until the owner sees the new down position. It then delivers the held
 response and checks the position immediately. This controlled delivery exercises
 the dangerous ordering; it is not evidence that real packet loss reproduced it.
-The probe requires a build with `WITH_DEV_AUTOMATION_TESTS` and is expected to
-fail until stale recovery responses are handled. For dedicated and listen cases:
+Each stand response carries the count of the flop it answers, and the owner ignores
+it once a newer flop has replicated. `Tools/check PaddockFlop` checks that rule in
+every delivery order. The probe requires a build with `WITH_DEV_AUTOMATION_TESTS`.
+For dedicated and listen cases:
 
 ```sh
 ./Tools/verify.sh --slice HorseGame.PaddockFlop --no-perf \

@@ -223,5 +223,16 @@
   "caught_by": [
    "unit:Foundation"
   ]
+ },
+ {
+  "id": "flop-late-stand",
+  "found_by": "PaddockFlopRecoveryOrderProbe review",
+  "what": "A stand response that arrived after a newer flop moved the fallen rider back to the old place.",
+  "file": "Source/HorseGame/Features/PaddockFlop/FlopOrder.h",
+  "find": "return std::int8_t(std::uint8_t(seen - answered)) > 0;",
+  "replace": "return std::int8_t(std::uint8_t(seen - answered)) > 0 && false;",
+  "caught_by": [
+   "unit:PaddockFlop"
+  ]
  }
 ]
