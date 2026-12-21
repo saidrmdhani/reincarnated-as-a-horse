@@ -3,6 +3,7 @@
 import argparse
 import csv
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -18,6 +19,72 @@ ROOT = Path(__file__).resolve().parents[2]
 SERVER = ROOT / "Tools/server.sh"
 SCENE = "PaddockField,MeadowLight,MeadowBackdrop,RideNaqeeb"
 TOYS = "PaddockMouth,PaddockExpression,PaddockToys,PaddockFlop"
+
+
+THREAD_TIMINGS = ("GameThreadTime", "RenderThreadTime", "GPUTime", "RHIThreadTime")
+
+
+def read_profile(csv_file):
+    """Read captured frames and optional thread times, all in milliseconds."""
+    csv.field_size_limit(sys.maxsize)
+    with csv_file.open(errors="replace") as log:
+        reader = csv.DictReader(log)
+        keys = {name.strip(): name for name in (reader.fieldnames or [])}
+        if "FrameTime" not in keys:
+            raise RuntimeError("CSV has no FrameTime column")
+        frames, timings = [], []
+        footer_started = footer_complete = False
+        for row in reader:
+            event = row.get("EVENTS")
+            # Unreal CSV may append an exact repeat of the header, followed by a
+            # [HasHeaderRowAtEnd] metadata record. Neither is a gameplay frame.
+            repeated_header = all(row.get(key) == key for key in reader.fieldnames)
+            if not footer_started and repeated_header:
+                footer_started = True
+                continue
+            if event == "[HasHeaderRowAtEnd]" and not row.get(keys["FrameTime"]) and not footer_complete:
+                footer_started = footer_complete = True
+                continue
+            if footer_started:
+                raise RuntimeError(f"unexpected CSV row after footer at line {reader.line_num}")
+            value = row.get(keys["FrameTime"])
+            try:
+                frame = float(value)
+            except (TypeError, ValueError):
+                raise RuntimeError(f"missing or invalid FrameTime at CSV line {reader.line_num}") from None
+            if not math.isfinite(frame) or frame <= 0:
+                raise RuntimeError(f"nonpositive or non-finite FrameTime at CSV line {reader.line_num}")
+            frames.append(frame)
+            sample = {}
+            for name in THREAD_TIMINGS:
+                value = row.get(keys[name]) if name in keys else None
+                try:
+                    sample_ms = float(value)
+                    if math.isfinite(sample_ms) and sample_ms >= 0:
+                        sample[name] = sample_ms
+                except (ValueError, TypeError):
+                    pass
+            timings.append(sample)
+        if footer_started and not footer_complete:
+            raise RuntimeError("incomplete CSV footer")
+    return frames, timings
+
+
+def profile_statistics(frames, timings):
+    """Summarize the slowest contiguous 80 frames and the slowest 1% of frames."""
+    if len(frames) < 80 or len(timings) != len(frames):
+        raise ValueError("expected at least 80 frames with matching timing samples")
+    index = max(range(len(frames) - 79), key=lambda i: sum(frames[i:i + 80]))
+    worst = sum(frames[index:index + 80])
+    ordered = sorted(frames)
+    p99 = ordered[int(.99 * (len(ordered) - 1))]
+    # 1% low is the frame rate over the slowest ceil(1%) frames, not 1000/p99.
+    slow_count = math.ceil(len(frames) * .01)
+    low_fps = 1000 * slow_count / sum(ordered[-slow_count:])
+    window = timings[index:index + 80]
+    thread_means = {name: sum(row[name] for row in window) / 80
+                    for name in THREAD_TIMINGS if all(name in row for row in window)}
+    return worst, p99, low_fps, thread_means
 
 
 def available_port():
@@ -176,22 +243,16 @@ class Session:
         engine = Path(os.getenv("UE_ROOT", Path.home() / ".local/opt/UnrealEngine-5.9.0"))
         path = re.search(r"Writing CSV to file :\s*([^\r\n]+)", self.text["1"])[1].strip()
         csv_file = (engine / "Engine/Binaries/Linux" / path).resolve()
-        csv.field_size_limit(sys.maxsize)
-        frames = []
-        with csv_file.open(errors="replace") as log:
-            reader = csv.DictReader(log)
-            key = next(k for k in reader.fieldnames if k.strip() == "FrameTime")
-            for row in reader:
-                if row.get("EVENTS") in ("EVENTS", "[HasHeaderRowAtEnd]"):
-                    break
-                if row.get(key) and float(row[key]) > 0:
-                    frames.append(float(row[key]))
+        frames, timings = read_profile(csv_file)
         if sum(frames) < 20000 or len(frames) < 80:
             raise RuntimeError("short gameplay sample")
-        worst = max(sum(frames[i:i+80]) for i in range(len(frames) - 79))
-        p99 = sorted(frames)[int(.99 * (len(frames) - 1))]
+        worst, p99, low_fps, thread_means = profile_statistics(frames, timings)
         self.note(f"{csv_file} | 1920x1080, default quality, 4 players, {sum(frames)/1000:.2f}s, "
-                  f"worst 80 frames {worst:.2f} ms, p99 {p99:.2f} ms, max {max(frames):.2f} ms")
+                  f"worst 80 frames {worst:.2f} ms, p99 {p99:.2f} ms, "
+                  f"1% low {low_fps:.1f} FPS, max {max(frames):.2f} ms")
+        if thread_means:
+            report = ", ".join(f"{name} {value:.2f} ms" for name, value in thread_means.items())
+            self.note(f"worst 80-frame window thread means: {report}")
         if worst > 1000:
             raise RuntimeError("below 80 FPS")
 
