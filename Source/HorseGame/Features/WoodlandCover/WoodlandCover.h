@@ -113,6 +113,10 @@ struct Preset
     double understoryCell = 110, deadwoodCell = 360;
     double reedWetness = 0.8;  // Reeds only on wetter ground.
     double clearings = 0.18;   // Share of the ground left open by a low-frequency field.
+    // Groves: a low-frequency field of this wavelength gathers trees into stands covering about
+    // `groveCover` of the ground, thinning the open ground between them by `groveStrength` while
+    // keeping the mean density. Young firs gather at a grove's rim. 0 spreads trees evenly.
+    double groveSize = 0, groveCover = 0.4, groveStrength = 0;
     // Landmark old firs: the open pair flanking the path at the gateway.
     std::vector<Landmark> landmarks = {{650, -1}, {650, 1}};
     std::vector<Circle> gaps = {{1250, 140, 260}, {420, 860, 230}};
@@ -161,7 +165,16 @@ namespace detail
 {
 inline const uint32_t kTrees = genfield::layerId("WoodlandTrees"), kUnder = genfield::layerId("WoodlandUnderstory"),
                       kDead = genfield::layerId("WoodlandDeadwood"), kLandmark = genfield::layerId("WoodlandLandmarks"),
-                      kClearing = genfield::layerId("WoodlandClearing");
+                      kClearing = genfield::layerId("WoodlandClearing"), kGrove = genfield::layerId("WoodlandGrove");
+
+// How deep inside a grove: 0 in the open, 1 at its heart. Two octaves, the second turned.
+inline double grove(const genfield::Field& f, const Preset& p, double x, double y)
+{
+    const double n = 0.62 * genfield::detail::noise(f, kGrove, x, y, p.groveSize) +
+                     0.38 * genfield::detail::noise(f, kGrove ^ 0x5bd1e995u, 0.8 * x - 0.6 * y, 0.6 * x + 0.8 * y, 0.43 * p.groveSize);
+    const double edge = 0.5 + 0.32 * (0.5 - p.groveCover);
+    return genfield::detail::smoothstep(edge - 0.07, edge + 0.07, n);
+}
 
 inline double localU(const genfield::Field& f, double x) { return x - f.layout.originX; }
 // Squared-distance tests: exactly rounded on every platform, unlike std::hypot.
@@ -260,7 +273,14 @@ inline std::vector<Seed> suitable(const genfield::Field& f, const Preset& p, gen
             continue;
         genfield::Random r{genfield::mix(c.id ^ 0x74726565u)};
         const double u = localU(f, c.x);
-        const double density = genfield::detail::lerp(p.openDensity, p.groveDensity, genfield::detail::smoothstep(p.groveFrom, p.groveTo, u));
+        double density = genfield::detail::lerp(p.openDensity, p.groveDensity, genfield::detail::smoothstep(p.groveFrom, p.groveTo, u));
+        double rim = 0;
+        if (p.groveSize > 0 && p.groveStrength > 0)
+        {
+            const double g = grove(f, p, c.x, c.y);
+            density *= genfield::detail::lerp(1 - p.groveStrength, 1 + p.groveStrength * (1 - p.groveCover) / p.groveCover, g);
+            rim = 1 - std::abs(2 * g - 1);
+        }
         if (r.uniform() >= density)
             continue;
         Seed s;
@@ -268,7 +288,7 @@ inline std::vector<Seed> suitable(const genfield::Field& f, const Preset& p, gen
         s.priority = genfield::mix(c.id) >> 1; // Below every landmark.
         // Firs on drier, higher ground; broadleaves on damp ground.
         const double w = c.at.wetness;
-        const double weights[kTreeKinds] = {0.9 * (1.1 - w), 1.2 * (1.1 - w), 0, 0.35 * (1.1 - w), 0.9 * w, 0.7 * w};
+        const double weights[kTreeKinds] = {0.9 * (1.1 - w) * (1 + 2.5 * rim), 1.2 * (1.1 - w), 0, 0.35 * (1.1 - w), 0.9 * w, 0.7 * w};
         double total = 0;
         for (double x : weights)
             total += x;
@@ -362,6 +382,8 @@ inline PatchWoods plan(const genfield::Field& f, const Preset& p, genfield::Patc
     out.patch = patch;
     if (!(p.treeCell >= 50 && p.minSpacing > 0 && p.understoryCell >= 30 && p.deadwoodCell >= 100))
         return out.error = "preset cells must be at least 50, 30 and 100 cm", out;
+    if (!(p.groveSize >= 0 && p.groveCover > 0 && p.groveCover < 1 && p.groveStrength >= 0 && p.groveStrength <= 1))
+        return out.error = "groveSize >= 0, 0 < groveCover < 1 and groveStrength 0–1", out;
     // Trees in this patch and its neighbours, for understory and deadwood near the edge.
     const std::vector<Item> around = detail::treesIn(f, p, patch.x - 1, patch.y - 1, patch.x + 1, patch.y + 1, out.error);
     if (!out.error.empty())

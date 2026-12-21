@@ -43,7 +43,7 @@ namespace biome
 {
 
 // Changing a rule below changes every biome. Bump with it.
-inline constexpr uint32_t kVersion = 1;
+inline constexpr uint32_t kVersion = 2;
 
 enum Layer : uint8_t
 {
@@ -95,6 +95,7 @@ struct Preset
     double grass = 1;           // ×, 0–2. Multiplies the meadow's base grass density (0.9).
     double flowers = 1;         // ×, 0–2. Multiplies the base flower density (0.5).
     double flowerDrift = 0.32;  // share, 0–1. Of the meadow inside a flower drift.
+    double dryPatches = 0.2;    // share, 0–1. Of lush grass sun-cured to the dry colouring, in patches.
     double soilAffinity = 0.3;  // 0–1. How strongly thin soil thins grass and flowers.
     double shadeTolerance = 0.5; // 0–1. Share of grass and flowers kept in full crown shade.
 
@@ -104,11 +105,14 @@ struct Preset
     double boulderShare = 0.3;  // share, 0–1, of level anchors that hold a boulder.
     double slabShare = 0.3;     // share, 0–1, that hold a slab. boulderShare + slabShare <= 1.
     int minGravel = 3, maxGravel = 8; // pieces per cluster, 0–64.
+    double outcropSize = 1100;  // cm, 0 or 300–5000. Wavelength of rocky outcrops; 0 scatters stones evenly.
+    double outcropCover = 0.25; // share, 0.05–0.95, of the ground inside an outcrop.
 
     // Trees, understory and deadwood.
     double trees = 0.1;         // chance, 0–1, that a suitable tree candidate grows.
     double treeSpacing = 400;   // cm, 150–600. No two trunks closer.
     double clearings = 0.35;    // share, 0–0.9, of ground left open by low-frequency clearings.
+    double groves = 0.85;       // 0–1. How strongly trees gather into stands with young firs at the rim; 0 spreads them evenly.
     double broadleaf = 0.4;     // keep fraction, 0–1, of broadleaves. Firs are always kept.
     double treeSoil = 0;        // 0–1. How strongly thin soil thins trees.
     double understory = 0.6;    // keep fraction, 0–1.
@@ -131,7 +135,7 @@ inline Preset pineForest()
     p.name = "PineForest";
     p.grass = 0.7, p.flowers = 0.3, p.flowerDrift = 0.15, p.shadeTolerance = 0.2;
     p.rocks = 0.5, p.boulderShare = 0.35, p.slabShare = 0.15, p.minGravel = 2, p.maxGravel = 6;
-    p.trees = 0.9, p.treeSpacing = 220, p.clearings = 0.1, p.broadleaf = 0.15;
+    p.trees = 0.9, p.treeSpacing = 220, p.clearings = 0.1, p.groves = 0.3, p.broadleaf = 0.15;
     p.understory = 1, p.deadwood = 1;
     return p;
 }
@@ -281,17 +285,21 @@ inline std::string validate(const Preset& p)
     if (!range(p.grass, 0, 2)) return bad("grass", p.grass, "a multiplier of 0–2");
     if (!range(p.flowers, 0, 2)) return bad("flowers", p.flowers, "a multiplier of 0–2");
     if (!range(p.flowerDrift, 0, 1)) return bad("flowerDrift", p.flowerDrift, "a share of 0–1");
+    if (!range(p.dryPatches, 0, 1)) return bad("dryPatches", p.dryPatches, "a share of 0–1");
     if (!range(p.soilAffinity, 0, 1)) return bad("soilAffinity", p.soilAffinity, "0–1");
     if (!range(p.shadeTolerance, 0, 1)) return bad("shadeTolerance", p.shadeTolerance, "0–1");
     if (!range(p.rockSpacing, 100, 2000)) return bad("rockSpacing", p.rockSpacing, "100–2000 cm");
     if (!range(p.rocks, 0, 2)) return bad("rocks", p.rocks, "a multiplier of 0–2");
     if (!range(p.boulderShare, 0, 1)) return bad("boulderShare", p.boulderShare, "a share of 0–1");
     if (!range(p.slabShare, 0, 1 - p.boulderShare)) return bad("slabShare", p.slabShare, "0–1 and at most 1 - boulderShare");
+    if (!(p.outcropSize == 0 || range(p.outcropSize, 300, 5000))) return bad("outcropSize", p.outcropSize, "0 or 300–5000 cm");
+    if (!range(p.outcropCover, 0.05, 0.95)) return bad("outcropCover", p.outcropCover, "a share of 0.05–0.95");
     if (p.minGravel < 0 || p.maxGravel < p.minGravel || p.maxGravel > 64)
         return bad("maxGravel", p.maxGravel, "at least minGravel (>= 0) and at most 64");
     if (!range(p.trees, 0, 1)) return bad("trees", p.trees, "a chance of 0–1");
     if (!range(p.treeSpacing, 150, 600)) return bad("treeSpacing", p.treeSpacing, "150–600 cm");
     if (!range(p.clearings, 0, 0.9)) return bad("clearings", p.clearings, "a share of 0–0.9");
+    if (!range(p.groves, 0, 1)) return bad("groves", p.groves, "0–1");
     if (!range(p.broadleaf, 0, 1)) return bad("broadleaf", p.broadleaf, "a keep fraction of 0–1");
     if (!range(p.treeSoil, 0, 1)) return bad("treeSoil", p.treeSoil, "0–1");
     if (!range(p.understory, 0, 1)) return bad("understory", p.understory, "a keep fraction of 0–1");
@@ -331,6 +339,7 @@ inline meadow::Preset meadowPreset(const Preset& p)
     m.grassDensity = std::min(1.0, 0.9 * p.grass);
     m.flowerDensity = std::min(1.0, 0.5 * p.flowers);
     m.driftCover = p.flowerDrift;
+    m.dryPatches = p.dryPatches;
     m.flowers = p.layers[Flowers] && p.flowers > 0;
     return m;
 }
@@ -343,6 +352,7 @@ inline rocks::Preset rockPreset(const Preset& p)
     r.clusterChance = std::min(1.0, 0.5 * p.rocks);
     r.boulderShare = p.boulderShare, r.slabShare = p.slabShare;
     r.minGravel = p.minGravel, r.maxGravel = p.maxGravel;
+    r.outcropSize = p.outcropSize, r.outcropCover = p.outcropCover;
     return r;
 }
 
@@ -353,6 +363,7 @@ inline woods::Preset woodsPreset(const Preset& p)
     w.openDensity = w.groveDensity = p.trees;
     w.minSpacing = p.treeSpacing;
     w.clearings = p.clearings;
+    w.groveSize = 1600, w.groveCover = 0.35, w.groveStrength = p.groves;
     w.understoryCell = p.understoryCell;
     w.reedWetness = p.reedWetness;
     // The woodland fixture's own landmarks, gaps and protected spots stay in its slice; a preset
@@ -369,6 +380,7 @@ inline constexpr double kCoverClearance = 15; // Non-solid pieces keep this far 
 inline constexpr double kSolidGap = 30;       // Solids from different planners keep this apart.
 inline constexpr double kMaxReach = 260;      // Bounds every footprint's centre-to-edge distance.
 inline constexpr double kMaxCrown = 340;      // Bounds every crown radius.
+inline constexpr double kHoofLine = 120;      // Tall grass turns short this close to an authored route's centre line.
 
 inline double chance(uint64_t id, uint64_t salt) { return genfield::unit(genfield::mix(id ^ salt)); }
 
@@ -517,7 +529,7 @@ inline void addMeadow(const meadow::PatchCover& got, bool dry, uint8_t preset, s
         {
             Piece p;
             p.id = p.group = presetId(i.id, preset);
-            p.source = Source::Meadow, p.kind = uint8_t(k), p.variant = uint8_t(k < meadow::kGrassClumps && dry ? 1 : 0);
+            p.source = Source::Meadow, p.kind = uint8_t(k), p.variant = uint8_t(k < meadow::kGrassClumps && (dry || i.dry) ? 1 : 0);
             p.preset = preset, p.owner = got.patch;
             p.layer = k < meadow::kGrassClumps ? Grass : Flowers;
             p.at = {p.id, i.x, i.y, i.z, i.yaw, {i.scale, i.scale, i.scale}};
@@ -735,6 +747,16 @@ private:
                     return err = "meadow: " + got.error, nullptr;
                 detail::addMeadow(got, p.dryGrass, uint8_t(k), cover);
             }
+            // Keep the hooves' line readable: along the centre of every override that clears solids
+            // (routes, legs, the lineup), arched and seed grass give way to the short clumps.
+            for (detail::Piece& g : cover)
+                if (g.layer == Grass && (g.kind == meadow::ArchedGrass || g.kind == meadow::SeedGrass))
+                    for (const Override& o : r.overrides)
+                        if (o.solids && detail::toSegment(f, o, g.at.x, g.at.y) < detail::kHoofLine)
+                        {
+                            g.kind = g.kind == meadow::ArchedGrass ? uint8_t(meadow::FineGrass) : uint8_t(meadow::BroadGrass);
+                            break;
+                        }
             c.meadow = std::move(cover);
             c.hasMeadow = true;
         }
@@ -788,8 +810,13 @@ private:
             if (detail::chance(p.id, 0x534F494Cull) >= 1 - affinity * (1 - soil))
                 return Soil;
         }
+        // Where an override keeps the ground open for riding, outcrops stay at its edge: loose slabs go
+        // (a flat slab at a start reads as a trap door) and only a few cobbles and pebbles remain.
+        const bool loose = p.layer == Stones && detail::chance(p.id, 0x4C4F4F5345ull) >= (p.kind == rocks::Slab ? 0.0 : 0.35);
         for (const Override& o : r.overrides)
         {
+            if (loose && o.solids && detail::toSegment(f, o, p.at.x, p.at.y) < o.halfWidth)
+                return Overridden;
             const bool applies = p.solid ? o.solids : p.layer == Trees || p.layer == Understory ? o.understory : o.groundCover;
             if (applies && detail::toSegment(f, o, p.at.x, p.at.y) < o.halfWidth + (p.solid ? detail::reach(p.footprint) : 0))
                 return Overridden;

@@ -386,7 +386,10 @@ void transectChangesGradually()
     f.layout.patchesX = 6, f.layout.patchesY = 2;
     const double from = 1000, to = 5000;
     const auto forest = area(f, biome::transect(biome::alpineMeadow(), biome::pineForest(), from, to));
-    const auto dry = area(f, biome::transect(biome::alpineMeadow(), biome::dryGrassland(), from, to));
+    // Without sun-cured patches the meadow end is purely lush, so the share shows the blend alone.
+    biome::Preset meadow = biome::alpineMeadow();
+    meadow.dryPatches = 0;
+    const auto dry = area(f, biome::transect(meadow, biome::dryGrassland(), from, to));
     constexpr int bins = 6;
     double trees[bins] = {}, lush[bins] = {}, dried[bins] = {};
     auto bin = [&](double x) { return std::clamp(int((x - f.layout.originX) / 1000), 0, bins - 1); };

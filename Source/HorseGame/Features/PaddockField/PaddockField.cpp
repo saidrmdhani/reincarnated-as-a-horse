@@ -1,4 +1,5 @@
 #include "Features/PaddockField/PaddockField.h"
+#include "Features/PaddockField/PaddockMotion.h"
 
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -128,6 +129,8 @@ void UPaddockFieldFeature::OnWorldBeginPlay(UWorld& World)
     const auto Ground = PaddockGround();
     BuildPaddockRails(World, Ground.layout);
     World.GetTimerManager().SetTimer(BoundsTimer, this, &UPaddockFieldFeature::GuardBounds, .25f, true);
+    if (World.GetNetMode() != NM_DedicatedServer && FApp::CanEverRender() && !FParse::Param(FCommandLine::Get(), TEXT("PaddockBare")))
+        PaddockMotion::Install(World);
     if (World.GetNetMode() == NM_Client)
         return;
     FActorSpawnParameters Params;

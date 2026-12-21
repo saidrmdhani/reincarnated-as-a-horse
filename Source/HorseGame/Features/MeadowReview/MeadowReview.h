@@ -27,7 +27,7 @@ namespace review
 {
 
 // Changing any number below changes the reviewed scene. Bump with it, so captures name their scene.
-inline constexpr uint32_t kVersion = 1;
+inline constexpr uint32_t kVersion = 2;
 inline constexpr uint64_t kSeed = 70;
 inline constexpr double kHour = 16;
 inline constexpr double kPi = 3.14159265358979323846;

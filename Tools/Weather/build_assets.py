@@ -15,6 +15,7 @@ import unreal as u
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import shading as sh  # noqa: E402
+import motion  # noqa: E402
 
 ROOT = sh.ROOT
 tools = u.AssetToolsHelpers.get_asset_tools()
@@ -43,23 +44,9 @@ def save(asset):
 
 sh.climate(fresh=True)
 
-# Broad cloud shade on the sun. Patches drift with the wind and sit on a layer 60 m up, so they
-# slide across slopes the way real cloud shadows do. Coverage follows the Climate cloud channel.
+# Broad cloud shade on the sun, drifting with the wind (Tools/Weather/motion.py).
 shade = material("CloudShade", material_domain=u.MaterialDomain.MD_LIGHT_FUNCTION)
-pins = sh.climate_pins(shade, -900, 0)
-pins["P"] = sh.node(shade, u.MaterialExpressionWorldPosition, -900, -200)
-sh.wire(shade, sh.custom(shade, sh.LIB + """
-float2 dir = Wind.xy;
-float3 toSun = normalize(Sun.xyz + float3(0, 0, 1e-3));
-float2 onLayer = P.xy + toSun.xy / max(toSun.z, 0.2) * max(6000 - P.z, 0);
-float2 q = onLayer * 0.00011 - dir * Wind.w * 0.045;
-float n = L.F(q) * 0.8 + L.N(q * 3.1 + 9.0) * 0.2;
-float cover = Air.x;
-// Clear skies keep a few rare drifting patches; broken cloud shades about half the valley.
-float threshold = lerp(0.86, 0.3, saturate(cover * 1.15));
-float inside = smoothstep(threshold - 0.08, threshold + 0.1, n);
-return lerp(1.0, 0.3, inside).xxx;
-""", {"P": pins["P"], "Wind": pins["Wind"], "Sun": pins["Sun"], "Air": pins["Air"]}), P.MP_EMISSIVE_COLOR)
+motion.cloud_shade(shade)
 save(shade)
 
 # Precipitation: each quad is one streak or flake. Its pivot, phase and corner come from the UVs.

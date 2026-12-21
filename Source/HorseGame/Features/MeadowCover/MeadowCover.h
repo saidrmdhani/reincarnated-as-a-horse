@@ -44,6 +44,15 @@ struct Preset
     double clumpWeights[kGrassClumps] = {0.38, 0.27, 0.25, 0.10};
     double minScale = 0.75, maxScale = 1.3;
     bool flowers = true;
+    // Grass gathers in drifts: a two-octave field of this wavelength, raised in wet hollows and
+    // lowered on dry crests, thins the gaps by `clumpContrast` and keeps tall clumps in the drifts.
+    // 0 lays grass evenly.
+    double clumpSize = 900;    // cm.
+    double clumpContrast = 0.72; // 0–1.
+    double dryPatches = 0.2;    // Share of a lush meadow sun-cured to the dry colouring, by patch.
+    // Flowers bloom in clusters: elliptical patches on a jittered lattice of this spacing, each mostly
+    // one colour. 0 keeps the plain drift field.
+    double flowerClusterSpacing = 560; // cm.
 };
 
 inline Preset lush() { return {}; }
@@ -69,6 +78,7 @@ struct Instance
     float x = 0, y = 0, z = 0;
     float yaw = 0;   // Degrees about +Z.
     float scale = 1;
+    bool dry = false; // Grass in the dry colouring.
     bool operator==(const Instance&) const = default;
 };
 
@@ -114,6 +124,59 @@ inline Instance place(const genfield::Candidate& c, genfield::Random& r, const P
     return out;
 }
 
+inline constexpr uint32_t kClump = genfield::layerId("MeadowClump"), kSun = genfield::layerId("MeadowSun"),
+                          kCluster = genfield::layerId("MeadowCluster");
+
+// Two octaves of value noise, the second turned by atan(3/4) so the lattice never reads as squares.
+inline double drift(const genfield::Field& f, uint32_t channel, double x, double y, double wavelength)
+{
+    const double a = genfield::detail::noise(f, channel, x, y, wavelength);
+    const double b = genfield::detail::noise(f, channel ^ 0x5bd1e995u, 0.8 * x - 0.6 * y, 0.6 * x + 0.8 * y, 0.41 * wavelength);
+    return 0.62 * a + 0.38 * b;
+}
+
+// How deep inside a grass drift: 0 in a thin patch, 1 at the heart of a drift. Wet hollows gather
+// grass and dry crests shed it.
+inline double grassDrift(const genfield::Field& f, const genfield::Sample& s, const Preset& p, double x, double y)
+{
+    if (!(p.clumpSize > 0))
+        return 1;
+    return genfield::detail::smoothstep(0.34, 0.62, drift(f, kClump, x, y, p.clumpSize) + 0.45 * (s.wetness - 0.5));
+}
+
+// The strongest flower cluster covering (x, y): 0 outside, 1 at a cluster's heart. `white` is the
+// colour of that cluster.
+inline double flowerCluster(const genfield::Field& f, const Preset& p, double x, double y, bool& white)
+{
+    const double size = p.flowerClusterSpacing;
+    const auto ci = int64_t(std::floor(x / size)), cj = int64_t(std::floor(y / size));
+    double best = 0;
+    for (int64_t j = cj - 1; j <= cj + 1; ++j)
+        for (int64_t i = ci - 1; i <= ci + 1; ++i)
+        {
+            genfield::Random r{genfield::key(f, kCluster, i, j)};
+            if (r.uniform() >= std::min(1.0, 1.9 * p.driftCover))
+                continue;
+            const double cx = (double(i) + 0.15 + 0.7 * r.uniform()) * size, cy = (double(j) + 0.15 + 0.7 * r.uniform()) * size;
+            const double radius = size * (0.2 + 0.24 * r.uniform()), aspect = 1.2 + 1.3 * r.uniform();
+            // A unit direction from two draws: cheap, exact and the same everywhere.
+            double ax = r.uniform() - 0.5, ay = r.uniform() - 0.5;
+            const double n = std::sqrt(ax * ax + ay * ay) + 1e-9;
+            ax /= n, ay /= n;
+            const bool w = r.uniform() < 0.55;
+            const double du = (x - cx) * ax + (y - cy) * ay, dv = -(x - cx) * ay + (y - cy) * ax;
+            const double d = std::sqrt(du * du / (aspect * aspect) + dv * dv) / radius;
+            const double in = 1 - genfield::detail::smoothstep(0.3, 1.0, d);
+            if (in > best)
+                best = in, white = w;
+        }
+    return best;
+}
+
+// The sun field's level above which a share of the meadow is sun-cured (measured on the field's
+// two-octave noise and wetness).
+inline double sunThreshold(double share) { return 0.5 + 0.35 * (0.5 - share); }
+
 // Ground suits grass: wetter is denser, steep faces and the path shoulder thin it out.
 inline double suitability(const genfield::Sample& s, const Preset& p)
 {
@@ -130,6 +193,9 @@ inline PatchCover plan(const genfield::Field& f, const Preset& p, genfield::Patc
     out.patch = patch;
     if (!(p.grassSpacing >= 10 && p.flowerSpacing >= 10 && p.driftSize > 0 && p.minScale > 0 && p.maxScale >= p.minScale))
         return out.error = "preset spacing must be at least 10 cm and scales positive", out;
+    if (!(p.clumpSize >= 0 && p.clumpContrast >= 0 && p.clumpContrast <= 1 && p.dryPatches >= 0 && p.dryPatches <= 1 &&
+          (p.flowerClusterSpacing == 0 || p.flowerClusterSpacing >= 100)))
+        return out.error = "clumpSize >= 0, clumpContrast and dryPatches 0–1, flowerClusterSpacing 0 or at least 100 cm", out;
     // Grass. Each candidate's own stream decides whether it grows, its clump, yaw and scale.
     const genfield::Placement grass = genfield::candidates(f, grassLayer(p), patch);
     if (!grass.ok())
@@ -137,10 +203,21 @@ inline PatchCover plan(const genfield::Field& f, const Preset& p, genfield::Patc
     for (const genfield::Candidate& c : grass.items)
     {
         genfield::Random r{genfield::mix(c.id ^ 0x6D656164u)};
-        if (r.uniform() >= p.grassDensity * detail::suitability(c.at, p))
+        const double inDrift = detail::grassDrift(f, c.at, p, c.x, c.y);
+        const double clumping = 1 - p.clumpContrast * (1 - inDrift);
+        if (r.uniform() >= p.grassDensity * detail::suitability(c.at, p) * clumping)
             continue;
-        const uint32_t clump = detail::pick(r, p.clumpWeights, kGrassClumps);
-        out.clumps[clump].push_back(detail::place(c, r, p));
+        // Tall clumps gather in the drifts and stay off the path's shoulder; short ones fill the gaps.
+        const double tall = genfield::detail::lerp(0.35, 1.5, inDrift) * (1 - genfield::detail::smoothstep(0.0, 0.25, c.at.path));
+        const double weights[kGrassClumps] = {p.clumpWeights[FineGrass], p.clumpWeights[ArchedGrass] * tall, p.clumpWeights[BroadGrass],
+                                              p.clumpWeights[SeedGrass] * tall};
+        const uint32_t clump = detail::pick(r, weights, kGrassClumps);
+        Instance i = detail::place(c, r, p);
+        i.scale *= float(genfield::detail::lerp(0.8, 1.15, inDrift));
+        // Sun-cured patches: their own field, drier ground, and a dithered rim.
+        const double sun = detail::drift(f, detail::kSun, c.x, c.y, 1.5 * (p.clumpSize > 0 ? p.clumpSize : 900)) + 0.35 * (0.5 - c.at.wetness);
+        i.dry = p.dry || (p.dryPatches > 0 && sun + 0.06 * (r.uniform() - 0.5) > detail::sunThreshold(p.dryPatches));
+        out.clumps[clump].push_back(i);
     }
     if (!p.flowers)
         return out;
@@ -153,12 +230,24 @@ inline PatchCover plan(const genfield::Field& f, const Preset& p, genfield::Patc
     const uint32_t driftChannel = genfield::layerId("MeadowDrift"), colourChannel = genfield::layerId("MeadowDriftColour");
     for (const genfield::Candidate& c : flowers.items)
     {
-        const double drift = genfield::detail::noise(f, driftChannel, c.x, c.y, p.driftSize);
-        const double inside = genfield::detail::smoothstep(1 - p.driftCover - 0.08, 1 - p.driftCover + 0.08, drift);
         genfield::Random r{genfield::mix(c.id ^ 0x666C6F77u)};
-        if (r.uniform() >= p.flowerDensity * inside * (0.5 + 0.5 * c.at.wetness))
+        double inside = 0;
+        bool white = false;
+        if (p.flowerClusterSpacing > 0)
+        {
+            inside = detail::flowerCluster(f, p, c.x, c.y, white);
+            const double stray = r.uniform(); // A few strays of the other colour mix into each cluster.
+            white = stray < 0.08 ? !white : white;
+        }
+        else
+        {
+            const double drift = genfield::detail::noise(f, driftChannel, c.x, c.y, p.driftSize);
+            inside = genfield::detail::smoothstep(1 - p.driftCover - 0.08, 1 - p.driftCover + 0.08, drift);
+            white = genfield::detail::noise(f, colourChannel, c.x, c.y, p.driftSize * 0.9) < 0.5;
+        }
+        const double bloom = p.flowerClusterSpacing > 0 ? std::min(1.0, 1.5 * inside) * (0.7 + 0.3 * c.at.wetness) : inside * (0.5 + 0.5 * c.at.wetness);
+        if (r.uniform() >= p.flowerDensity * bloom)
             continue;
-        const bool white = genfield::detail::noise(f, colourChannel, c.x, c.y, p.driftSize * 0.9) < 0.5;
         out.clumps[white ? WhiteFlowers : YellowFlowers].push_back(detail::place(c, r, p));
     }
     return out;

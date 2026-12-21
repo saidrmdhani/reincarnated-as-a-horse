@@ -26,7 +26,8 @@ static void lightIsAPureAfternoon()
         CHECK(a.sunElevation < previous && a.sunElevation >= 12 && a.sunElevation <= 48);
         CHECK(std::cos(radians(a.sunAzimuth)) > 0 && std::sin(radians(a.sunAzimuth)) < 0); // ahead and left
         CHECK(a.sunPitch < 0 && std::abs(a.sunYaw - a.sunAzimuth - 180) < 1e-9);
-        CHECK(a.kelvin <= 5600 && a.kelvin >= 4100);
+        CHECK(a.kelvin <= 5200 && a.kelvin >= 3500);
+        CHECK(a.skyIntensity >= 1.2); // Shade is filled, never black.
         previous = a.sunElevation;
         // Wind changes clouds and gusts, never the sun.
         const Light w = afternoon(hour, brisk);
@@ -90,8 +91,9 @@ static void backdropStaysOutside()
 {
     const double sun = afternoon(16).sunAzimuth;
     const auto tris = backdrop(69, sun);
-    size_t pine = 0, gap = 0;
-    double nearest = 1e300;
+    size_t pine = 0, gap = 0, ridge = 0, snow = 0, softFar = 0;
+    double nearest = 1e300, lowPeak = 1e300, highPeak = 0;
+    int bins[72] = {};
     for (const Tri& t : tris)
     {
         for (const auto& p : t.p)
@@ -102,19 +104,41 @@ static void backdropStaysOutside()
         const double ux = t.p[1][0] - t.p[2][0], uy = t.p[1][1] - t.p[2][1], uz = t.p[1][2] - t.p[2][2];
         const double vx = t.p[0][0] - t.p[2][0], vy = t.p[0][1] - t.p[2][1], vz = t.p[0][2] - t.p[2][2];
         const double nx = uy * vz - uz * vy, ny = uz * vx - ux * vz;
-        if (radius < kRidgeRadius + 600)
+        CHECK(t.soften >= 0 && t.soften <= 1);
+        if (radius < kRidgeRadius + kForestDepth + 600)
         {
             ++pine;
             CHECK(nx * -cx + ny * -cy > 0);
             const double az = std::atan2(cy, cx) * 180 / kPi;
             gap += std::abs(az - sun) < 5;
+            bins[std::min(71, int((az + 180) / 5))]++;
+        }
+        else
+        {
+            ++ridge;
+            const double top = std::max({t.p[0][2], t.p[1][2], t.p[2][2]});
+            snow += t.colour.r > 200 && t.colour.b > 200;
+            if (radius > kPeakRadius + 3000)
+                softFar += t.soften > 0.4;
+            if (t.colour.r > 200)
+                lowPeak = std::min(lowPeak, top), highPeak = std::max(highPeak, top);
         }
     }
-    std::printf("backdrop: %zu triangles (%zu pine ridge), nearest vertex %.0f cm from the arena centre line\n", tris.size(), pine, nearest);
+    // The forest is separate stands: several 5-degree sectors around the ring hold no tree at all.
+    int empty = 0;
+    for (int b : bins)
+        empty += b == 0;
+    std::printf("backdrop: %zu triangles (%zu pines, %zu ridge, %zu snow), %d empty forest sectors, snowy peaks %.0f to %.0f cm, "
+                "nearest vertex %.0f cm from the arena centre line\n",
+                tris.size(), pine, ridge, snow, empty, lowPeak, highPeak, nearest);
     CHECK(nearest > kArenaHalf + 300);
     CHECK(gap == 0 && pine > 300);
-    CHECK(tris.size() < 1500);
+    CHECK(empty >= 4 && empty <= 24);
+    CHECK(snow > 40 && softFar > 100);
+    CHECK(highPeak - lowPeak > 2500); // Peaks differ in height.
+    CHECK(tris.size() <= 1100);       // No more than the old ring of cones and teeth.
     CHECK(backdrop(69, sun).size() == tris.size() && backdrop(69, sun)[7].p[0][0] == tris[7].p[0][0]);
+    CHECK(backdrop(70, sun)[7].p[0][0] != tris[7].p[0][0]);
 }
 
 int main()

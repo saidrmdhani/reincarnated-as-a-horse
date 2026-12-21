@@ -10,6 +10,7 @@
 class AGenerationField;
 class UHierarchicalInstancedStaticMeshComponent;
 class UMaterialParameterCollection;
+class UMaterialParameterCollectionInstance;
 class UStaticMesh;
 
 namespace MeadowCoverArt
@@ -18,6 +19,22 @@ namespace MeadowCoverArt
 HORSEGAME_API FString MeshPath(meadow::Clump Clump, bool bDry);
 // -MeadowPreset=Lush|Dry and -MeadowFlowers=0. Cosmetic, so each client reads its own.
 HORSEGAME_API meadow::Preset FromCommandLine(const TCHAR* CommandLine);
+
+// The end of a horse's wake: trails the feet by up to MaxWake and catches up about a second after
+// the horse stops, so trampled grass springs back behind it. Pure, for tests.
+HORSEGAME_API FVector Wake(const FVector& Lag, const FVector& Feet, float DeltaSeconds);
+constexpr float MaxWake = 420;
+
+// Writes the four horses nearest the camera into Pine Valley's Weather collection: Hoof0-3 at their
+// feet and Trail0-3 at the end of each wake. Breeze parts the grass between the two. Every rendering
+// peer derives this from the horses it already sees, so nothing replicates.
+struct HORSEGAME_API FHoofWakes
+{
+    void Write(UWorld& World, UMaterialParameterCollectionInstance& Params, float DeltaSeconds);
+
+private:
+    TMap<TWeakObjectPtr<const AActor>, FVector> Lag;
+};
 } // namespace MeadowCoverArt
 
 // Grass and wildflowers on every patch of the generation field, drawn as one instanced batch per
@@ -46,8 +63,8 @@ private:
     TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> Batches;
 };
 
-// One wind input and the four horses nearest the camera, written to Pine Valley's Weather
-// collection so the Breeze material bends grass. Pine Valley's own motion does this on PineTrail.
+// One wind input and the four horses nearest the camera with their wakes, written to Pine Valley's
+// Weather collection so the Breeze material bends grass. Pine Valley's own motion does this on PineTrail.
 UCLASS()
 class UMeadowWind : public UActorComponent
 {
@@ -58,6 +75,9 @@ public:
 
     UPROPERTY()
     TObjectPtr<UMaterialParameterCollection> Weather;
+
+private:
+    MeadowCoverArt::FHoofWakes Wakes;
 };
 
 // Opt-in: -PastureFeatures=GenerationField,MeadowCover on the server and every client.

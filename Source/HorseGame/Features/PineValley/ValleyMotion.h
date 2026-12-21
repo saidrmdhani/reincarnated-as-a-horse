@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "Features/MeadowCover/MeadowCoverActor.h"
 #include "Foundation/PastureFeature.h"
 #include "ValleyMotion.generated.h"
 
@@ -39,6 +40,9 @@ public:
 
     UPROPERTY()
     TObjectPtr<UMaterialParameterCollection> Weather;
+
+private:
+    MeadowCoverArt::FHoofWakes Wakes;
 };
 
 namespace PineValley

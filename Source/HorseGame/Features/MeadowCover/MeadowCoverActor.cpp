@@ -37,6 +37,48 @@ meadow::Preset MeadowCoverArt::FromCommandLine(const TCHAR* CommandLine)
     return Preset;
 }
 
+FVector MeadowCoverArt::Wake(const FVector& Lag, const FVector& Feet, float DeltaSeconds)
+{
+    const FVector Behind = Lag - Feet;
+    // A teleport or a fresh horse starts with no wake.
+    if (Behind.SizeSquared() > FMath::Square(4 * MaxWake))
+        return Feet;
+    const FVector Eased = Feet + Behind * FMath::Exp(-FMath::Max(DeltaSeconds, 0.f) / 0.45f);
+    return Feet + (Eased - Feet).GetClampedToMaxSize(MaxWake);
+}
+
+void MeadowCoverArt::FHoofWakes::Write(UWorld& World, UMaterialParameterCollectionInstance& Params, float DeltaSeconds)
+{
+    FVector View = FVector::ZeroVector;
+    if (const auto* PC = World.GetFirstPlayerController(); PC && PC->PlayerCameraManager)
+        View = PC->PlayerCameraManager->GetCameraLocation();
+    struct FFoot
+    {
+        FVector At, Tail;
+        double Distance;
+    };
+    TArray<FFoot, TInlineAllocator<16>> Feet;
+    TMap<TWeakObjectPtr<const AActor>, FVector> Next;
+    for (TActorIterator<AHorseRunner> It(&World); It; ++It)
+    {
+        const FVector At = It->GetActorLocation() - FVector(0, 0, It->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+        const FVector* Was = Lag.Find(*It);
+        const FVector Tail = Was ? Wake(*Was, At, DeltaSeconds) : At;
+        Next.Add(*It, Tail);
+        Feet.Add({At, Tail, FVector::DistSquared(At, View)});
+    }
+    Lag = MoveTemp(Next);
+    Feet.Sort([](const FFoot& A, const FFoot& B) { return A.Distance < B.Distance; });
+    for (int32 I = 0; I < 4; ++I)
+    {
+        const bool bAny = I < Feet.Num();
+        Params.SetVectorParameterValue(*FString::Printf(TEXT("Hoof%d"), I),
+                                       bAny ? FLinearColor(Feet[I].At.X, Feet[I].At.Y, Feet[I].At.Z, 1) : FLinearColor(0, 0, -100000, 0));
+        Params.SetVectorParameterValue(*FString::Printf(TEXT("Trail%d"), I),
+                                       bAny ? FLinearColor(Feet[I].Tail.X, Feet[I].Tail.Y, Feet[I].Tail.Z, 1) : FLinearColor(0, 0, -100000, 0));
+    }
+}
+
 AMeadowCover::AMeadowCover()
 {
     bReplicates = false;
@@ -132,19 +174,7 @@ void UMeadowWind::TickComponent(float DeltaTime, ELevelTick TickType, FActorComp
     const float Heading = 1.25f + 0.3f * FMath::Sin(Time * 0.05);
     const float Gust = 0.85f + 0.35f * FMath::Sin(Time * 0.21) + 0.2f * FMath::Sin(Time * 0.53 + 1.3);
     Params->SetVectorParameterValue(TEXT("Wind"), FLinearColor(FMath::Cos(Heading), FMath::Sin(Heading), Gust, 0));
-    FVector View = FVector::ZeroVector;
-    if (const auto* PC = GetWorld()->GetFirstPlayerController(); PC && PC->PlayerCameraManager)
-        View = PC->PlayerCameraManager->GetCameraLocation();
-    TArray<FVector4, TInlineAllocator<16>> Feet;
-    for (TActorIterator<AHorseRunner> It(GetWorld()); It; ++It)
-    {
-        const FVector At = It->GetActorLocation() - FVector(0, 0, It->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-        Feet.Emplace(At.X, At.Y, At.Z, FVector::DistSquared(At, View));
-    }
-    Feet.Sort([](const FVector4& A, const FVector4& B) { return A.W < B.W; });
-    for (int32 I = 0; I < 4; ++I)
-        Params->SetVectorParameterValue(*FString::Printf(TEXT("Hoof%d"), I),
-                                        I < Feet.Num() ? FLinearColor(Feet[I].X, Feet[I].Y, Feet[I].Z, 1) : FLinearColor(0, 0, -100000, 0));
+    Wakes.Write(*GetWorld(), *Params, DeltaTime);
 }
 
 void UMeadowCoverFeature::OnWorldBeginPlay(UWorld& World)

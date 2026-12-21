@@ -1,3 +1,4 @@
+#include "Features/Weather/ClimateDirector.h"
 #include "Features/Weather/HorseWeathering.h"
 #include "Features/Weather/WeatherModel.h"
 #include "Misc/AutomationTest.h"
@@ -108,6 +109,17 @@ bool FWeatherCoat::RunTest(const FString&)
     Dusty.Surface = ESurface::Trail;
     Dusty.Speed = 900;
     TestTrue(TEXT("A dry trail raises dust on the legs"), Ride({}, Dusty, 30).Dust > 0.2f);
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWeatherWindClock, "HorseGame.Weather.WindClockFollowsServerTime",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FWeatherWindClock::RunTest(const FString&)
+{
+    // Two peers joining at different moments agree on where the cloud shadows are.
+    TestEqual(TEXT("Same server time, same clock"), Weather::WindClockAt(812.5, 0.35f), Weather::WindClockAt(812.5, 0.35f));
+    TestTrue(TEXT("Stronger wind runs faster"), Weather::WindClockAt(100, 1) > Weather::WindClockAt(100, 0.35f));
+    const float Clock = Weather::WindClockAt(1e7, 0.35f);
+    TestTrue(TEXT("Wraps within the material's range"), Clock >= 0 && Clock < 3600);
     return true;
 }
 #endif

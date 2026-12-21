@@ -46,9 +46,9 @@ void testPresetIsValidAndRepeatable(const review::Scene& s)
     // Pinned so an unnoticed change to any slice it composes shows up here. When a change is meant,
     // bump review::kVersion and update the value.
     const uint64_t digest = biome::digest(s.solids, s.field.seed);
-    if (digest != 0x1b16afd41e90ec56ull)
+    if (digest != 0xd2980794178ebd07ull)
         std::printf("  solid digest is now %016llx\n", (unsigned long long)digest);
-    check(digest == 0x1b16afd41e90ec56ull, "the reviewed solids match version 1");
+    check(digest == 0xd2980794178ebd07ull, "the reviewed solids match version 2");
     const genfield::Surface g = genfield::build(s.field, genfield::fixtureRegion(s.field));
     check(g.ok(), "the whole field builds in one region");
 }

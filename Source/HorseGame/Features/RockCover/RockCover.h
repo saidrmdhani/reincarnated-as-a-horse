@@ -92,6 +92,12 @@ struct Preset
     double clearance = 45;       // Solid footprints keep this far from the track and keep-out.
     double mossWetness = 0.6;    // Wetter stones grow moss.
     double mineralSize = 900;    // Wavelength of mineral regions, cm.
+    // Outcrops: a low-frequency field of this wavelength gathers anchors into rocky ground covering
+    // about `outcropCover` of the field, where broad shelves (ledges and slabs) crop out even on
+    // gentle slopes. Outside, anchors are rare and hold gravel only. 0 scatters anchors evenly.
+    double outcropSize = 0;      // cm.
+    double outcropCover = 0.3;   // share, 0–1.
+    double outcropStrength = 0.95; // 0–1. How completely the open ground between outcrops empties.
     std::vector<Protect> protect;
 };
 
@@ -126,7 +132,20 @@ struct PatchStones
 
 namespace detail
 {
-inline constexpr uint32_t kAnchors = genfield::layerId("RockAnchors"), kMineral = genfield::layerId("RockMineral");
+inline constexpr uint32_t kAnchors = genfield::layerId("RockAnchors"), kMineral = genfield::layerId("RockMineral"),
+                          kOutcrop = genfield::layerId("RockOutcrop");
+
+// How deep inside an outcrop: 0 in open meadow, 1 at its heart. Two octaves, the second turned so
+// outcrops never line up with the lattice.
+inline double outcrop(const genfield::Field& f, const Preset& p, double x, double y)
+{
+    if (!(p.outcropSize > 0))
+        return 0;
+    const double n = 0.62 * genfield::detail::noise(f, kOutcrop, x, y, p.outcropSize) +
+                     0.38 * genfield::detail::noise(f, kOutcrop ^ 0x5bd1e995u, 0.8 * x - 0.6 * y, 0.6 * x + 0.8 * y, 0.43 * p.outcropSize);
+    const double edge = 0.5 + 0.32 * (0.5 - p.outcropCover); // Measured: the two-octave field's level for that share.
+    return genfield::detail::smoothstep(edge - 0.05, edge + 0.05, n);
+}
 
 // Points around a footprint's edge and centre, grown by `grow` cm.
 inline std::vector<std::pair<double, double>> outline(const Stone& s, double grow)
@@ -169,15 +188,23 @@ inline Anchor anchor(const genfield::Field& f, const Preset& p, const genfield::
     Anchor a{c, false, std::nullopt};
     genfield::Random r{genfield::mix(c.id ^ 0x726F636Bu)}; // Body stream: shape, size, yaw.
     const double slope = 1 - c.at.nz;
-    a.clustered = r.uniform() < std::min(1.0, p.clusterChance * (1 + 8 * slope));
+    const double crop = outcrop(f, p, c.x, c.y);
+    // Keep the mean chance: open ground loses `outcropStrength` of it, outcrops gain what it loses.
+    const double gather = p.outcropSize > 0 ? genfield::detail::lerp(1 - p.outcropStrength, 1 + p.outcropStrength * (1 - p.outcropCover) / p.outcropCover, crop) : 1;
+    a.clustered = r.uniform() < std::min(1.0, p.clusterChance * gather * (1 + 8 * slope));
     const double roll = r.uniform();
     if (!a.clustered)
         return a;
+    if (p.outcropSize > 0 && crop < 0.5)
+        return a; // Gravel only between outcrops.
+    const double ledgeSlope = p.outcropSize > 0 ? genfield::detail::lerp(p.ledgeSlope, 0.3 * p.ledgeSlope, crop) : p.ledgeSlope;
+    // Outcrop hearts favour broad slabs over loose gravel.
+    const double slabShare = p.outcropSize > 0 ? std::min(1 - p.boulderShare, p.slabShare + 0.3 * crop) : p.slabShare;
     Stone s;
     s.cluster = c.id;
     s.id = genfield::mix(c.id ^ 0x4C61726Bu);
     s.x = c.x, s.y = c.y;
-    if (slope > p.ledgeSlope && roll < 0.8)
+    if (slope > ledgeSlope && roll < 0.8)
     {
         s.shape = Ledge;
         const double length = 240 + 160 * r.uniform(), width = 80 + 40 * r.uniform(), height = 55 + 30 * r.uniform();
@@ -192,7 +219,7 @@ inline Anchor anchor(const genfield::Field& f, const Preset& p, const genfield::
         s.yaw = 360 * r.uniform();
         s.footprint = {false, d / 2, 0, 0, s.yaw, h};
     }
-    else if (roll < p.boulderShare + p.slabShare)
+    else if (roll < p.boulderShare + slabShare)
     {
         s.shape = Slab;
         const double length = 80 + 50 * r.uniform(), width = length * (0.55 + 0.25 * r.uniform());
@@ -228,7 +255,7 @@ inline Anchor anchor(const genfield::Field& f, const Preset& p, const genfield::
         {
             Stone t = s;
             t.y = c.y + side * 80 * k;
-            placed = 1 - genfield::sample(f, t.x, t.y).nz > 0.6 * p.ledgeSlope && clear(t);
+            placed = 1 - genfield::sample(f, t.x, t.y).nz > 0.6 * ledgeSlope && clear(t);
             if (placed)
                 s = t;
         }
@@ -276,6 +303,8 @@ inline std::string validate(const Preset& p)
     if (!(p.anchorSpacing >= 100) || !(p.clusterRadius > 0) || p.clusterRadius > p.anchorSpacing * 2 || p.minGravel < 0 ||
         p.maxGravel < p.minGravel || p.maxGravel > 64 || !(p.clearance >= 0))
         return "preset needs anchorSpacing >= 100, 0 < clusterRadius <= 2 anchorSpacing and 0 <= minGravel <= maxGravel <= 64";
+    if (!(p.outcropSize >= 0) || !(p.outcropCover > 0 && p.outcropCover < 1) || !(p.outcropStrength >= 0 && p.outcropStrength <= 1))
+        return "preset needs outcropSize >= 0, 0 < outcropCover < 1 and outcropStrength 0–1";
     return {};
 }
 
@@ -340,7 +369,9 @@ inline PatchStones plan(const genfield::Field& f, const Preset& p, genfield::Pat
             out.stones.push_back(s);
         }
         genfield::Random r{genfield::mix(a.at.id ^ 0x67726176u)}; // Gravel bodies.
-        const int n = p.minGravel + static_cast<int>(r.uniform() * (p.maxGravel - p.minGravel + 1));
+        int n = p.minGravel + static_cast<int>(r.uniform() * (p.maxGravel - p.minGravel + 1));
+        if (p.outcropSize > 0 && !a.large)
+            n = std::max(1, n / 3); // A lone anchor in the open is a few stones, not a field of them.
         for (int k = 0; k < n; ++k)
         {
             Stone s;
