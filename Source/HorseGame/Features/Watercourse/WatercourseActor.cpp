@@ -811,7 +811,10 @@ bool UWatercourseFeature::Fill(genfield::Field& Next)
 void UWatercourseFeature::Applied(AGenerationField& Field)
 {
     bApplyQueued = false;
-    if (!Built || Field.Definition().ground != Built)
+    const genfield::Ground* Outer = Field.Definition().ground.get();
+    if (Outer && Outer != Built.get() && Unwrap)
+        Outer = Unwrap(*Outer); // Another slice wraps the network.
+    if (!Built || Outer != Built.get())
         return; // Built without the network (refused), or replaced since.
     bApplied = true;
     BuiltField = Field.Definition();
@@ -843,6 +846,8 @@ void UWatercourseFeature::Replay(int32 Step)
         return;
     Built->catchUp(State, Request.Season, Step);
     Flow = Built->flowOf(State);
+    if (FlowFilter)
+        FlowFilter(*Built, Flow);
     LocalStateDigest = course::stateDigest(*Built, State);
     if (bServer && Definition)
         Definition->Publish(State.step, LocalStateDigest);

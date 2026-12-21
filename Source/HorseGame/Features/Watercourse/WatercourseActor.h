@@ -205,12 +205,28 @@ public:
     }
     const AWatercourseWater* GetWaterActor() const { return WaterActor; }
 
+    // For a slice that wraps this network's ground in the field (Upheaval, #42). Unwrap returns the
+    // ground a wrapper wraps, so the network still counts as applied under it. The filter edits the
+    // flow every peer shows and answers with after each step (a landslide drying a reach below its
+    // dam); call Refilter when what it does changes. Neither touches the water state or its digest.
+    using FUnwrap = TFunction<const genfield::Ground*(const genfield::Ground&)>;
+    using FFlowFilter = TFunction<void(const course::Ground&, course::Flow&)>;
+    void SetUnwrap(FUnwrap InUnwrap) { Unwrap = MoveTemp(InUnwrap); }
+    void SetFlowFilter(FFlowFilter InFilter) { FlowFilter = MoveTemp(InFilter); }
+    void Refilter()
+    {
+        if (IsReady())
+            Replay(State.step);
+    }
+
 private:
     bool Fill(genfield::Field& Next);
     void Applied(AGenerationField& Field);
     void Replay(int32 Step);
 
     FGenerationFieldSource Previous;
+    FUnwrap Unwrap;
+    FFlowFilter FlowFilter;
     WatercourseArt::FRequest Request;
     bool bHasRequest = false;
     bool bServer = false;
