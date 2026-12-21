@@ -168,10 +168,6 @@ void UJumpReliabilityProbe::MovementChanged(ACharacter* Character, EMovementMode
     UE_LOG(LogTemp, Display, TEXT("JumpReliability %s authority %d local %d at %.3f local %d/%d server %d/%d Z %.2f"),
            Takeoff ? TEXT("takeoff") : TEXT("landing"), int(Character->HasAuthority()), int(Character->IsLocallyControlled()),
            Now, LocalTakeoffs, LocalLandings, ServerTakeoffs, ServerLandings, Character->GetActorLocation().Z);
-    if (Character->HasAuthority() && !Character->IsLocallyControlled())
-        if (const auto* Data = Move->GetCurrentNetworkMoveData())
-            UE_LOG(LogTemp, Display, TEXT("JumpReliability authority move timestamp %.3f flags 0x%02x type %d"),
-                   Data->TimeStamp, uint32(Data->CompressedMoveFlags), int(Data->NetworkMoveType));
 }
 
 void UJumpReliabilityProbe::ServerArmCeiling_Implementation()
