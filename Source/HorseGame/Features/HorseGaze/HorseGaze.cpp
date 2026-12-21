@@ -10,8 +10,6 @@
 namespace
 {
 const FName HorseGazeSlice(TEXT("HorseGaze"));
-// Retry the latest owned look if a request was dropped by the server's budget.
-constexpr float HorseGazeAckSeconds = 1;
 } // namespace
 
 UHorseGazeFeature::UHorseGazeFeature()
@@ -127,20 +125,19 @@ void UHorseGaze::ClientRefused_Implementation(const FString& Reason)
 {
     LastRefusal = Reason;
     ++Refusals;
-    bWaiting = false;
+    Sent.waiting = false;
     UE_LOG(LogTemp, Display, TEXT("HorseGaze server refused the look: %s"), *Reason);
 }
 
 void UHorseGaze::OnRep_Aim()
 {
-    if (bWaiting && Aim.Seq == SentSeq)
-        bWaiting = false;
+    Sent.answer(Aim.Seq);
 }
 
 horsegaze::Aim UHorseGaze::Target() const
 {
     // The rider shows its own look at once while it holds the button or waits for the server.
-    return bHeld || bOwned || bWaiting ? horsegaze::clampAim(Intent) : Aim.ToAim();
+    return bHeld || bOwned || Sent.waiting ? horsegaze::clampAim(Intent) : Aim.ToAim();
 }
 
 void UHorseGaze::TickComponent(float Delta, ELevelTick Type, FActorComponentTickFunction* Tick)
@@ -167,7 +164,7 @@ void UHorseGaze::UpdateIntent(const FHorseGazeInput& Input)
             Intent = Target();
             LastSent = FHorseGazeAim::From(Intent);
         }
-        else if (!bWaiting && Aim != LastSent)
+        else if (!Sent.waiting && Aim != LastSent)
         {
             // The server held a new look while the button was down. Carry on from it.
             Intent = Aim.ToAim();
@@ -186,35 +183,34 @@ void UHorseGaze::ClearLocalControl()
     if (AActor* Previous = InputSource.Get())
         RemoveTickPrerequisiteActor(Previous);
     InputSource.Reset();
-    bHeld = bOwned = bWaiting = false;
+    bHeld = bOwned = Sent.waiting = false;
     Intent = {};
     LastSent = {};
-    SendWait = SentAge = 0;
+    SendWait = 0;
+    Sent.age = 0;
 }
 
 bool UHorseGaze::PrepareRequest(const FHorseGazeInput& Input, float Delta, FHorseGazeAim& Wanted)
 {
     SendWait = FMath::Max(0.f, SendWait - Delta);
-    SentAge += Delta;
+    Sent.age += Delta;
     UpdateIntent(Input);
     Wanted = FHorseGazeAim::From(Intent);
 
     // Retry only the current owned state. A release remains owned until echoed, so a dropped
     // final neutral request cannot leave the server and other players looking sideways forever.
-    const bool bRetry = bWaiting && SentAge >= HorseGazeAckSeconds;
-    if (!bOwned || SendWait > 0 || (Wanted == LastSent && !bRetry))
+    const bool bSameLook = Wanted == LastSent;
+    if (!bOwned || SendWait > 0 || (bSameLook && !Sent.due()))
         return false;
     LastSent = Wanted;
-    SentSeq = uint8(SentSeq + 1);
-    bWaiting = true;
-    SentAge = 0;
+    Sent.send(bSameLook);
     SendWait = SendInterval;
     return true;
 }
 
 void UHorseGaze::FinishRelease(const FHorseGazeAim& Wanted)
 {
-    if (!bHeld && !bWaiting && Wanted == LastSent)
+    if (!bHeld && !Sent.waiting && Wanted == LastSent)
         bOwned = false;
 }
 
@@ -253,10 +249,10 @@ void UHorseGaze::Steer(AHorseRunner& Horse, float Delta)
     FHorseGazeAim Wanted;
     if (PrepareRequest(Input, Delta, Wanted))
     {
-        ServerAim(Wanted.Yaw, Wanted.Pitch, SentSeq);
+        ServerAim(Wanted.Yaw, Wanted.Pitch, Sent.number);
         // A listen server's own horse has its answer already.
-        if (Horse.HasAuthority() && Aim.Seq == SentSeq && Aim == Wanted)
-            bWaiting = false;
+        if (Horse.HasAuthority() && Aim == Wanted)
+            Sent.answer(Aim.Seq);
     }
     FinishRelease(Wanted);
 }

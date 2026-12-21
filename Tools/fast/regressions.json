@@ -234,5 +234,16 @@
   "caught_by": [
    "unit:PaddockFlop"
   ]
+ },
+ {
+  "id": "gaze-late-answer",
+  "found_by": "Multiplayer acknowledgment review",
+  "what": "Every gaze retry took a new number, so on a round trip over a second no answer ever matched and the rider never gave the look back.",
+  "file": "Source/HorseGame/Features/HorseGaze/Gaze.h",
+  "find": "if (!sameLook)",
+  "replace": "if (!sameLook || waiting)",
+  "caught_by": [
+   "unit:HorseGaze"
+  ]
  }
 ]

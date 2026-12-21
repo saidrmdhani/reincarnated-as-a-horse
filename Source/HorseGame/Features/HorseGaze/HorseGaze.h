@@ -138,10 +138,8 @@ private:
     // Rider only.
     horsegaze::Aim Intent;  // where the rider is looking right now
     FHorseGazeAim LastSent; // the rider's own look as last sent, or picked up from a server hold
-    uint8 SentSeq = 0;
-    bool bWaiting = false;  // the server has not answered SentSeq yet
+    horsegaze::Request Sent;
     float SendWait = 0;
-    float SentAge = 0;
     bool bHeld = false;
     bool bOwned = false; // the rider's look, not a server hold, until a release reaches the server
     TWeakObjectPtr<AActor> InputSource;
