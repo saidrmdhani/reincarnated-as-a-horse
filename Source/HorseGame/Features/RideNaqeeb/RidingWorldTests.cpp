@@ -418,6 +418,56 @@ bool FRidingJumpEdgeCorrection::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingRejectedDirectJumpCorrection, "HorseGame.RideNaqeeb.RejectedDirectJumpCorrection", RidingFlags)
+bool FRidingRejectedDirectJumpCorrection::RunTest(const FString&)
+{
+    FRidingWorld Scene;
+    Scene.Move->Activate(true);
+    const FVector Ground = Scene.Horse->GetActorLocation();
+    const uint8 Walking = Scene.Move->PackNetworkMovementMode();
+    Scene.Horse->SetActorLocation(FVector(0, 0, 1000), false, nullptr, ETeleportType::TeleportPhysics);
+    Scene.Move->Velocity.Z = -100;
+    Scene.Move->SetMovementMode(MOVE_Falling);
+    Scene.Move->CoyoteTimeLeft = 0;
+    auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
+
+    // The first move precedes a fresh direct input. The original prediction is
+    // falling outside coyote time, so this press cannot cause local takeoff.
+    const auto BeforePress = Data->AllocateNewMove();
+    BeforePress->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    BeforePress->TimeStamp = 1.f;
+    ACharacter* Character = Scene.Horse;
+    Character->Jump();
+    Character->CheckJumpInput(.01f);
+    if (!TestTrue(TEXT("The fresh direct input was rejected in the original falling prediction"),
+                  Scene.Move->IsFalling() && Scene.Move->Velocity.Z < 0 && !Scene.Move->CanUseCoyoteJump()))
+        return false;
+    const auto FreshPress = Data->AllocateNewMove();
+    FreshPress->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    FreshPress->TimeStamp = 2.f;
+    if (!TestTrue(TEXT("The unacknowledged fresh press really carries the jump bit"),
+                  !!(FreshPress->GetCompressedFlags() & FSavedMove_Character::FLAG_JumpPressed)))
+        return false;
+    Data->SavedMoves.Add(BeforePress);
+    Data->SavedMoves.Add(FreshPress);
+    Character->StopJumping();
+
+    // The authority corrects the time before the press to an eligible grounded
+    // state. The fresh unacknowledged input must be re-evaluated there.
+    Scene.Move->ClientAdjustPosition_Implementation(1.f, Ground, FVector::ZeroVector,
+        static_cast<FMovementBaseInterfaceData*>(nullptr), NAME_None, false, false,
+        Walking, TOptional<FRotator>());
+    if (!TestTrue(TEXT("The real grounded correction retained the fresh press"),
+                  Scene.Move->IsMovingOnGround() && Data->bUpdatePosition &&
+                  Data->SavedMoves.Num() == 1 && Data->SavedMoves[0] == FreshPress))
+        return false;
+    if (!TestTrue(TEXT("The fresh press was actually replayed"), Scene.Move->ClientUpdatePositionAfterServerUpdate()))
+        return false;
+    TestTrue(TEXT("A fresh direct press can jump when the corrected state makes it eligible"),
+             Scene.Move->IsFalling() && Scene.Move->Velocity.Z > 0);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingGround, "HorseGame.RideNaqeeb.Ground", RidingFlags)
 bool FRidingGround::RunTest(const FString&)
 {
