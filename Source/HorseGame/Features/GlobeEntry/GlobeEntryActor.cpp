@@ -3,7 +3,9 @@
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Features/GlobeEntry/GlobeEntryFord.h"
 #include "Features/GroundStreaming/GroundStreamingActor.h"
+#include "Features/StreamFord/StreamFordActor.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
@@ -27,6 +29,10 @@ GlobeEntryArt::FRequest GlobeEntryArt::FromCommandLine(const TCHAR* CommandLine)
     FParse::Value(CommandLine, TEXT("PlanetStep="), Step);
     FParse::Value(CommandLine, TEXT("GlobeRadiusKm="), RadiusKm);
     FParse::Value(CommandLine, TEXT("GlobeRelief="), Relief);
+    Request.bFord = FParse::Param(CommandLine, TEXT("GlobeFord"));
+    const StreamFordArt::FRequest FordOptions = StreamFordArt::FromCommandLine(CommandLine);
+    Request.bFordClosed = FordOptions.bClosed;
+    Request.Flood = FordOptions.Flood;
     S.seed = Seed;
     S.depth = FMath::Clamp(Depth, 1, 5); // Depth 5 holds 10,242 cells; more takes too long to simulate.
     S.step = FMath::Clamp(Step, 0, 2000);
@@ -101,6 +107,10 @@ void AGlobeEntryRegion::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
     DOREPLIFETIME_CONDITION(AGlobeEntryRegion, Edge, COND_InitialOnly);
     DOREPLIFETIME_CONDITION(AGlobeEntryRegion, WorldDigest, COND_InitialOnly);
     DOREPLIFETIME_CONDITION(AGlobeEntryRegion, RegionDigest, COND_InitialOnly);
+    DOREPLIFETIME_CONDITION(AGlobeEntryRegion, bFord, COND_InitialOnly);
+    DOREPLIFETIME_CONDITION(AGlobeEntryRegion, bFordClosed, COND_InitialOnly);
+    DOREPLIFETIME_CONDITION(AGlobeEntryRegion, Flood, COND_InitialOnly);
+    DOREPLIFETIME_CONDITION(AGlobeEntryRegion, FordDigest, COND_InitialOnly);
 }
 
 AGlobeEntryRegion* AGlobeEntryRegion::Find(const UWorld* World)
@@ -130,6 +140,9 @@ void AGlobeEntryRegion::Configure(const GlobeEntryArt::FRequest& Request)
     Step = S.step;
     RadiusMetres = S.scale.radiusMetres;
     Relief = S.scale.reliefScale;
+    bFord = Request.bFord;
+    bFordClosed = Request.bFordClosed;
+    Flood = Request.Flood;
     // The server simulates here, before the actor first replicates, because the region and the
     // digests go out in the initial bunch. That happens once at startup.
     const double Start = FPlatformTime::Seconds();
@@ -150,6 +163,12 @@ void AGlobeEntryRegion::Configure(const GlobeEntryArt::FRequest& Request)
         Cell = Simulated.Region.cell;
         Edge = Simulated.Region.edge;
         RegionDigest = uint64(globeentry::digest(Simulated.Region));
+        if (bFord)
+        {
+            Simulated.Ford = globeentry::buildFord(Simulated.Region, bFordClosed, Flood);
+            if (Simulated.Ford.ground)
+                FordDigest = uint64(stream::digest(*Simulated.Ford.ground));
+        }
     }
     else
     {
@@ -190,12 +209,16 @@ void AGlobeEntryRegion::BeginPlay()
     // that captures only the numbers it needs, then rebuilds the server's region from cell and edge.
     const globeentry::Settings S = MakeSettings();
     const int32 C = Cell, E = Edge;
+    const bool bBuildFord = bFord, bClosed = bFordClosed;
+    const float WaterRise = Flood;
     Simulation = UE::Tasks::Launch(
         UE_SOURCE_LOCATION,
-        [S, C, E] {
+        [S, C, E, bBuildFord, bClosed, WaterRise] {
             FPrepared Out;
             Out.Snap = planetground::simulate(S.seed, S.depth, S.step);
             Out.Region = globeentry::regionAt(Out.Snap, S, C, E);
+            if (bBuildFord && Out.Region.ok())
+                Out.Ford = globeentry::buildFord(Out.Region, bClosed, WaterRise);
             return Out;
         },
         UE::Tasks::ETaskPriority::BackgroundNormal);
@@ -206,6 +229,8 @@ void AGlobeEntryRegion::EndPlay(const EEndPlayReason::Type Reason)
     // Running tasks own copies of what they read; their results are dropped.
     Simulation = {};
     FarBuild = {};
+    if (WaterActor)
+        WaterActor->Destroy();
     Super::EndPlay(Reason);
 }
 
@@ -242,13 +267,29 @@ void AGlobeEntryRegion::Finish(FPrepared Prepared, double Seconds)
                MyWorld, MyRegion, WorldDigest, RegionDigest);
         return Feature->Refuse(TEXT("desync"));
     }
+    const auto& Carved = Prepared.Ford.ground;
+    if (bFord && (!Carved || FordDigest == 0))
+        return Feature->Refuse(FString::Printf(TEXT("ford unavailable: %s"), UTF8_TO_TCHAR(Prepared.Ford.error.c_str())));
+    if (Carved && bClient && uint64(stream::digest(*Carved)) != FordDigest)
+        return Feature->Refuse(TEXT("ford desync"));
+    if (Carved)
+    {
+        UE_LOG(LogTemp, Display, TEXT("GlobeEntry ford: %s, flood %.0f cm, digest %016llx on %s"),
+               Carved->design().fordClosed ? TEXT("closed") : TEXT("open"), Flood, FordDigest, bClient ? TEXT("client") : TEXT("server"));
+        if (Far)
+        {
+            WaterActor = GetWorld()->SpawnActor<AStreamWater>(AStreamWater::StaticClass(), FTransform::Identity);
+            if (WaterActor)
+                WaterActor->Build(Carved, Prepared.Ford.field);
+        }
+    }
     const globeentry::Region& R = Prepared.Region;
     UE_LOG(LogTemp, Display,
            TEXT("GlobeEntry region: cell %d (%.0f m, %.1f C, rain %.3f, %d upstream cells, drains to %d) on the edge from face %d to face %d; ")
                TEXT("starts (%.0f, %.0f, %.0f) and (%.0f, %.0f, %.0f); route x %.0f to %.0f"),
            R.cell, R.elevation, R.temperature, R.rain, R.area, R.down, R.faces.a, R.faces.b, R.starts[0].x, R.starts[0].y, R.starts[0].z,
            R.starts[1].x, R.starts[1].y, R.starts[1].z, R.routeFrom, R.routeTo);
-    Feature->Install(MoveTemp(Prepared.Region));
+    Feature->Install(MoveTemp(Prepared.Region), Carved);
 }
 
 void AGlobeEntryRegion::UpdateFar()
@@ -290,8 +331,11 @@ void AGlobeEntryRegion::UpdateFar()
     const double CX = FMath::RoundToDouble(Viewer.X / GlobeEntryFarSnap) * GlobeEntryFarSnap;
     const double CY = FMath::RoundToDouble(Viewer.Y / GlobeEntryFarSnap) * GlobeEntryFarSnap;
     std::shared_ptr<const globeentry::ChartGround> Ground = Feature->GetRegion().ground;
+    globeentry::FarSpec Spec;
+    if (const stream::Ground* Carved = Feature->GetFord())
+        Spec.sink = FMath::Max(Spec.sink, Ground->broadHeight(0, 0) - Carved->lowestBed() + 250);
     FarBuild = UE::Tasks::Launch(
-        UE_SOURCE_LOCATION, [Ground, CX, CY] { return globeentry::farField(*Ground, CX, CY); }, UE::Tasks::ETaskPriority::BackgroundLow);
+        UE_SOURCE_LOCATION, [Ground, CX, CY, Spec] { return globeentry::farField(*Ground, CX, CY, Spec); }, UE::Tasks::ETaskPriority::BackgroundLow);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -388,7 +432,7 @@ void UGlobeEntryFeature::Initialize(FSubsystemCollectionBase& Collection)
     Source.Field = [this](genfield::Field& Out) {
         if (!IsReady())
             return false;
-        Out = globeentry::fieldFor(Region);
+        Out = StreamField;
         return true;
     };
     Source.Tune = [](streaming::Config& Config) { globeentry::tune(Config); };
@@ -440,15 +484,19 @@ int32 UGlobeEntryFeature::AvailableStart() const
     return Reserved.Find(false);
 }
 
-void UGlobeEntryFeature::Install(globeentry::Region InRegion)
+void UGlobeEntryFeature::Install(globeentry::Region InRegion, std::shared_ptr<const stream::Ground> InFord)
 {
     Region = MoveTemp(InRegion);
+    Ford = MoveTemp(InFord);
+    StreamField = globeentry::fieldWithFord(Region, Ford);
     bRefused = false;
 }
 
 void UGlobeEntryFeature::Refuse(const FString& Why)
 {
     Region = {};
+    Ford.reset();
+    StreamField = {};
     Region.error = TCHAR_TO_UTF8(*Why);
     bRefused = true;
     UE_LOG(LogTemp, Warning, TEXT("GlobeEntry refused on this peer (%s): its ground will not stream"), *Why);
@@ -463,7 +511,7 @@ void UGlobeEntryFeature::LogReadout(const FVector& World) const
     }
     const globeentry::Region& R = Region;
     const planetground::Readout P = R.ground->readout(World.X, World.Y);
-    const genfield::Field Field = globeentry::fieldFor(R);
+    const genfield::Field& Field = StreamField;
     const genfield::Sample S = genfield::sample(Field, World.X, World.Y);
     const streaming::TileKey Key = streaming::tileAt(Field, World.X, World.Y);
     int32 Level = -1;

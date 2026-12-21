@@ -46,6 +46,7 @@ The first rideable region on the planet ([#27](https://github.com/fbal98/reincar
 - **Opt-in.** The feature does nothing without the flag. Entry, Pine Valley, the Planet globe (`-PastureFeatures=Planet`) and the streaming course (`GroundStreaming` alone) are unchanged.
 - **Streaming.** GlobeEntry hands GroundStreaming its field through `UGroundStreamingFeature::SetSource`, a small shared hook. The actor then streams planet ground, unbounded, instead of the course, with the course's budget and 30 resident tiles. Tile collision, blockers, the apply budget, detail levels and saved edits are GroundStreaming's own.
 - **Server flags:** `-PlanetSeed=73 -PlanetDepth=4 -PlanetStep=240` (shared with PlanetGround), `-GlobeRadiusKm=40`, `-GlobeRelief=0.25` and `-GlobeRegion=cell,edge` to force a region. A forced region that fails its checks falls back to the chosen one.
+- **Ford variant.** Add `-GlobeFord` on the server. The ford lies where the pale east–west trail meets the cube-face edge. The river follows the watershed's north or south drainage along the edge. The pale high trail forks from both banks and meets again upstream of the spring. The server also accepts `-StreamClosed` and `-StreamFlood=0..35`. Water above the wading limit closes the ford. Clients receive the choice and validate a digest of the carved terrain and water before streaming.
 - **Replication.** The server simulates at startup and replicates the settings, cell, edge and the digests of its world and region once (`COND_InitialOnly`). Clients simulate on a background task (about 250 ms) and install the region only if both digests match. On a mismatch a client logs `GlobeEntry desync`, its ground never streams and its horse stays in the arena.
 - **Entry.** Horses wait in the Entry arena while the server reserves a regional start and every peer streams its ground. The server moves the horse once it and the owning client both have collision at the start and the space is clear of other horses. A disconnected rider's slot becomes available again. Riders beyond the four regional slots wait in the arena.
 - **Readout.** `GlobeEntry.Readout [X Y]` logs the region (seed, step, cell, edge) and, under your horse, the face, u, v, simulation cell, its downstream cell, elevation, climate, the streamed tile with its detail level and collision, and the field's height and weights.
@@ -61,6 +62,11 @@ build/globe-entry obj build/globe-entry.obj         # route tiles plus far field
 
 ./Tools/test-unit.sh HorseGame.GlobeEntry
 ./Tools/test-server.sh GroundStreaming GlobeEntry GlobeEntryProbe
+
+# Regional ford: one rider wades both ways; one wades out and takes the high trail back.
+EXTRA_ARGS="-GlobeFord -GroundNoSave" ./Tools/test-server.sh GroundStreaming GlobeEntry StreamFordProbe
+# Flooded ford: both riders cross on the high trail in both directions, with zero wades.
+EXTRA_ARGS="-GlobeFord -StreamClosed -StreamFlood=35 -GroundNoSave" ./Tools/test-server.sh GroundStreaming GlobeEntry StreamFordProbe
 ```
 
 ## Tests
@@ -88,8 +94,10 @@ Seed 73, step 240: cell 1479 (353 m, 11.2 °C, 4 upstream cells) on the edge fro
 - **Trail Menu.** Places in the menu are maps, and this is a feature on Entry, so the menu doesn't list it yet (R01).
 - **Developer view.** The readout is a console log. An on-screen tile and height overlay (R21) is still open.
 - **Desync.** The simulation uses platform math, so server and clients must share a platform, as for PlanetGround.
-- **Rendered 80 FPS check.** The two-rider Win64 run at 1920×1080 passed over 59.8 s on an AMD Radeon RX 9070 XT. The slowest 80 frames took 353.3 ms. Linux and the four-rider moving workload still need measurements.
+- **Rendered 80 FPS check.** Two Win64 riders at 1920×1080 on a Radeon RX 9070 XT passed in the plain region and with the ford open. The open ford captured 60.0 s with a slowest 80-frame window of 538.7 ms (148.5 FPS). Linux and the four-rider moving workload still need measurements.
 
 ## Regional route work
 
-The streamed route is the substrate for the valley. The existing [ford and high return trail](../StreamFord/README.md), [pine corridor](../PineCorridor/README.md), [dressed banks](../StreamBanks/README.md), and [repairable bridge](../BridgeSpan/README.md) work on the GenerationField fixture. The next integration is to carry its sampled drainage, clearances, and stream materials onto the GlobeEntry tile lattice. The mill and direction board belong on that composed route so two riders can verify the return without a map pin. See the [issue order and acceptance coverage](../../docs/backlog.md#04---first-rideable-region).
+The [ford and high return trail](../StreamFord/README.md) now share GlobeEntry's collision lattice. Water uses a finite patch layout over the seam. The underlying tiles keep their coordinates, placement identity, and edit journal. The regional ford uses the selected watershed's downstream direction, with a local channel following the seam. Long-distance drainage and the visible old channel after a diversion are separate from this crossing test.
+
+The [pine corridor](../PineCorridor/README.md), [dressed banks](../StreamBanks/README.md), and [repairable bridge](../BridgeSpan/README.md) still use the GenerationField fixture. The mill and direction board belong on the composed regional route so two riders can verify the return without a map pin. See the [issue order and acceptance coverage](../../docs/backlog.md#04---first-rideable-region).

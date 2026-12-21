@@ -127,8 +127,10 @@ AStreamWater::AStreamWater()
     Rings->SetCastShadow(false);
 }
 
-void AStreamWater::Build(const stream::Ground& Ground, const genfield::Field& Field)
+void AStreamWater::Build(std::shared_ptr<const stream::Ground> Ground, const genfield::Field& Field)
 {
+    BuiltGround = MoveTemp(Ground);
+    SetActorTickEnabled(true);
     Water->ClearAllMeshSections();
     UMaterialInterface* Surface = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Features/PineValley/Stream.Stream"));
     if (!Surface)
@@ -137,7 +139,7 @@ void AStreamWater::Build(const stream::Ground& Ground, const genfield::Field& Fi
     for (int32 J = 0; J < Field.layout.patchesY; ++J)
         for (int32 I = 0; I < Field.layout.patchesX; ++I)
         {
-            const std::vector<stream::WaterVertex> Sheet = stream::waterSheet(Ground, genfield::patchRegion(Field, I, J));
+            const std::vector<stream::WaterVertex> Sheet = stream::waterSheet(*BuiltGround, genfield::patchRegion(Field, I, J));
             if (Sheet.empty())
                 continue;
             TArray<FVector> Vertices, Normals;
@@ -163,14 +165,17 @@ void AStreamWater::Build(const stream::Ground& Ground, const genfield::Field& Fi
 void AStreamWater::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    const UStreamFordFeature* Feature = GetWorld()->GetSubsystem<UStreamFordFeature>();
-    if (!Feature || !Feature->IsReady() || !Rings->GetStaticMesh())
+    if (!BuiltGround || !Rings->GetStaticMesh())
         return;
     // A ring at the hooves of each horse moving through the water, about three a second at a trot.
+    const genfield::Layout& L = BuiltGround->layout();
     for (TActorIterator<AHorseRunner> It(GetWorld()); It; ++It)
     {
         const FVector At = It->GetActorLocation();
-        const stream::Water W = Feature->WaterAt(At);
+        if (At.X < L.originX || At.X > L.originX + genfield::detail::width(L) ||
+            At.Y < L.originY || At.Y > L.originY + genfield::detail::depth(L))
+            continue;
+        const stream::Water W = BuiltGround->water(At.X, At.Y);
         float& Time = Beat.FindOrAdd(*It);
         Time += DeltaSeconds;
         if (!W.wet || It->GetVelocity().Size2D() < 40 || Time < 0.33f)
@@ -262,6 +267,8 @@ void UStreamFordFeature::SetRequest(const StreamFordArt::FRequest& InRequest)
     Built.reset();
     BuiltOn = nullptr;
     bApplied = false;
+    if (WaterActor)
+        WaterActor->SetActorTickEnabled(false);
     // If the field already exists it is waiting for this; otherwise its BeginPlay will ask.
     if (AGenerationField* Field = AGenerationField::Find(GetWorld()))
         Field->Refresh();
@@ -296,6 +303,8 @@ bool UStreamFordFeature::Fill(genfield::Field& Next)
     }
     const stream::Design Design = StreamFordArt::DesignFor(Next, Request, bPlanet ? &Planet : nullptr);
     const stream::Built Carved = stream::build(Next, Design);
+    if (WaterActor)
+        WaterActor->SetActorTickEnabled(false);
     BuiltOn = Next.ground.get();
     BuiltLayout = Layout;
     BuiltSeed = Next.seed;
@@ -357,7 +366,7 @@ void UStreamFordFeature::Applied(AGenerationField& Field)
         if (!WaterActor)
             WaterActor = GetWorld()->SpawnActor<AStreamWater>(AStreamWater::StaticClass(), FTransform::Identity);
         if (WaterActor)
-            WaterActor->Build(*Built, Field.Definition());
+            WaterActor->Build(Built, Field.Definition());
     }
 }
 

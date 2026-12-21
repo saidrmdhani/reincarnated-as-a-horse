@@ -3,12 +3,14 @@
 #include "Components/ActorComponent.h"
 #include "CoreMinimal.h"
 #include "Features/GlobeEntry/GlobeEntry.h"
+#include "Features/StreamFord/StreamFord.h"
 #include "Foundation/PastureFeature.h"
 #include "GameFramework/Actor.h"
 #include "Tasks/Task.h"
 #include "GlobeEntryActor.generated.h"
 
 class AHorseRunner;
+class AStreamWater;
 class UProceduralMeshComponent;
 class UMaterialInterface;
 
@@ -22,10 +24,13 @@ struct FRequest
     globeentry::Settings Settings;
     int32 Cell = INDEX_NONE;
     int32 Edge = INDEX_NONE;
+    bool bFord = false;
+    bool bFordClosed = false;
+    float Flood = 0;
 };
 HORSEGAME_API FRequest FromCommandLine(const TCHAR* CommandLine);
 
-// The start a horse in this slot takes: the two checked starts, then pairs queued 5 m behind them.
+// The validated start reserved for this slot, or null if no start is assigned.
 HORSEGAME_API const globeentry::Start* StartFor(const globeentry::Region& Region, int32 Slot);
 } // namespace GlobeEntryArt
 
@@ -69,6 +74,14 @@ private:
     uint64 WorldDigest = 0;
     UPROPERTY(Replicated)
     uint64 RegionDigest = 0;
+    UPROPERTY(Replicated)
+    bool bFord = false;
+    UPROPERTY(Replicated)
+    bool bFordClosed = false;
+    UPROPERTY(Replicated)
+    float Flood = 0;
+    UPROPERTY(Replicated)
+    uint64 FordDigest = 0;
 
     // Client only: the far field around this player's horse, rebuilt on a background task when the
     // horse moves away from its centre. Visual only, no collision.
@@ -77,11 +90,14 @@ private:
 
     UPROPERTY()
     TObjectPtr<UMaterialInterface> Paint = nullptr;
+    UPROPERTY()
+    TObjectPtr<AStreamWater> WaterActor = nullptr;
 
     struct FPrepared
     {
         planetground::Snapshot Snap;
         globeentry::Region Region;
+        stream::Built Ford;
     };
     globeentry::Settings MakeSettings() const;
     void Finish(FPrepared Prepared, double Seconds);
@@ -141,13 +157,14 @@ public:
     virtual void HorseReady(AHorseRunner& Horse) override;
 
     // Called by the region actor on each peer once it holds the region.
-    void Install(globeentry::Region InRegion);
+    void Install(globeentry::Region InRegion, std::shared_ptr<const stream::Ground> InFord);
     // Called instead of Install when this peer's world or region differs from the server's.
     void Refuse(const FString& Why);
 
     bool IsReady() const { return Region.ok() && Region.ground != nullptr; }
     bool IsRefused() const { return bRefused; }
     const globeentry::Region& GetRegion() const { return Region; }
+    const stream::Ground* GetFord() const { return Ford.get(); }
 
     // Server: find a validated start that no live rider has reserved.
     int32 AvailableStart() const;
@@ -157,5 +174,7 @@ public:
 
 private:
     globeentry::Region Region;
+    genfield::Field StreamField;
+    std::shared_ptr<const stream::Ground> Ford;
     bool bRefused = false;
 };

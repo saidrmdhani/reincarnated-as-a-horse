@@ -79,7 +79,7 @@ class HORSEGAME_API AStreamWater : public AActor
     GENERATED_BODY()
 public:
     AStreamWater();
-    void Build(const stream::Ground& Ground, const genfield::Field& Field);
+    void Build(std::shared_ptr<const stream::Ground> Ground, const genfield::Field& Field);
     virtual void Tick(float DeltaSeconds) override;
 
 private:
@@ -96,6 +96,7 @@ private:
     TArray<FRing> Live;
     int32 NextRing = 0;
     TMap<TWeakObjectPtr<AActor>, float> Beat;
+    std::shared_ptr<const stream::Ground> BuiltGround;
 };
 
 // Opt-in: -PastureFeatures=GenerationField,StreamFord (add PlanetGround to carve planet ground)

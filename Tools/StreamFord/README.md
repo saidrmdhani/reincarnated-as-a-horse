@@ -1,6 +1,6 @@
 # StreamFord
 
-A stream with a wadeable ford and a pale trail network, carved into the generation field's ground. It works on the test field and on planet ground. This is the reusable part of #28. Taking riders from the globe onto a regional route belongs to #27.
+A stream with a wadeable ford and a pale trail network, carved into the generation field's ground. It works on the test field and on planet ground. The same ford, water sheet, ripple renderer, and high trail also work on the [streamed GlobeEntry route](../GlobeEntry/README.md#in-the-game).
 
 ![The Hill test field with the authored stream, ford, trails and pine-forest solids](../../ValidationCaptures/StreamFord/stream-ford.jpg)
 

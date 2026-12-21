@@ -4,6 +4,8 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Features/GenerationField/GenerationField.h"
+#include "Features/GlobeEntry/GlobeEntryActor.h"
+#include "Features/GroundStreaming/GroundStreamingActor.h"
 #include "Features/StreamFord/StreamFordActor.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerState.h"
@@ -21,15 +23,41 @@ AHorseRunner* StreamFordProbePeer(UWorld* World, const AHorseRunner& Self)
 
 constexpr double StreamProbeApproach = 700; // From the ford along the main trail, each side.
 constexpr double StreamProbeReach = 55;    // A waypoint counts as reached within this distance.
+
+struct FStreamProbeSurface
+{
+    const genfield::Field* Field = nullptr;
+    const stream::Ground* Water = nullptr;
+    const streaming::Streamer* Tiles = nullptr;
+};
+
+FStreamProbeSurface StreamProbeSurface(UWorld& World, const AHorseRunner& Horse)
+{
+    if (const auto* Region = World.GetSubsystem<UGlobeEntryFeature>())
+    {
+        const auto* Rider = Horse.FindComponentByClass<UGlobeEntryRider>();
+        const auto* Ground = AGroundStreaming::Find(&World);
+        const auto* Tiles = Ground ? Ground->Streamer() : nullptr;
+        if (Rider && Rider->HasArrived() && Tiles && Region->GetFord())
+            return {&Tiles->field(), Region->GetFord(), Tiles};
+        return {};
+    }
+    const auto* Field = AGenerationField::Find(&World);
+    const auto* Feature = World.GetSubsystem<UStreamFordFeature>();
+    if (Field && Field->IsBuilt() && Feature && Feature->IsReady() && Feature->DigestMatches())
+        return {&Field->Definition(), Feature->GetStream(), nullptr};
+    return {};
+}
 } // namespace
 
-void UStreamFordProbe::Plan(const UStreamFordFeature& Stream, bool bFirst, bool bClosed)
+void UStreamFordProbe::Plan(const stream::Ground& G, bool bFirst, bool bRegional)
 {
-    const stream::Ground& G = *Stream.GetStream();
     // Keep separate lanes for the riders, including where the first rider
     // stops at the end of the return trip and the other comes round the spring.
     const double Lane = bFirst ? 70 : -70;
-    const FVector2D Across(G.acrossX(), G.acrossY());
+    // Regional riders always enter from -X; the stream's orientation depends on drainage.
+    const bool bNearIsPositive = bRegional && G.acrossX() < 0;
+    const FVector2D Across = FVector2D(G.acrossX(), G.acrossY()) * (bNearIsPositive ? -1 : 1);
     const FVector2D Ford = FVector2D(G.fordX(), G.fordY()) + FVector2D(G.downX(), G.downY()) * Lane;
     const double R = G.design().routeOffset();
     auto Add = [&](const FVector2D& P, bool bRaised) {
@@ -51,13 +79,13 @@ void UStreamFordProbe::Plan(const UStreamFordFeature& Stream, bool bFirst, bool 
     };
     const FVector2D Near = Ford - Across * StreamProbeApproach, Far = Ford + Across * StreamProbeApproach;
     Add(Near, false);
-    if (bClosed)
+    if (G.design().fordClosed)
     {
         Add(Ford - Across * R, false);
-        Raised(false);
+        Raised(bNearIsPositive);
         Add(Far, true);
         Add(Ford + Across * R, false);
-        Raised(true);
+        Raised(!bNearIsPositive);
         Add(Near, true);
     }
     else
@@ -68,24 +96,36 @@ void UStreamFordProbe::Plan(const UStreamFordFeature& Stream, bool bFirst, bool 
         else
         {
             Add(Ford + Across * R, false);
-            Raised(true);
+            Raised(!bNearIsPositive);
             Add(Near, true);
         }
     }
 }
 
-bool UStreamFordProbe::Track(const AGenerationField& Field, AHorseRunner& Horse, double SinkLimit, double FloatLimit)
+bool UStreamFordProbe::Track(const genfield::Field& Field, const streaming::Streamer* Tiles,
+                            AHorseRunner& Horse, double SinkLimit, double FloatLimit)
 {
     const FVector At = Horse.GetActorLocation();
     if (Horse.GetCharacterMovement()->IsFalling())
         return true;
     const double Bottom = At.Z - Horse.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-    const double Gap = Bottom - Field.SurfaceZ(At);
-    const genfield::Layout& L = Field.Definition().layout;
+    const genfield::Layout& L = Field.layout;
     const bool bOnField = At.X > L.originX && At.X < L.originX + L.patchesX * L.patchSize && At.Y > L.originY &&
                           At.Y < L.originY + L.patchesY * L.patchSize;
-    if (!bOnField)
+    if (!Tiles && !bOnField)
         return true;
+    if (Tiles)
+    {
+        const auto* Tile = Tiles->tile(streaming::tileAt(Field, At.X, At.Y));
+        if (!Tile || !Tile->hasCollision)
+        {
+            if (!Horse.IsLocallyControlled())
+                return true; // The other rider can move before this peer installs the remote tile.
+            Fail(FString::Printf(TEXT("%s is standing on a tile without streamed collision at %s"), *Horse.GetName(), *At.ToCompactString()));
+            return false;
+        }
+    }
+    const double Gap = Bottom - genfield::surfaceHeight(Field, At.X, At.Y);
     LowestGap = FMath::Min(LowestGap, Gap);
     HighestGap = FMath::Max(HighestGap, Gap);
     if (Gap < SinkLimit || Gap > FloatLimit)
@@ -97,38 +137,47 @@ bool UStreamFordProbe::Track(const AGenerationField& Field, AHorseRunner& Horse,
     return true;
 }
 
+void UStreamFordProbe::RecordCrossing(const stream::Ground& G, const FVector& At, bool bWet)
+{
+    const double X = At.X - G.fordX(), Y = At.Y - G.fordY();
+    const double Side = X * G.acrossX() + Y * G.acrossY();
+    const double Along = X * G.downX() + Y * G.downY();
+    if (PreviousSide != 0 && FMath::Sign(Side) != FMath::Sign(PreviousSide))
+    {
+        if (bWet)
+            ++Wades;
+        else if (Along < -G.design().fordDistance)
+            ++DryCrossings;
+    }
+    PreviousSide = Side;
+}
+
 void UStreamFordProbe::Drive(AHorseRunner& Self, float DeltaTime)
 {
-    AGenerationField* Field = AGenerationField::Find(GetWorld());
-    const UStreamFordFeature* Stream = GetWorld()->GetSubsystem<UStreamFordFeature>();
     AHorseRunner* Peer = StreamFordProbePeer(GetWorld(), Self);
-    if (!Field || !Field->IsBuilt() || !Stream || !Stream->IsReady() || !Peer)
+    const FStreamProbeSurface Surface = StreamProbeSurface(*GetWorld(), Self);
+    if (!Surface.Field || !Surface.Water || !Peer)
     {
         if (Elapsed > 40)
-            Fail(TEXT("the generation field never built with the stream (is -FieldPatches at least 3x2?)"));
+            Fail(TEXT("the rider never reached a ford with matching terrain and water"));
         return;
     }
-    if (!Stream->DigestMatches())
-    {
-        if (Elapsed > 40)
-            Fail(TEXT("this client's water and ground never matched the server's digest"));
-        return;
-    }
+    const stream::Ground& G = *Surface.Water;
+    const bool bRegional = Surface.Tiles != nullptr;
     if (Next == INDEX_NONE)
     {
         const APlayerState* Mine = Self.GetPlayerState();
         const APlayerState* Theirs = Peer->GetPlayerState();
         if (!Mine || !Theirs)
             return;
-        Plan(*Stream, Mine->GetPlayerId() < Theirs->GetPlayerId(), Stream->GetStream()->design().fordClosed);
+        Plan(G, Mine->GetPlayerId() < Theirs->GetPlayerId(), bRegional);
         Next = 0;
         Self.RequestGait(EHorseGait::Trot);
     }
-    if (!Track(*Field, Self, -4, 16))
+    if (!Track(*Surface.Field, Surface.Tiles, Self, -4, 16))
         return;
-    const stream::Ground& G = *Stream->GetStream();
     const FVector At = Self.GetActorLocation();
-    const stream::Water W = Stream->WaterAt(At);
+    const stream::Water W = G.water(At.X, At.Y);
     if (Next < Route.Num() && RouteRaised[Next] && W.wet)
         return Fail(FString::Printf(TEXT("on the raised route but in %.1f cm of water at (%.0f, %.0f)"), W.depth, At.X, At.Y));
     if (W.wet)
@@ -140,10 +189,8 @@ void UStreamFordProbe::Drive(AHorseRunner& Self, float DeltaTime)
             return Fail(FString::Printf(TEXT("waded %.1f cm deep, beyond the %.0f cm limit"), W.depth, G.design().wadeLimit));
     }
     // A wade counts when the horse crosses the channel's centre line while in the water.
-    const double Side = (At.X - G.fordX()) * G.acrossX() + (At.Y - G.fordY()) * G.acrossY();
-    if (W.wet && PreviousSide != 0 && FMath::Sign(Side) != FMath::Sign(PreviousSide))
-        ++Wades;
-    PreviousSide = Side;
+    if (Next < Route.Num())
+        RecordCrossing(G, At, W.wet);
     if (Next < Route.Num())
     {
         const FVector2D To = Route[Next];
@@ -160,20 +207,34 @@ void UStreamFordProbe::Drive(AHorseRunner& Self, float DeltaTime)
         const APlayerState* Theirs = Peer->GetPlayerState();
         const bool bFirst = Mine && Theirs && Mine->GetPlayerId() < Theirs->GetPlayerId();
         const int32 WadesWanted = bClosed ? 0 : bFirst ? 2 : 1;
+        const int32 DryWanted = bClosed ? 2 : bFirst ? 0 : 1;
         if (Wades != WadesWanted)
             return Fail(FString::Printf(TEXT("finished the route with %d wades through the ford, expected %d"), Wades, WadesWanted));
-        return Pass(FString::Printf(TEXT("%s: %d wades, deepest %.1f cm (limit %.0f); footing %.1f to %.1f cm; digest matches the server"),
-                                    bClosed ? TEXT("raised route both ways, ford closed") : bFirst ? TEXT("ford out and back") : TEXT("ford out, raised route home"),
-                                    Wades, DeepestWade, G.design().wadeLimit, LowestGap, HighestGap));
+        if (bRegional)
+        {
+            if (DryCrossings != DryWanted)
+                return Fail(FString::Printf(TEXT("finished with %d dry high-trail crossings, expected %d"), DryCrossings, DryWanted));
+            const UStreamFordProbe* Watcher = Peer->FindComponentByClass<UStreamFordProbe>();
+            if (!Watcher || Watcher->Wades < (bClosed ? 0 : bFirst ? 1 : 2) || Watcher->DryCrossings < (bClosed ? 2 : bFirst ? 1 : 0))
+            {
+                if (Elapsed > 85)
+                    Fail(TEXT("the peer's streamed crossings were not observed"));
+                return;
+            }
+        }
+        return Pass(FString::Printf(TEXT("%s: %d wades, %d dry high-trail crossings, deepest %.1f cm (limit %.0f); footing %.1f to %.1f cm; digest matches the server"),
+                                   bClosed ? TEXT("raised route both ways, ford closed") : bFirst ? TEXT("ford out and back") : TEXT("ford out, raised route home"),
+                                   Wades, DryCrossings, DeepestWade, G.design().wadeLimit, LowestGap, HighestGap));
     }
-    if (Elapsed > 60)
+    if (Elapsed > (bRegional ? 85 : 60))
         Fail(FString::Printf(TEXT("waypoint %d of %d at %s after %.0f s"), Next, Route.Num(), *At.ToCompactString(), Elapsed));
 }
 
 void UStreamFordProbe::Watch(AHorseRunner& Peer, float DeltaTime)
 {
-    const AGenerationField* Field = AGenerationField::Find(GetWorld());
-    const UStreamFordFeature* Stream = GetWorld()->GetSubsystem<UStreamFordFeature>();
-    if (Field && Field->IsBuilt() && Stream && Stream->IsReady())
-        Track(*Field, Peer, -15, 40); // Remote horses are interpolated: looser bounds.
+    const FStreamProbeSurface Surface = StreamProbeSurface(*GetWorld(), Peer);
+    if (!Surface.Field || !Track(*Surface.Field, Surface.Tiles, Peer, -15, 40))
+        return;
+    const FVector At = Peer.GetActorLocation();
+    RecordCrossing(*Surface.Water, At, Surface.Water->water(At.X, At.Y).wet);
 }

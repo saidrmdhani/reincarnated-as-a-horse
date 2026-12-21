@@ -1,4 +1,5 @@
 #include "Features/GlobeEntry/GlobeEntryActor.h"
+#include "Features/GlobeEntry/GlobeEntryFord.h"
 #include "Features/GroundStreaming/GroundStreamingActor.h"
 #include "Misc/AutomationTest.h"
 
@@ -181,6 +182,61 @@ bool FGlobeEntryFlags::RunTest(const FString& Parameters)
     TestEqual(TEXT("Forced cell"), Set.Cell, 12);
     TestEqual(TEXT("Forced edge"), Set.Edge, 5);
     TestTrue(TEXT("Parsed settings are valid"), globeentry::validate(Set.Settings).empty());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGlobeEntryFordSurface, "HorseGame.GlobeEntry.FordAndHighTrail",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FGlobeEntryFordSurface::RunTest(const FString& Parameters)
+{
+    const globeentry::Region& Region = GlobeEntryTestWorld(73).Region;
+    if (!TestTrue(TEXT("Region"), Region.ok()))
+        return false;
+    const stream::Built Open = globeentry::buildFord(Region, false, 0);
+    const stream::Built Closed = globeentry::buildFord(Region, true, stream::kFloodMax);
+    if (!TestTrue(UTF8_TO_TCHAR(Open.error.c_str()), Open.ok()) || !TestTrue(UTF8_TO_TCHAR(Closed.error.c_str()), Closed.ok()))
+        return false;
+
+    const genfield::Field Original = globeentry::fieldFor(Region);
+    const genfield::Field Field = globeentry::fieldWithFord(Region, Open.ground);
+    const genfield::Field Flooded = globeentry::fieldWithFord(Region, Closed.ground);
+    TestEqual(TEXT("Flooding preserves edit identity"), Field.seed, Flooded.seed);
+    TestEqual(TEXT("Carving preserves the region's edit identity"), Field.seed, Original.seed);
+    TestTrue(TEXT("The ford is on the face boundary"),
+             FMath::IsNearlyZero(Open.ground->fordX()) && FMath::IsNearlyZero(Open.ground->fordY()));
+    const stream::Water Wade = Open.ground->water(0, 0), Flood = Closed.ground->water(0, 0);
+    TestTrue(TEXT("Normal ford is wet and shallow"), Wade.wet && Wade.depth < Open.ground->design().wadeLimit);
+    TestTrue(TEXT("Closed ford is too deep to wade"), Flood.wet && Flood.depth > Closed.ground->design().wadeLimit);
+    for (const auto& P : Closed.ground->raisedRoute())
+    {
+        const stream::Water W = Closed.ground->water(P.x, P.y);
+        if (W.wet || genfield::sample(Flooded, P.x, P.y).nz < globeentry::kMinWalkNz)
+            return TestTrue(TEXT("High trail stays dry and walkable at full flood"), false);
+    }
+    for (const globeentry::Start& Start : Region.starts)
+        TestEqual(TEXT("The ford leaves the regional starts untouched"), genfield::surfaceHeight(Field, Start.x, Start.y), Start.z);
+    TestTrue(TEXT("The pale route continues past the water patch"), genfield::sample(Field, 3000, 0).path >= 0.9);
+
+    const streaming::TileKey WaterOrigin = streaming::tileAt(Open.field, 0, 0);
+    for (int64 Y : {-1, 0})
+    {
+        const auto Left = GlobeEntryEdgePoints(streaming::visualMesh(Field, {-1, Y}, 0));
+        const auto Right = GlobeEntryEdgePoints(streaming::visualMesh(Field, {0, Y}, streaming::kMaxLevel));
+        TestEqual(TEXT("Carved tiles share every mixed-detail vertex at the face edge"),
+                  Left.Difference(Right).Num() + Right.Difference(Left).Num(), 0);
+        auto WaterEdge = [&](int64 X) {
+            TSet<FVector2f> Edge;
+            const auto Patch = genfield::patchRegion(Open.field, WaterOrigin.x + X, WaterOrigin.y + Y);
+            for (const auto& Vertex : stream::waterSheet(*Open.ground, Patch))
+                if (Vertex.x == 0 && Vertex.depth > 0.5)
+                    Edge.Add(FVector2f(Vertex.y, Vertex.z));
+            return Edge;
+        };
+        const auto LeftWater = WaterEdge(-1), RightWater = WaterEdge(0);
+        TestTrue(TEXT("Water reaches the face edge"), LeftWater.Num() > 0);
+        TestEqual(TEXT("The water sheets share the same seam"), LeftWater.Difference(RightWater).Num() + RightWater.Difference(LeftWater).Num(), 0);
+    }
     return true;
 }
 
