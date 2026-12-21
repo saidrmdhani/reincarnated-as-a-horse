@@ -3,6 +3,7 @@
 #include "horsetest.h"
 
 #include "Features/RailFixture/RailRules.h"
+#include "Features/RideNaqeeb/RidingStressRules.h"
 #include "Foundation/CommandLine.h"
 #include "Foundation/HorseRules.h"
 #include "Foundation/ProbeRules.h"
@@ -379,4 +380,13 @@ PROPERTY(onlyFirstSavedMoveOfJumpHoldCanReplay, 500)
         request.Release();
         CHECK(!request.Save(true));
     }
+}
+
+PROPERTY(gallopCameraTracksProjectedTravel, 200)
+{
+    const double angle = g.range(-1.5, 1.5);
+    const double projection = std::sin(angle);
+    CHECK(riding_probe::gallopLead(projection, true) == 0.);
+    CHECK(std::abs(riding_probe::gallopLead(projection, false) - 60. * projection) < 1.e-6);
+    CHECK(std::abs(riding_probe::gallopLead(std::sin(16. * 3.14159265 / 180.), false) - 16.54) < .02);
 }

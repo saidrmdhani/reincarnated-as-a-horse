@@ -179,5 +179,16 @@
   "caught_by": [
    "unit:Foundation"
   ]
+ },
+ {
+  "id": "riding-camera-anchor",
+  "found_by": "RidingStressProbe",
+  "what": "The gallop anchor ignored the chase camera lead and reported a 16.5 cm error.",
+  "file": "Source/HorseGame/Features/RideNaqeeb/RidingStressRules.h",
+  "find": "return reducedMotion ? 0. : 60. * travelOnScreenAxis;",
+  "replace": "return reducedMotion ? 0. : 0. * travelOnScreenAxis;",
+  "caught_by": [
+   "unit:Foundation"
+  ]
  }
 ]
