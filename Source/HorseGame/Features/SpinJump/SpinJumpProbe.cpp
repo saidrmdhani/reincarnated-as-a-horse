@@ -43,15 +43,14 @@ FString Describe(const TArray<FSpinJumpSighting>& Jumps)
 }
 } // namespace
 
-void USpinJumpProbe::Track(const AHorseRunner& Horse, float Spin, float Turn)
+void USpinJumpProbe::Track(const AHorseRunner& Horse, float Spin, float Turn, float DeltaTime)
 {
     const bool bFalling = Horse.GetCharacterMovement()->IsFalling();
     const float Z = Horse.GetActorLocation().Z;
-    if (!bFalling)
+    if (!bFalling && !bInJump)
     {
         GroundZ = Z;
         bHaveGround = true;
-        bInJump = false;
         return;
     }
     // A delayed peer can first arrive above takeoff. Upward velocity distinguishes
@@ -70,6 +69,7 @@ void USpinJumpProbe::Track(const AHorseRunner& Horse, float Spin, float Turn)
         }
         Jumps.AddDefaulted();
         bInJump = true;
+        GroundedFor = 0;
     }
     if (bInJump)
     {
@@ -77,6 +77,16 @@ void USpinJumpProbe::Track(const AHorseRunner& Horse, float Spin, float Turn)
         Jump.Rise = FMath::Max(Jump.Rise, Z - GroundZ);
         Jump.Spin = FMath::Max(Jump.Spin, Spin);
         Jump.Turn = FMath::Max(Jump.Turn, Turn);
+        // A proxy can briefly report walking during correction or packet loss.
+        // Keep the same sighting until the landing persists, while continuing to
+        // measure its actual height and posed head throughout that interval.
+        GroundedFor = bFalling ? 0.f : GroundedFor + DeltaTime;
+        if (GroundedFor >= .2f)
+        {
+            bInJump = false;
+            GroundZ = Z;
+            bHaveGround = true;
+        }
     }
 }
 
@@ -122,7 +132,7 @@ void USpinJumpProbe::Drive(AHorseRunner& Self, float DeltaTime)
         Spin->ServerHighJump();
         ++Step;
     }
-    Track(Self, Spin->HeadAngle(), 0);
+    Track(Self, Spin->HeadAngle(), 0, DeltaTime);
 
     if (Step > TapCount + 1 && Spin->bServerRefused && Jumps.Num() >= 2 && !bInJump)
     {
@@ -150,7 +160,7 @@ void USpinJumpProbe::Watch(AHorseRunner& Peer, float DeltaTime)
     }
     // Headless clients normally skip bone refresh when nothing is rendered.
     Mesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
-    Track(Peer, Spin->HeadAngle(), HeadTurn(*Mesh));
+    Track(Peer, Spin->HeadAngle(), HeadTurn(*Mesh), DeltaTime);
 
     if (Jumps.Num() >= 2 && !bInJump)
     {

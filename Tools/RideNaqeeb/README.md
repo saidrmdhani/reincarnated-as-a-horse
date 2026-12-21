@@ -39,5 +39,9 @@ The landing probe uses real simulated key events and verifies the predicted
 and server takeoffs, then checks that both the menu and ignored movement input
 cancel a queued jump. It runs on dedicated and listen servers.
 
+Correction replay uses each saved move's gait, steering and facing, then
+restores the current controls before the next move. The ledge probe checks that
+gallop remains selected through its correction scenario.
+
 With `-CoyoteCorrections`, the probe forces server corrections and requires each
 rider to replay a saved spin move successfully.

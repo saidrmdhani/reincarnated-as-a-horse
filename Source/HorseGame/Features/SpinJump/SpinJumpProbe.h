@@ -25,11 +25,12 @@ protected:
     virtual void Watch(AHorseRunner& Peer, float DeltaTime) override;
 
 private:
-    void Track(const AHorseRunner& Horse, float Spin, float Turn);
+    void Track(const AHorseRunner& Horse, float Spin, float Turn, float DeltaTime);
 
     TArray<FSpinJumpSighting> Jumps;
     FString LateReason;
     float GroundZ = 0;
+    float GroundedFor = 0;
     float Clock = 0; // seconds since this rider started driving
     int32 Step = 0;
     bool bInJump = false, bHaveGround = false;
