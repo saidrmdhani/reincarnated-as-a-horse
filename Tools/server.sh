@@ -21,7 +21,17 @@ case "${1:-run}" in
     # checkout and agent queues on the same lock instead (Tools/fast/slot.sh documents the slots).
     lock="${HORSE_LOCK_DIR:-${XDG_RUNTIME_DIR:-/tmp}/horse-locks}/ubt"
     mkdir -p "$(dirname "$lock")"
-    exec flock "$lock" "$engine/Build/BatchFiles/Linux/Build.sh" ReincarnatedAsAHorseEditor Linux Development -Project="$project" -MaxParallelActions="$jobs" "${flags[@]}" ;;
+    # Checkouts without this queue can still hold UBT's own mutex, so wait those out too.
+    out=$(mktemp)
+    for attempt in $(seq 1 90); do
+      status=0
+      flock "$lock" "$engine/Build/BatchFiles/Linux/Build.sh" ReincarnatedAsAHorseEditor Linux Development -Project="$project" -MaxParallelActions="$jobs" "${flags[@]}" 2>&1 | tee "$out" || status=$?
+      grep -q "ConflictingInstance" "$out" || break
+      echo "Another Unreal build holds UBT; waiting (attempt $attempt)..." >&2
+      sleep 10
+    done
+    rm -f "$out"
+    exit "$status" ;;
   run) exec "$engine/Binaries/Linux/UnrealEditor" "$project" "${MAP:-/Engine/Maps/Entry}" -server -FullStdOutLogOutput -ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False -nullrhi -nosound -unattended -stdout -NoSteam -port="${PORT:-7777}" -multihome="${BIND:-127.0.0.1}" "${@:2}" ;;
   join) exec "$engine/Binaries/Linux/UnrealEditor" "$project" "${2:-127.0.0.1:${PORT:-7777}}" -game -ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False -NoSteam "${@:3}" ;;
   *) echo "Usage: $0 build | reload | build-cold | run [flags] | join [host:port] [flags]" >&2; exit 2 ;;

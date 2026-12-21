@@ -38,8 +38,10 @@ CACHE = Path(os.environ.get("HORSE_CACHE", Path.home() / ".cache" / "horse-fast"
 SRC = "Source/HorseGame"
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.M)
 DOC_RE = re.compile(r"^(docs/|\.agents/|Art/References/)|\.md$|^AGENTS|^CLAUDE")
+# Inputs every Unreal check can observe. The planner's own scripts decide what runs, not how it
+# behaves, so editing them reuses results instead of invalidating them all.
 GLOBAL_RE = re.compile(r"^(Config/|[^/]+\.uproject$|Source/HorseGame/HorseGame\.Build\.cs$|Source/[^/]+\.Target\.cs$|Plugins/|"
-                       r"Tools/(server|test-server|test-unit|perf-check|verify)\.sh$|Tools/fast/(plan|ue_checks)\.py$)")
+                       r"Tools/(server|test-server|test-unit|perf-check)\.sh$)")
 
 
 def git(*args: str) -> str:
@@ -246,6 +248,7 @@ def make_plan(base: str, explain: bool = False, files: list[str] | None = None) 
             continue
         because(p["id"], reason)
         extra = {p["script"]} if p.get("script") else set()
+        extra |= {f"Tools/{p['slice']}/slice.json"}  # its probe list and PASS counts
         add({"id": p["id"], "kind": "probe", "features": p["features"], "script": p.get("script"), "map": p.get("map"),
              "passes": p.get("passes", 1)},
             fp.key(p["id"], inputs_for(model, fp, enables, extra)))
