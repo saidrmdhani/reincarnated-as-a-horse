@@ -21,6 +21,17 @@ Install Unreal Engine 5.9, Visual Studio Build Tools with the C++ toolchain and 
 
 If Unreal Engine 5.9 has no machine-wide registry entry, set `UE_ROOT` or pass `-EngineRoot` with the path to your trusted installation directory containing `Engine`. The `play` command opens standalone Pine Valley and accepts extra editor flags via `-UnrealArgs`. The multiplayer and verification commands below use Linux.
 
+## Build and play on macOS
+
+Install Unreal Engine 5.9 from the Epic Games Launcher and Xcode, then add Xcode's Metal shader compiler with `xcodebuild -downloadComponent MetalToolchain`. Close the editor before building. From the repository root, run:
+
+```sh
+./Tools/mac.sh build
+./Tools/mac.sh play
+```
+
+Set `UE_ROOT` if Unreal Engine 5.9 is installed outside `/Users/Shared/Epic Games/UE_5.9`. `play` opens standalone Pine Valley. `host`, `join [HOST:PORT]` and `run` work like the `server.sh` commands below. The first launch can stay black for several minutes while macOS checks the engine libraries and Unreal compiles shaders. Run `./Tools/mac.sh progress` in another terminal to follow it. The verification commands below use Linux.
+
 ## Run local multiplayer
 
 Use the Linux Unreal Engine 5.9 installation. Set `UE_ROOT` if the installation is outside `~/.local/opt/UnrealEngine-5.9.0`. From the repository root, build once and start the dedicated server.
