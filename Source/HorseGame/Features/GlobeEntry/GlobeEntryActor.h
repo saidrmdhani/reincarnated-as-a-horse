@@ -26,7 +26,7 @@ struct FRequest
 HORSEGAME_API FRequest FromCommandLine(const TCHAR* CommandLine);
 
 // The start a horse in this slot takes: the two checked starts, then pairs queued 5 m behind them.
-HORSEGAME_API globeentry::Start StartFor(const globeentry::Region& Region, int32 Slot);
+HORSEGAME_API const globeentry::Start* StartFor(const globeentry::Region& Region, int32 Slot);
 } // namespace GlobeEntryArt
 
 // The chosen region, replicated once. The server simulates the snapshot, picks the region and
@@ -103,7 +103,6 @@ class HORSEGAME_API UGlobeEntryRider : public UActorComponent
     GENERATED_BODY()
 public:
     UGlobeEntryRider();
-    virtual void BeginPlay() override;
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
@@ -150,8 +149,8 @@ public:
     bool IsRefused() const { return bRefused; }
     const globeentry::Region& GetRegion() const { return Region; }
 
-    // Server: the next free start slot.
-    int32 ClaimSlot() { return NextSlot++; }
+    // Server: find a validated start that no live rider has reserved.
+    int32 AvailableStart() const;
 
     // Logs what the planet says at a world position: the developer readout.
     void LogReadout(const FVector& World) const;
@@ -159,5 +158,4 @@ public:
 private:
     globeentry::Region Region;
     bool bRefused = false;
-    int32 NextSlot = 0;
 };

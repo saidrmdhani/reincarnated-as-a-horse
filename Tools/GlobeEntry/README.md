@@ -1,6 +1,6 @@
 # Globe entry
 
-The first rideable region on the planet ([#27](https://github.com/fbal98/reincarnated-as-a-horse/issues/27)). The server picks a temperate watershed on a cube-face edge, and two riders start on dry, flat ground. They ride a continuous route that streams [planet ground](../PlanetGround/README.md) tiles through [ground streaming](../GroundStreaming/README.md) across the face edge, under distant ridges sampled from the same planet.
+The first rideable region on the planet ([#27](https://github.com/fbal98/reincarnated-as-a-horse/issues/27)). The server picks a temperate watershed on a cube-face edge. Up to four riders enter on dry, flat ground and can follow a continuous route that streams [planet ground](../PlanetGround/README.md) tiles through [ground streaming](../GroundStreaming/README.md), under distant ridges sampled from the same planet.
 
 ## Files
 
@@ -19,7 +19,7 @@ The first rideable region on the planet ([#27](https://github.com/fbal98/reincar
   - A candidate is a land cell between 20 and 1,500 m and 6 to 18 °C that drains to the sea (`down ≥ 0`) and has at least one upstream cell (`area ≥ 2`): a watershed.
   - Candidates are scored on rain, upstream area, temperature and height, and need an edge within ¾ of a cell spacing.
   - The region's centre is the point of that cube-face edge nearest the cell, at least 30% of the edge's half-length from a corner.
-  - Candidates are tried in score order, ties to the lower index, until one has two flat starts and a dry, walkable route.
+  - Candidates are tried in score order, ties to the lower index, until one has four flat starts and a dry, walkable route.
   - The choice is a pure function of the snapshot and settings. The server replicates only the cell and edge, and each client rebuilds the region from them.
 - **Chart.** A gnomonic tangent plane at the centre. World (x, y) in cm is the direction `normalize(centre + (x · east + y · south) / R)`.
   - Gnomonic projection maps great circles to straight lines, and a cube-face edge is a great circle, so the edge is exactly the line x = 0. Tiles with x < 0 sample face a, and tiles with x ≥ 0 sample face b.
@@ -28,7 +28,7 @@ The first rideable region on the planet ([#27](https://github.com/fbal98/reincar
 - **Height.** World Z = `lift + planet height − datum`. The planet height is `planetground::Ground`'s (elevation · 100 · reliefScale + fine relief) on the face that owns the direction. The datum is that height at the centre, and the lift (50 m) keeps all of it above the Entry arena's floor and walls.
   - Height depends only on the direction, so it is continuous across the face edge, and so are its normals.
 - **Tiles.** The chart's own lattice: 10 m tiles of 50 cm cells, with the origin at the centre. GroundStreaming builds, keeps and evicts them unchanged. Placement ids use chart cells and a field seed salted by the seed, cell and edge, so they're stable for a region at any step.
-- **Starts.** Two lanes 2 m either side of the track, searched back from 60 m before the edge in 5 m steps. Each must be dry (2 m or more above the sea, exclusion 0), with less than 30 cm of relief within 2 m and a gentle centre. Later riders queue 5 m behind on the same lanes, unchecked.
+- **Starts.** Four horses stand in two rows, in lanes 2 m either side of the track. The region searches back from 60 m before the edge in 5 m steps for rows with dry, flat footing and a walkable connection to the route. Each start must be 2 m or more above the sea, with less than 30 cm of relief within 2 m and a gentle centre.
 - **Route.** A pale track along y = 0 from the starts, across the edge to 60 m onto face b. Every 50 cm on the track and both lanes is dry and walkable (normal z ≥ 0.8).
 - **Far field.** A disc of 35 rings (out to 12 km, 48 bearings) around the viewer.
   - It samples the planet without fine relief, sunk 80 cm plus 0.4% of the distance, so streamed tiles always cover it.
@@ -47,7 +47,7 @@ The first rideable region on the planet ([#27](https://github.com/fbal98/reincar
 - **Streaming.** GlobeEntry hands GroundStreaming its field through `UGroundStreamingFeature::SetSource`, a small shared hook. The actor then streams planet ground, unbounded, instead of the course, with the course's budget and 30 resident tiles. Tile collision, blockers, the apply budget, detail levels and saved edits are GroundStreaming's own.
 - **Server flags:** `-PlanetSeed=73 -PlanetDepth=4 -PlanetStep=240` (shared with PlanetGround), `-GlobeRadiusKm=40`, `-GlobeRelief=0.25` and `-GlobeRegion=cell,edge` to force a region. A forced region that fails its checks falls back to the chosen one.
 - **Replication.** The server simulates at startup and replicates the settings, cell, edge and the digests of its world and region once (`COND_InitialOnly`). Clients simulate on a background task (about 250 ms) and install the region only if both digests match. On a mismatch a client logs `GlobeEntry desync`, its ground never streams and its horse stays in the arena.
-- **Entry.** Horses spawn at the Entry arena's starts, under the region. Each start's tiles stream on every peer while its horse waits. The server moves a horse to its start once the server and the horse's own client both have collision there, so nobody lands on missing ground.
+- **Entry.** Horses wait in the Entry arena while the server reserves a regional start and every peer streams its ground. The server moves the horse once it and the owning client both have collision at the start and the space is clear of other horses. A disconnected rider's slot becomes available again. Riders beyond the four regional slots wait in the arena.
 - **Readout.** `GlobeEntry.Readout [X Y]` logs the region (seed, step, cell, edge) and, under your horse, the face, u, v, simulation cell, its downstream cell, elevation, climate, the streamed tile with its detail level and collision, and the field's height and weights.
 - **Logs:** `GlobeEntry snapshot … world … region …`, `GlobeEntry region: …` with the starts, `GlobeEntry: … takes start …`, and `GlobeEntry far field around …`.
 
@@ -78,13 +78,18 @@ Offline (`tests.cpp`), on seeds 73 to 76:
 - **Ridges.** Every far-field point is the broad planet height minus its sink. At every simulation cell within 12 km the broad height is that cell's own elevation within 0.01 cm; the same check on a mirrored chart is off by more than a metre. The near ground lies 0 to 1 m above the far field everywhere. The highest far point within 3 km resolves into a streamed tile at the same height.
 - **Fixture against region.** At 81 points around a start, the PlanetGround fixture (`planetground::place` at the same seed, step, version and scale) and the streamed region agree on height (after the datum) and on soil, wetness and exclusion to 0. Path differs (the route's track). Solid ids and edit keys differ by design, because they use chart cells and the region's seed.
 
-Seed 73, step 240: cell 1479 (353 m, 11.2 °C, 4 upstream cells) on the edge from face 4 to face 2. The starts sit 60 m before the edge, and the highest ridge within 3 km stands about 50 m above the centre.
+The Unreal suite also replays the controlled drainage case from [#33](https://github.com/fbal98/reincarnated-as-a-horse/issues/33). At seed 73, depth 4, advancing from step 874 to 875 lowers cell 1496 by about 550 m. The old route from cell 384 bypasses it and the new route reaches it. This checks the drainage graph. The regional rendering of the old channel and new outlet is still pending.
+
+Seed 73, step 240: cell 1479 (353 m, 11.2 °C, 4 upstream cells) on the edge from face 4 to face 2. The start rows sit 60 m and 65 m before the edge, and the highest ridge within 3 km stands about 50 m above the centre.
 
 ## Limits
 
 - **Curvature.** The chart is flat, so distant ground doesn't sink below the horizon as it would on a 40 km planet.
-- **Starts beyond two** are queued behind the checked pair and not checked themselves.
 - **Trail Menu.** Places in the menu are maps, and this is a feature on Entry, so the menu doesn't list it yet (R01).
 - **Developer view.** The readout is a console log. An on-screen tile and height overlay (R21) is still open.
 - **Desync.** The simulation uses platform math, so server and clients must share a platform, as for PlanetGround.
-- **Rendered 80 FPS check:** not run yet. The probes run headless clients (`-nullrhi`), which build the far field and tile meshes but can't measure frames.
+- **Rendered 80 FPS check.** The two-rider Win64 run at 1920×1080 passed over 59.8 s on an AMD Radeon RX 9070 XT. The slowest 80 frames took 353.3 ms. Linux and the four-rider moving workload still need measurements.
+
+## Regional route work
+
+The streamed route is the substrate for the valley. The existing [ford and high return trail](../StreamFord/README.md), [pine corridor](../PineCorridor/README.md), [dressed banks](../StreamBanks/README.md), and [repairable bridge](../BridgeSpan/README.md) work on the GenerationField fixture. The next integration is to carry its sampled drainage, clearances, and stream materials onto the GlobeEntry tile lattice. The mill and direction board belong on that composed route so two riders can verify the return without a map pin. See the [issue order and acceptance coverage](../../docs/backlog.md#04---first-rideable-region).

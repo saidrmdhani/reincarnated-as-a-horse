@@ -2,6 +2,9 @@
 #include "Features/GroundStreaming/GroundStreamingActor.h"
 #include "Misc/AutomationTest.h"
 
+#include <algorithm>
+#include <span>
+
 #if WITH_DEV_AUTOMATION_TESTS
 // The engine build runs the same calls as Tools/GlobeEntry/tests.cpp through the module that ships
 // them, plus the adapter's command line and start slots.
@@ -102,21 +105,24 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGlobeEntryStarts, "HorseGame.GlobeEntry.Starts
 bool FGlobeEntryStarts::RunTest(const FString& Parameters)
 {
     const globeentry::Region& R = GlobeEntryTestWorld(73).Region;
-    if (!TestTrue(TEXT("Region"), R.ok()) || !TestEqual(TEXT("Two starts"), int32(R.starts.size()), 2))
+    if (!TestTrue(TEXT("Region"), R.ok()) || !TestEqual(TEXT("Four starts"), int32(R.starts.size()), int32(globeentry::kStartCount)))
         return false;
     const genfield::Field F = globeentry::fieldFor(R);
-    for (int32 Slot = 0; Slot < 2; ++Slot)
+    for (int32 Slot = 0; Slot < int32(R.starts.size()); ++Slot)
     {
-        const globeentry::Start S = GlobeEntryArt::StartFor(R, Slot);
+        const globeentry::Start* Start = GlobeEntryArt::StartFor(R, Slot);
+        if (!TestNotNull(TEXT("Valid slot returns a start"), Start))
+            return false;
+        const globeentry::Start& S = *Start;
         TestTrue(TEXT("Above the sea"), R.ground->readout(S.x, S.y).elevation >= globeentry::kDryElevation);
         TestTrue(TEXT("Flat and dry"), globeentry::flatAndDry(F, S.x, S.y));
         TestEqual(TEXT("On face a"), R.ground->faceAt(S.x, S.y), R.faces.a);
+        for (int32 Prior = 0; Prior < Slot; ++Prior)
+            TestTrue(TEXT("Room between horses"), FVector2D::Distance({S.x, S.y}, {R.starts[Prior].x, R.starts[Prior].y}) >= 400);
     }
-    // Later riders queue behind the checked starts on the same lanes.
-    const globeentry::Start Third = GlobeEntryArt::StartFor(R, 2);
-    TestEqual(TEXT("Slot 2 queues 5 m behind slot 0"), Third.x, R.starts[0].x - 500);
-    TestEqual(TEXT("Slot 2 shares slot 0's lane"), Third.y, R.starts[0].y);
-    TestEqual(TEXT("Slot 2 stands on the ground"), Third.z, genfield::surfaceHeight(F, Third.x, Third.y));
+    TestNull(TEXT("Unassigned slot"), GlobeEntryArt::StartFor(R, INDEX_NONE));
+    TestNull(TEXT("No synthetic start beyond the validated slots"), GlobeEntryArt::StartFor(R, int32(R.starts.size())));
+    TestEqual(TEXT("Route begins at the rear pair"), R.routeFrom, R.starts.back().x);
     TestTrue(TEXT("The route is dry and walkable"), globeentry::checkRoute(F, R.routeFrom, R.routeTo).empty());
     return true;
 }
@@ -175,6 +181,46 @@ bool FGlobeEntryFlags::RunTest(const FString& Parameters)
     TestEqual(TEXT("Forced cell"), Set.Cell, 12);
     TestEqual(TEXT("Forced edge"), Set.Edge, 5);
     TestTrue(TEXT("Parsed settings are valid"), globeentry::validate(Set.Settings).empty());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGlobeEntryDrainageReplay, "HorseGame.GlobeEntry.DrainageReplay",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FGlobeEntryDrainageReplay::RunTest(const FString& Parameters)
+{
+    // The controlled #33 watershed is independent of the first region's art and starting seed.
+    constexpr int32 SourceCell = 384;
+    constexpr int32 QuakeCell = 1496;
+    const planetground::Snapshot Before = planetground::simulate(73, 4, 874);
+    planet::World After = *Before.world;
+    const size_t PreviousEventCount = After.events.size();
+    After.tick();
+    TestEqual(TEXT("Advanced exactly one step"), After.step, 875);
+
+    const auto NewEvents = std::span(After.events).subspan(PreviousEventCount);
+    TestTrue(TEXT("The new event is a quake at cell 1496"), std::ranges::any_of(NewEvents, [](const planet::Event& Event) {
+        return Event.cell == QuakeCell && FCStringAnsi::Strcmp(Event.kind, "quake") == 0;
+    }));
+    const double HeightChange = After.cells[QuakeCell].h - Before.world->cells[QuakeCell].h;
+    TestTrue(FString::Printf(TEXT("Quake lowers cell 1496 by about 550 m (%.3f m)"), HeightChange),
+             FMath::IsNearlyEqual(HeightChange, -550., 1.));
+
+    auto TraceDrainage = [](const planet::World& World) {
+        TArray<int32> Route;
+        TSet<int32> Visited;
+        for (int32 Cell = SourceCell; Cell >= 0 && Cell < World.size() && !Visited.Contains(Cell); Cell = World.cells[Cell].down)
+        {
+            Route.Add(Cell);
+            Visited.Add(Cell);
+        }
+        return Route;
+    };
+    const TArray<int32> OldRoute = TraceDrainage(*Before.world);
+    const TArray<int32> NewRoute = TraceDrainage(After);
+    TestTrue(TEXT("The route from 384 changes"), OldRoute != NewRoute);
+    TestFalse(TEXT("The old route bypasses the quake cell"), OldRoute.Contains(QuakeCell));
+    TestTrue(TEXT("The new route reaches the quake cell"), NewRoute.Contains(QuakeCell));
     return true;
 }
 

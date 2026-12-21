@@ -47,19 +47,9 @@ GlobeEntryArt::FRequest GlobeEntryArt::FromCommandLine(const TCHAR* CommandLine)
     return Request;
 }
 
-globeentry::Start GlobeEntryArt::StartFor(const globeentry::Region& Region, int32 Slot)
+const globeentry::Start* GlobeEntryArt::StartFor(const globeentry::Region& Region, int32 Slot)
 {
-    if (Region.starts.size() < 2)
-        return {};
-    Slot = FMath::Max(Slot, 0);
-    globeentry::Start S = Region.starts[size_t(Slot % 2)];
-    if (Slot >= 2)
-    {
-        // Later riders queue behind the two checked starts, on the same lanes.
-        S.x -= 500 * (Slot / 2);
-        S.z = genfield::surfaceHeight(globeentry::fieldFor(Region), S.x, S.y);
-    }
-    return S;
+    return Slot >= 0 && size_t(Slot) < Region.starts.size() ? &Region.starts[size_t(Slot)] : nullptr;
 }
 
 namespace
@@ -72,6 +62,20 @@ UGlobeEntryFeature* GlobeEntryFeatureOf(const UWorld* World)
 constexpr double GlobeEntryFarRecentre = 15000; // cm the viewer may move before the far field follows.
 constexpr double GlobeEntryFarSnap = 5000;      // Far-field centres sit on a 50 m lattice.
 constexpr uint32 GlobeEntryAnchorId = 0x7fff0000u;
+
+bool GlobeEntryStartOccupied(const UWorld& World, const AHorseRunner& Arriving, const globeentry::Start& Start)
+{
+    // A returning player may inherit a released slot while another horse is riding through it.
+    const FVector2D At(Start.x, Start.y);
+    for (TActorIterator<AHorseRunner> It(const_cast<UWorld*>(&World)); It; ++It)
+    {
+        const FVector Other = It->GetActorLocation();
+        if (*It != &Arriving && FMath::Abs(Other.Z - Start.z) < 250 &&
+            FVector2D::DistSquared(FVector2D(Other), At) < FMath::Square(350.0))
+            return true;
+    }
+    return false;
+}
 } // namespace
 
 // ---------------------------------------------------------------------------------------------
@@ -306,14 +310,6 @@ void UGlobeEntryRider::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
     DOREPLIFETIME(UGlobeEntryRider, bPlaced);
 }
 
-void UGlobeEntryRider::BeginPlay()
-{
-    Super::BeginPlay();
-    if (GetOwner()->HasAuthority())
-        if (UGlobeEntryFeature* Feature = GlobeEntryFeatureOf(GetWorld()))
-            Slot = Feature->ClaimSlot();
-}
-
 void UGlobeEntryRider::ServerGroundReady_Implementation()
 {
     bClientReady = true;
@@ -326,9 +322,14 @@ void UGlobeEntryRider::TickComponent(float DeltaTime, ELevelTick TickType, FActo
     const UGlobeEntryFeature* Feature = GlobeEntryFeatureOf(GetWorld());
     const AGroundStreaming* Ground = AGroundStreaming::Find(GetWorld());
     const streaming::Streamer* Stream = Ground ? Ground->Streamer() : nullptr;
-    if (!Horse || bArrived || Slot == INDEX_NONE || !Feature || !Feature->IsReady() || !Stream)
+    if (!Horse || bArrived || !Feature || !Feature->IsReady())
         return;
-    const globeentry::Start Start = GlobeEntryArt::StartFor(Feature->GetRegion(), Slot);
+    if (Slot == INDEX_NONE && Horse->HasAuthority())
+        Slot = Feature->AvailableStart();
+    const globeentry::Start* Reserved = GlobeEntryArt::StartFor(Feature->GetRegion(), Slot);
+    if (!Reserved || !Stream)
+        return;
+    const globeentry::Start& Start = *Reserved;
     if (bPlaced)
     {
         // bPlaced can reach a client a frame before the move does. Keep the start streamed (see the
@@ -352,7 +353,7 @@ void UGlobeEntryRider::TickComponent(float DeltaTime, ELevelTick TickType, FActo
     // A listen server's own horse, or one no remote player controls, needs no report.
     if (const AController* Controller = Horse->GetController(); Controller && (!Controller->IsPlayerController() || Controller->IsLocalController()))
         bClientReady = true;
-    if (!bClientReady)
+    if (!bClientReady || GlobeEntryStartOccupied(*GetWorld(), *Horse, Start))
         return;
     const float Half = Horse->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
     const FRotator Facing(0, Start.yaw, 0);
@@ -397,11 +398,9 @@ void UGlobeEntryFeature::Initialize(FSubsystemCollectionBase& Collection)
         if (!IsReady())
             return;
         for (TActorIterator<AHorseRunner> It(GetWorld()); It; ++It)
-            if (const UGlobeEntryRider* Rider = It->FindComponentByClass<UGlobeEntryRider>(); Rider && !Rider->HasArrived() && Rider->Slot != INDEX_NONE)
-            {
-                const globeentry::Start S = GlobeEntryArt::StartFor(Region, Rider->Slot);
-                Riders.push_back({GlobeEntryAnchorId + uint32(Rider->Slot), S.x, S.y, 0, 0});
-            }
+            if (const UGlobeEntryRider* Rider = It->FindComponentByClass<UGlobeEntryRider>(); Rider && !Rider->HasArrived())
+                if (const globeentry::Start* S = GlobeEntryArt::StartFor(Region, Rider->Slot))
+                    Riders.push_back({GlobeEntryAnchorId + uint32(Rider->Slot), S->x, S->y, 0, 0});
     };
     Streaming->SetSource(MoveTemp(Source));
 }
@@ -430,6 +429,15 @@ void UGlobeEntryFeature::OnWorldBeginPlay(UWorld& World)
 void UGlobeEntryFeature::HorseReady(AHorseRunner& Horse)
 {
     AddReplicatedComponent<UGlobeEntryRider>(Horse);
+}
+
+int32 UGlobeEntryFeature::AvailableStart() const
+{
+    TBitArray<> Reserved(false, int32(Region.starts.size()));
+    for (TActorIterator<AHorseRunner> It(GetWorld()); It; ++It)
+        if (const UGlobeEntryRider* Rider = It->FindComponentByClass<UGlobeEntryRider>(); Rider && Reserved.IsValidIndex(Rider->Slot))
+            Reserved[Rider->Slot] = true;
+    return Reserved.Find(false);
 }
 
 void UGlobeEntryFeature::Install(globeentry::Region InRegion)

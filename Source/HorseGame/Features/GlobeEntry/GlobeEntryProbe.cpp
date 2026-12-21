@@ -131,7 +131,10 @@ void UGlobeEntryProbe::Drive(AHorseRunner& Self, float DeltaTime)
         return;
     const globeentry::Region& Region = Feature->GetRegion();
     const streaming::Streamer& Stream = *Ground->Streamer();
-    const globeentry::Start Start = GlobeEntryArt::StartFor(Region, Rider->Slot);
+    const globeentry::Start* Reserved = GlobeEntryArt::StartFor(Region, Rider->Slot);
+    if (!Reserved)
+        return;
+    const globeentry::Start& Start = *Reserved;
     const FVector At = Self.GetActorLocation();
     if (Leg == 0)
     {
