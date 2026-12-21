@@ -115,6 +115,26 @@ void builds()
         }
     expect(monotone, "design levels never rise downstream");
     expect(gentle, "no reach but the chute and the spillway over the field's rim drops faster than maxFall");
+    // Catches a rim ramp too steep to ride onto: a horse's chest box reaches about 150 cm ahead and
+    // 68 cm above its hooves, so a longer rise stalls it on the arena side, where riders arrive.
+    {
+        const course::Flow fl = g.flowOf(g.initial());
+        genfield::Field carved = f;
+        carved.ground = b.ground;
+        const genfield::Layout& l = f.layout;
+        double worst = 0;
+        for (double y = l.originY + 50; y < l.originY + l.patchesY * l.patchSize - 50; y += 50)
+            for (double x = l.originX; x < l.originX + 1200; x += 25)
+            {
+                bool water = g.channelAt(x, y, fl, 150).found || g.channelAt(x + 150, y, fl, 150).found;
+                for (const course::Pool& p : g.pools())
+                    water |= course::detail::nearest(p.spine, x + 75, y).distance < p.radius + 250;
+                if (!water)
+                    worst = std::max(worst, genfield::surfaceHeight(carved, x + 150, y) - genfield::surfaceHeight(carved, x, y));
+            }
+        std::printf("  arena-side rim: steepest rise %.0f cm over 150 cm\n", worst);
+        expect(worst < 55, "riders from the arena can climb the field's rim onto the floodplain");
+    }
     std::printf("  %zu reaches, %zu pools, %zu junctions; lowest bed %.1f; falls top %.1f, plunge pool %.1f\n", g.reaches().size(),
                 g.pools().size(), g.junctions().size(), g.lowestBed(), g.falls().top, g.pools()[size_t(g.falls().toPool)].full);
 }
@@ -155,7 +175,9 @@ void tributariesMeet()
                 if (at.size() >= 2)
                     expect(*std::max_element(at.begin(), at.end()) - *std::min_element(at.begin(), at.end()) < 0.01,
                            "levels meet at a junction");
-                // And the surface round it has no step: every wet point within 60 cm is within 3 cm.
+                // And the surface round it has no step: wet points within 60 cm differ by no more than the
+                // steepest allowed fall across 120 cm, plus 5 mm.
+                const double allowed = 120 * g.design().maxFall + 0.5;
                 double lo = 1e300, hi = -1e300;
                 for (int k = 0; k < 16; ++k)
                 {
@@ -167,9 +189,9 @@ void tributariesMeet()
                             lo = std::min(lo, w.level), hi = std::max(hi, w.level);
                     }
                 }
-                if (!(hi - lo < 3.0 || lo > hi))
+                if (!(hi - lo < allowed || lo > hi))
                     std::printf("  junction at (%.0f, %.0f): levels %.1f to %.1f within 60 cm\n", j.x, j.y, lo, hi);
-                expect(hi - lo < 3.0 || lo > hi, "the water surface is continuous across a junction");
+                expect(hi - lo < allowed || lo > hi, "the water surface is continuous across a junction");
             }
             // Wet levels never rise downstream within a reach.
             for (size_t r = 0; r < g.reaches().size(); ++r)
@@ -289,16 +311,22 @@ void massConserved()
             expect(ledger, "groundwater + stored + outflow + evaporated + soaked = initial + rain at every step");
             expect(neverMade, "drying never creates water and rewetting adds only the rain");
         }
-        // Replay: a late joiner's state at any step equals the running server's.
-        course::State running = g.initial();
+        // Catches a peer whose state drifts as clocks arrive out of step: catchUp (what every client and
+        // the server run) through forward jumps, repeats, a rewind and a fresh late joiner must land on the
+        // same state as a single replay from the start.
+        course::State peer, late;
         bool same = true;
-        for (int k = 0; k < 150; ++k)
+        for (int to : {1, 5, 5, 37, 36, 61, 150, 12, 0, 90})
         {
-            g.advance(running, course::wetness(course::Season::DryThenWet, k));
-            if (k % 37 == 0)
-                same &= course::stateDigest(g, running) == course::stateDigest(g, g.replay(course::Season::DryThenWet, k + 1));
+            g.catchUp(peer, course::Season::DryThenWet, to);
+            same &= peer.step == to && course::stateDigest(g, peer) == course::stateDigest(g, g.replay(course::Season::DryThenWet, to));
         }
-        expect(same, "a replayed state matches the running one step for step");
+        g.catchUp(late, course::Season::DryThenWet, 90);
+        same &= course::stateDigest(g, late) == course::stateDigest(g, peer);
+        // And the digest tells states apart: one step on, or another season, differs.
+        same &= course::stateDigest(g, g.replay(course::Season::DryThenWet, 91)) != course::stateDigest(g, peer);
+        same &= course::stateDigest(g, g.replay(course::Season::Wet, 90)) != course::stateDigest(g, peer);
+        expect(same, "catching up through jumps and a rewind matches a replay from the start, and the digest tells states apart");
         // Drying then rewetting: dry at the end of the drought, wet again after the rain returns.
         const course::Flow dry = g.flowOf(g.replay(course::Season::DryThenWet, 60));
         const course::Flow rewet = g.flowOf(g.replay(course::Season::DryThenWet, 150));
@@ -480,6 +508,30 @@ void determinism()
         const auto one = stream::waterSheetOf(sheet, f.layout, genfield::patchRegion(f, 1, 1));
         const auto two = stream::waterSheetOf(sheet, f.layout, genfield::patchRegion(f, 1, 1));
         expect(one == two && !one.empty(), "the water sheet is the same every time");
+        // Catches sheet edges that slant down to Z = 0 where a dry corner borders water: every triangle
+        // is level within 30 cm, except where the falls drop into the plunge pool.
+        const course::Falls& fall = a.ground->falls();
+        size_t sunk = 0, steep = 0, triangles = 0;
+        for (const auto& wet : {fl, a.ground->flowOf(a.ground->replay(course::Season::Dry, 45))})
+        {
+            const course::Ground::Sheet each{*a.ground, wet};
+            for (int j = 0; j < 4; ++j)
+                for (int i = 0; i < 4; ++i)
+                {
+                    const auto v = stream::waterSheetOf(each, f.layout, genfield::patchRegion(f, i, j));
+                    for (size_t t = 0; t + 2 < v.size(); t += 3, ++triangles)
+                    {
+                        double lo = 1e300, hi = -1e300, cx = 0, cy = 0;
+                        for (size_t k = t; k < t + 3; ++k)
+                            lo = std::min(lo, v[k].z), hi = std::max(hi, v[k].z), cx += v[k].x / 3, cy += v[k].y / 3;
+                        sunk += lo < f.layout.baseZ + 1;
+                        const bool atFalls = dist(cx, cy, fall.lipX, fall.lipY) < 250 || dist(cx, cy, fall.footX, fall.footY) < 250;
+                        steep += !atFalls && hi - lo > 30;
+                    }
+                }
+        }
+        std::printf("  water sheets: %zu triangles, %zu at the floor, %zu tilted over 30 cm away from the falls\n", triangles, sunk, steep);
+        expect(triangles > 0 && sunk == 0 && steep == 0, "water sheets stay level to their banks");
     }
     const course::Built s73 = built(testField(73), course::authored()), s5 = built(testField(5), course::authored());
     if (s73.ok() && s5.ok())

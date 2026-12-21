@@ -231,7 +231,11 @@ void AWatercourse::BuildWalls(const course::Ground& Ground)
 {
     for (UBoxComponent* Old : Walls)
         if (Old)
+        {
+            // Free the deterministic name first: a rebuild reuses it before garbage collection runs.
+            Old->Rename(nullptr, nullptr, REN_DontCreateRedirectors | REN_NonTransactional);
             Old->DestroyComponent();
+        }
     Walls.Reset();
     for (const course::Blocker& Wall : Ground.blockers())
     {
@@ -412,18 +416,32 @@ void AWatercourseWater::Sheets(const course::Ground& Ground, const course::Flow&
 {
     if (!FieldShown)
         return;
-    // Rebuild only when what is wet has visibly changed: levels to the millimetre.
+    // Rebuild only when what is wet has visibly changed: which reaches run, and levels to the centimetre.
     uint64 Key = genfield::mix(reinterpret_cast<uintptr_t>(&Ground));
-    for (const auto& L : Flow.level)
-        for (double Z : L)
-            Key = genfield::mix(Key ^ uint64(int64(FMath::RoundToDouble(Z * 10))));
+    for (size_t R = 0; R < Flow.level.size(); ++R)
+    {
+        Key = genfield::mix(Key ^ uint64(Flow.wet(int32(R))));
+        for (double Z : Flow.level[R])
+            Key = genfield::mix(Key ^ uint64(int64(FMath::RoundToDouble(Z))));
+    }
     for (double Z : Flow.pool)
-        Key = genfield::mix(Key ^ uint64(int64(FMath::RoundToDouble(Z * 10))));
+        Key = genfield::mix(Key ^ uint64(int64(FMath::RoundToDouble(Z))));
     if (Key == SheetKey)
         return;
     SheetKey = Key;
     const genfield::Field& Field = *FieldShown;
     const genfield::Layout& L = Field.layout;
+    // Lattice corners that can never carry water are found once per network and skipped after.
+    if (CandidatesFor != &Ground)
+    {
+        CandidatesFor = &Ground;
+        const int64 NX = L.patchesX * genfield::cellsPerPatch(L), NY = L.patchesY * genfield::cellsPerPatch(L);
+        CandidateColumns = NX + 1;
+        Candidates.Init(false, int32((NX + 1) * (NY + 1)));
+        for (int64 Y = 0; Y <= NY; ++Y)
+            for (int64 X = 0; X <= NX; ++X)
+                Candidates[int32(Y * (NX + 1) + X)] = Ground.nearWater(genfield::latticeX(L, X), genfield::latticeY(L, Y));
+    }
     Water->ClearAllMeshSections();
     UMaterialInterface* Surface = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Features/PineValley/Stream.Stream"));
     if (!Surface)
@@ -450,7 +468,9 @@ void AWatercourseWater::Sheets(const course::Ground& Ground, const course::Flow&
             Corners.R = genfield::patchRegion(Field, I, J);
             for (int64 Y = Corners.R.y0; Y <= Corners.R.y1; ++Y)
                 for (int64 X = Corners.R.x0; X <= Corners.R.x1; ++X)
-                    Corners.At.push_back(Ground.water(genfield::latticeX(L, X), genfield::latticeY(L, Y), Flow));
+                    Corners.At.push_back(Candidates[int32(Y * CandidateColumns + X)]
+                                             ? Ground.sheetWater(genfield::latticeX(L, X), genfield::latticeY(L, Y), Flow)
+                                             : stream::Water{});
             const std::vector<stream::WaterVertex> Sheet = stream::waterSheetOf(Corners, L, Corners.R);
             if (Sheet.empty())
                 continue;
@@ -531,7 +551,10 @@ void AWatercourseWater::Voices(const course::Ground& Ground, const course::Flow&
         if (!Live.Contains(It.Key()))
         {
             if (It.Value())
+            {
                 It.Value()->Stop();
+                It.Value()->DestroyComponent();
+            }
             It.RemoveCurrent();
         }
     VoiceTotal = int32(Now.size());
@@ -541,7 +564,10 @@ void AWatercourseWater::EndPlay(const EEndPlayReason::Type Reason)
 {
     for (auto& Pair : Sounds)
         if (Pair.Value)
+        {
             Pair.Value->Stop();
+            Pair.Value->DestroyComponent();
+        }
     Sounds.Reset();
     Super::EndPlay(Reason);
 }
@@ -815,12 +841,7 @@ void UWatercourseFeature::Replay(int32 Step)
 {
     if (!IsReady())
         return;
-    Step = FMath::Max(0, Step);
-    // Carry on from the current state when the clock moves forward; otherwise replay from the start.
-    if (State.volume.empty() || State.step > Step)
-        State = Built->initial();
-    while (State.step < Step)
-        Built->advance(State, course::wetness(Request.Season, State.step));
+    Built->catchUp(State, Request.Season, Step);
     Flow = Built->flowOf(State);
     LocalStateDigest = course::stateDigest(*Built, State);
     if (bServer && Definition)

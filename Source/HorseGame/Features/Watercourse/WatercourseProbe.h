@@ -33,6 +33,7 @@ private:
     bool bStood = false;
     float FirmSeconds = 0;
     FString EdgeNote;
+    bool bEntered = false;
     float StillSeconds = 0;
     float WatchHeld = 0;
     bool bSawHeld = false;

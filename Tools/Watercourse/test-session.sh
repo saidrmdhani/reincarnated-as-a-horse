@@ -44,6 +44,6 @@ join late -WatercourseProbeLate
 passed late
 grep -a 'PastureProbe PASS' "$dir/late"
 # Catches a late joiner that starts from the wet initial state instead of the server's dry step.
-grep -aq 'WatercourseProbe: step [0-9]*, 0 wet reaches, 0 effects, 0 voices' "$dir/late" || { echo "the late joiner did not rebuild the dry channels" >&2; grep -a 'WatercourseProbe: step' "$dir/late" >&2; exit 1; }
+grep -aq 'WatercourseProbe: step [0-9]*, 0 wet reaches, 0 effects,' "$dir/late" || { echo "the late joiner did not rebuild the dry channels" >&2; grep -a 'WatercourseProbe: step' "$dir/late" >&2; exit 1; }
 ! grep -a 'Watercourse.*desync' "$dir/host" "$dir/one" "$dir/two" "$dir/late"
 echo "watercourse session passed"

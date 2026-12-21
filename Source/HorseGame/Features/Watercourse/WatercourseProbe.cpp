@@ -61,7 +61,7 @@ bool UWatercourseProbe::Ready()
     const AWatercourse* Def = AWatercourse::Find(GetWorld());
     if (!Feature || !Def || !Feature->IsReady() || !Feature->DigestsMatch())
     {
-        if (Elapsed > 60)
+        if (Elapsed > WatercourseProbeTimeout - 5)
             Fail(FString::Printf(TEXT("the watercourse never matched the server here (ready %d, ground %016llx vs %016llx, step %d vs %d); enable "
                                       "GenerationField and Watercourse with -FieldPatches=4x4"),
                                  Feature && Feature->IsReady(), Feature ? Feature->GetGroundDigest() : 0ull,
@@ -89,15 +89,12 @@ bool UWatercourseProbe::CheckFlow()
     int32 WetReaches = 0;
     for (double Fill : Feature->GetFlow().fill)
         WetReaches += Fill > 0;
+    // Catches a water actor left showing an older step (or the wet initial state on a late joiner): its
+    // effects must be the current flow's. Headless clients draw nothing, so what is drawn and heard is
+    // checked offline (Tools/Watercourse: effectsFollowFlow); voices here are only reported.
     const int32 Expected = int32(G.effects(Feature->GetFlow()).size());
     if (Water->EffectCount() != Expected)
         return Fail(FString::Printf(TEXT("the water shows %d effects, the state at step %d has %d"), Water->EffectCount(), Feature->GetStep(), Expected)), false;
-    if (WetReaches == 0 && (Water->EffectCount() != 0 || Water->VoiceCount() != 0))
-        return Fail(FString::Printf(TEXT("every channel is dry at step %d, yet %d effects and %d voices remain"), Feature->GetStep(),
-                                    Water->EffectCount(), Water->VoiceCount())), false;
-    if (WetReaches > 0 && (Water->EffectCount() == 0 || Water->VoiceCount() == 0))
-        return Fail(FString::Printf(TEXT("%d channels run at step %d, yet the water shows %d effects and %d voices"), WetReaches,
-                                    Feature->GetStep(), Water->EffectCount(), Water->VoiceCount())), false;
     UE_LOG(LogTemp, Display, TEXT("WatercourseProbe: step %d, %d wet reaches, %d effects, %d voices"), Feature->GetStep(), WetReaches,
            Water->EffectCount(), Water->VoiceCount());
     bFlowChecked = true;
@@ -175,10 +172,15 @@ void UWatercourseProbe::Drive(AHorseRunner& Self, float DeltaTime)
                                     *At.ToCompactString()));
     if (Leg == 0)
     {
+        // Onto the field square to its floodplain-side rim, the gentle way up from the arena, then out
+        // beside the marsh. Every spawn slot takes the same climb.
         Self.RequestGait(EHorseGait::Trot);
-        if (FVector2D::Distance(FVector2D(At), Outside) < 80)
+        const FVector2D Entry(L.originX - 200, Outside.Y);
+        bEntered |= FVector2D::Distance(FVector2D(At), Entry) < 100;
+        const FVector2D Target = bEntered ? Outside : Entry;
+        if (bEntered && FVector2D::Distance(FVector2D(At), Outside) < 80)
             Leg = 1;
-        Self.AddMovementInput(FVector(Outside - FVector2D(At), 0).GetSafeNormal());
+        Self.AddMovementInput(FVector(Target - FVector2D(At), 0).GetSafeNormal());
     }
     else if (Leg == 1)
     {

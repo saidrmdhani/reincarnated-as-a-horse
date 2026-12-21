@@ -122,8 +122,16 @@ bool FWatercourseBudgetTest::RunTest(const FString& Parameters)
     }
     TestTrue(TEXT("Every step balances the ledger"), bLedger);
     TestTrue(TEXT("Drying never creates water"), bNeverMade);
-    // A late joiner replays to the same state the running server reached.
-    TestEqual(TEXT("Replay matches the running state"), course::stateDigest(G, G.replay(course::Season::DryThenWet, 200)), course::stateDigest(G, S));
+    // Catches a client whose catch-up differs from the server's run: the server advances step by step,
+    // a client catches up in jumps, through a rewind, and a late joiner from nothing.
+    course::State Client, Late;
+    for (int32 To : {7, 7, 64, 30, 200})
+        G.catchUp(Client, course::Season::DryThenWet, To);
+    G.catchUp(Late, course::Season::DryThenWet, 200);
+    TestEqual(TEXT("A client catching up in jumps matches the running server"), course::stateDigest(G, Client), course::stateDigest(G, S));
+    TestEqual(TEXT("A late joiner matches the running server"), course::stateDigest(G, Late), course::stateDigest(G, S));
+    TestNotEqual(TEXT("The state digest tells consecutive steps apart"), course::stateDigest(G, G.replay(course::Season::DryThenWet, 199)),
+                 course::stateDigest(G, S));
     return true;
 }
 

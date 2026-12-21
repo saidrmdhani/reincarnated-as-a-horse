@@ -84,7 +84,7 @@ inline Hydrology authored(bool outlet = true)
 // basin ends in the sea. A pit cell (a closed basin) keeps the authored direction.
 inline Hydrology fromPlanet(const planetground::Snapshot& s, int face, double x, double y, const planetground::Scale& scale = {})
 {
-    Hydrology h;
+    Hydrology h = authored();
     h.source = "planet";
     if (!s.world)
         return h.source = "authored (no snapshot)", h;
@@ -337,7 +337,7 @@ struct Design
     double upperTilt = 0.025; // Upper valley fall per cm downstream.
     double fallA = -220;      // Canonical position of the scarp.
     double cliffWidth = 80, rampWidth = 700; // Scarp run at the falls and away from it.
-    double ramp = 600;        // Edge ramp down to baseZ.
+    double ramp = 800;        // Edge ramp down to baseZ: gentle enough for a horse's body to climb.
     double reliefKeep = 0.3;  // Share of the base ground's own relief kept inside the valley.
     double freeboard = 28;
     double maxFall = 0.03;    // Water fall per cm along a reach, at most (not over the falls).
@@ -476,11 +476,26 @@ public:
     double canonicalA(double x, double y) const { return (x - Cx) * Dx + (y - Cy) * Dy; }
     double canonicalQ(double x, double y) const { return -(x - Cx) * Dy + (y - Cy) * Dx; }
 
+    // 0 at the field's edge, 1 a ramp's width inside it: straight in the middle with eased ends, so the
+    // steepest climb is 1.25 times the mean. A horse's chest box reaches about 1.5 m ahead and 0.7 m up,
+    // so it stalls on long faces steeper than about 22 degrees (StreamFord's smoothstep was 1.5 times).
+    double rampOf(double x, double y) const
+    {
+        const double u = x - L.originX, v = y - L.originY;
+        const double d = std::min({u, L.patchesX * L.patchSize - u, v, L.patchesY * L.patchSize - v});
+        const double t = std::clamp(d / D.ramp, 0.0, 1.0), e = 0.2;
+        if (t < e)
+            return t * t / (2 * e * (1 - e));
+        if (t > 1 - e)
+            return 1 - (1 - t) * (1 - t) / (2 * e * (1 - e));
+        return (t - e / 2) / (1 - e);
+    }
+
     // The uncarved valley: base ground, the valley profile, scarp, terrace, levees, berm and fan.
     double shaped(double x, double y) const
     {
         const double base = Base->height(x, y);
-        const double p = stream::detail::plateau(L, D.ramp, x, y);
+        const double p = rampOf(x, y);
         const double keep = genfield::detail::lerp(1.0, D.reliefKeep, p);
         return L.baseZ + (base - L.baseZ) * keep + p * valley(x, y);
     }
@@ -556,12 +571,58 @@ public:
         return best;
     }
 
+    // water() for a water sheet: a dry point beside running water takes that water's level (still dry),
+    // so a sheet's edge triangles stay level and meet the bank instead of slanting down to Z = 0.
+    stream::Water sheetWater(double x, double y, const Flow& f) const
+    {
+        stream::Water w = water(x, y, f);
+        if (w.wet)
+            return w;
+        double best = 1e300;
+        for (size_t i = 0; i < Reaches.size(); ++i)
+        {
+            const Reach& r = Reaches[i];
+            if (!f.wet(int(i)) || r.line.outside(x, y, MaxHalfWidth + 120))
+                continue;
+            const detail::Near n = detail::nearest(r.line, x, y);
+            const double gap = n.distance - detail::at(r.halfWidth, n);
+            if (gap < 120 && gap < best)
+                best = gap, w.level = detail::at(f.level[i], n);
+        }
+        for (size_t i = 0; i < Pools.size(); ++i)
+        {
+            const Pool& p = Pools[i];
+            if (f.pool[i] <= p.floor + 0.5 || p.spine.outside(x, y, p.radius * 1.1 + 120))
+                continue;
+            const double gap = detail::nearest(p.spine, x, y).distance - p.radius * 1.1;
+            if (gap < 120 && gap < best)
+                best = gap, w.level = f.pool[i];
+        }
+        return w;
+    }
+
+    // Whether a point could ever carry a sheet corner: within 120 cm of a bankfull channel or a full pool.
+    bool nearWater(double x, double y) const
+    {
+        for (const Reach& r : Reaches)
+            if (!r.line.outside(x, y, MaxHalfWidth + 120))
+            {
+                const detail::Near n = detail::nearest(r.line, x, y);
+                if (n.distance - detail::at(r.halfWidth, n) < 120)
+                    return true;
+            }
+        for (const Pool& p : Pools)
+            if (!p.spine.outside(x, y, p.radius * 1.1 + 120) && detail::nearest(p.spine, x, y).distance < p.radius * 1.1 + 120)
+                return true;
+        return false;
+    }
+
     // A water source for stream::waterSheetOf.
     struct Sheet
     {
         const Ground& g;
         const Flow& f;
-        stream::Water water(double x, double y) const { return g.water(x, y, f); }
+        stream::Water water(double x, double y) const { return g.sheetWater(x, y, f); }
     };
 
     // ------------------------------------------------------------------------------- Read-only query
@@ -709,9 +770,9 @@ public:
             const Pool& p = Pools[size_t(pool)];
             if (p.outReach >= 0)
                 return s.flow[size_t(p.outReach)] += spill, void();
-            if (pool == Lake && H.outlet)
-                return s.outflow += spill, void();
-            s.soaked += spill; // A closed basin: the surplus soaks into the ground under it and stays inland.
+            // A closed basin, or an outlet with no room to carve a spillway: the surplus soaks into the
+            // ground under it and stays inland, never leaving the field unseen.
+            s.soaked += spill;
         };
         const double a = fillPool(SpringPool, springs * 0.45);
         s.flow[size_t(SpringReach)] += a;
@@ -754,13 +815,24 @@ public:
         ++s.step;
     }
 
-    // The state after `steps` steps of a season, from the initial state. Late joiners call this.
+    // The state after `steps` steps of a season, from the initial state.
     State replay(Season season, int steps) const
     {
         State s = initial();
         for (int k = 0; k < steps; ++k)
             advance(s, wetness(season, k));
         return s;
+    }
+
+    // Brings a peer's state to `step` as each replicated clock arrives: carries on when the clock moves
+    // forward, starts again from the initial state when it went back (or nothing was built yet).
+    void catchUp(State& s, Season season, int step) const
+    {
+        step = std::max(0, step);
+        if (s.volume.empty() || s.step > step)
+            s = initial();
+        while (s.step < step)
+            advance(s, wetness(season, s.step));
     }
 
     // What is wet in a state.
@@ -1502,6 +1574,12 @@ private:
                 r.depth[k] = std::clamp(r.design[k] - (L.baseZ + 8), 3.0, r.depth[k]);
                 r.bed[k] = r.design[k] - r.depth[k];
             }
+        }
+        // A pool low on the field's edge ramp (the lake) gets shallower rather than cut through the floor.
+        for (Pool& p : Pools)
+        {
+            p.depth = std::clamp(p.full - (L.baseZ + 8), 10.0, p.depth);
+            p.floor = p.full - p.depth;
         }
         Fall.top = Reaches[size_t(ChuteReach)].design.back();
         if (Marsh.pool >= 0)

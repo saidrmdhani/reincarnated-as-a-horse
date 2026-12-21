@@ -123,8 +123,8 @@ public:
     virtual void Tick(float DeltaSeconds) override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
+    // Effects and voices from the flow this actor last showed (voices are heard only where audio renders).
     int32 EffectCount() const { return static_cast<int32>(Effects.size()); }
-    // Water voices for the current flow (playing ones only where audio renders).
     int32 VoiceCount() const { return VoiceTotal; }
 
 private:
@@ -150,6 +150,10 @@ private:
     uint64 SheetKey = 0;
     float Clock = 0;
     int32 VoiceTotal = 0;
+    // Lattice corners near enough to water to need a sheet answer, for the network in CandidatesFor.
+    TBitArray<> Candidates;
+    const course::Ground* CandidatesFor = nullptr;
+    int64 CandidateColumns = 0;
     TMap<TWeakObjectPtr<AActor>, float> Wakes;
     struct FWakeRing
     {

@@ -48,9 +48,11 @@ EXTRA_ARGS="-FieldPatches=4x4 -WatercourseClosed -WatercourseSeason=Dry -Waterco
 
 - its ground digest and its water-state digest match the server's at the same step;
 - it has every bog wall the network plans;
-- the water it draws and plays matches the flow at that step: nothing in a dry season, some effects when a reach runs.
+- its water actor shows the effects of the current step, not an older one or the wet initial state.
 
-The first rider then trots onto the floodplain, walks up onto the marsh's firm edge and must stand there for a second. To pass, its feet must be within 30 cm of the built surface, with firm footing and dry. It then walks into the bog. Its own chest sweep must hit a bog wall, and it fails if it gets inside the soft ground. The second rider watches and must see the first held at the edge, facing the bog. A horse whose feet are more than 25 cm under the built ground fails at once, because that client lacks the field's collision.
+Headless clients draw and play nothing, so what is drawn and heard is checked offline.
+
+The first rider then trots to the field's floodplain-side rim and climbs straight onto the floodplain, walks up onto the marsh's firm edge and must stand there for a second. To pass, its feet must be within 30 cm of the built surface, with firm footing and dry. It then walks into the bog. Its own chest sweep must hit a bog wall, and it fails if it gets inside the soft ground. The second rider watches and must see the first held at the edge, facing the bog. A horse whose feet are more than 25 cm under the built ground fails at once, because that client lacks the field's collision.
 
 `test-session.sh` runs a drought four steps a second. Once every channel is dry, a third client joins late. It must rebuild the server's current step from the replicated clock alone, with the same walls and no water drawn or played.
 
@@ -88,7 +90,10 @@ This needs no engine. Each check names the bug it catches:
 
 - Both tributaries reach the same outlet. Levels meet at every confluence and never rise downstream. A 25 cm wet lattice, linked over the falls, connects every perennial reach. The falls end in a deep pool, and the braids' island is dry without hiding a gap in the channel.
 - A closed basin keeps its water inland, and the lake does not spill.
-- Water is conserved: stored + outflow + evaporated + soaked = initial + rain at every step of a long replay. Drying and rewetting never create water. Replaying to a step equals running to it. A drought empties every channel, and rain fills them again.
+- Water is conserved: stored + outflow + evaporated + soaked = initial + rain at every step of a long replay. Drying and rewetting never create water, and water leaves the field only down a carved spillway. A drought empties every channel, and rain fills them again.
+- `Ground::catchUp`, which every peer runs as clocks arrive, lands on the same state as a replay from the start through forward jumps, repeats, a rewind and a fresh late join. The state digest tells consecutive steps apart.
+- Water sheets stay level to their banks: no edge slants down to the floor.
+- Riders from the arena can climb the field's rim: on that side, no rise away from water exceeds 55 cm over a horse's 150 cm chest reach.
 - The marsh's walls stay inside its soft ground and ring it without gaps. Its crest is firm, raised above the water and clear.
 - Effects and voices follow the flow and stop in a dry channel.
 - The network is deterministic in patch order and changes with the seed. It fits the field in eight drainage directions. It builds on planet ground, both at a sea outlet and in an inland pit.
@@ -101,5 +106,7 @@ This needs no engine. Each check names the bug it catches:
 - The probe's route has only been run on the authored field.
 - The dry wash is always dry.
 - The spillway can drop steeply over the field's rim when the lake sits high.
+- Only the arena-side rim is gentle (17 degrees at most). The other three rims reach about 30 degrees and can stall a horse, so leave the field the way you came.
+- Water sheets rebuild when any level moves by a centimetre, which is most steps in a Cycle season. Each rebuild costs about 1.5 ms of water queries, plus building the mesh sections.
 - Sound needs `Weather`'s soundscape and its creek sound. Without them, the voices are counted but silent.
 - 80 FPS has not been measured yet; the coordinator measures it.
