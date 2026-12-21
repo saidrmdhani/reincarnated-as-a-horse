@@ -485,6 +485,68 @@ bool FRideAirPath::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRideAirControl, "HorseGame.RideNaqeeb.AirControl", RidingFlags)
+bool FRideAirControl::RunTest(const FString&)
+{
+    struct FFlight
+    {
+        FVector AtRelease, VelocityAtRelease, AtEnd, VelocityAtEnd;
+        bool bAirborne = false;
+    };
+    auto Fly = [](int32 Rate, float InitialSpeed, const FVector& Direction)
+    {
+        FRidingWorld Scene;
+        Scene.Move->Velocity = FVector(InitialSpeed, 0, 0);
+        Scene.Horse->Jump();
+        FFlight Result;
+        // Steer for 0.2 seconds, then release for 0.4 seconds. The horse is
+        // still airborne at both samples, before ground friction can intervene.
+        for (int32 Frame = 0; Frame < Rate * 3 / 5; ++Frame)
+        {
+            if (Frame < Rate / 5)
+                Scene.Horse->AddMovementInput(Direction);
+            Scene.Move->TickComponent(1.f / Rate, LEVELTICK_All, &Scene.Move->PrimaryComponentTick);
+            if (!Frame)
+                Scene.Horse->StopJumping();
+            if (Frame + 1 == Rate / 5)
+            {
+                Result.AtRelease = Scene.Horse->GetActorLocation();
+                Result.VelocityAtRelease = Scene.Move->Velocity;
+            }
+        }
+        Result.AtEnd = Scene.Horse->GetActorLocation();
+        Result.VelocityAtEnd = Scene.Move->Velocity;
+        Result.bAirborne = Scene.Move->IsFalling();
+        return Result;
+    };
+
+    for (const float Speed : {0.f, 700.f})
+    {
+        const FFlight Reference = Fly(240, Speed, FVector::RightVector);
+        for (const int32 Rate : {30, 60, 120, 240})
+        {
+            const FFlight Neutral = Fly(Rate, Speed, FVector::ZeroVector);
+            const FFlight Right = Fly(Rate, Speed, FVector::RightVector);
+            const FFlight Left = Fly(Rate, Speed, -FVector::RightVector);
+            TestTrue(TEXT("All samples are airborne"), Neutral.bAirborne && Right.bAirborne && Left.bAirborne);
+            TestTrue(TEXT("Air steering changes the trajectory in the requested direction"),
+                Right.AtEnd.Y - Neutral.AtEnd.Y > 20 && Left.AtEnd.Y - Neutral.AtEnd.Y < -20);
+            TestTrue(TEXT("Midair correction remains bounded"),
+                FMath::Abs(Right.AtEnd.Y - Neutral.AtEnd.Y) < 60 && FMath::Abs(Left.AtEnd.Y - Neutral.AtEnd.Y) < 60);
+            TestEqual(TEXT("Lateral momentum survives release"), Right.VelocityAtEnd.Y, Right.VelocityAtRelease.Y, 1.0);
+            TestEqual(TEXT("Release keeps the horse travelling sideways"),
+                Right.AtEnd.Y - Right.AtRelease.Y, Right.VelocityAtRelease.Y * .4, 1.0);
+            TestEqual(TEXT("Air steering preserves forward momentum"), Right.VelocityAtEnd.X, Neutral.VelocityAtEnd.X, 1.0);
+            TestEqual(TEXT("Air steering agrees across frame rates"), Right.AtEnd.Y, Reference.AtEnd.Y, 1.0);
+        }
+    }
+    const FFlight Neutral = Fly(60, 700, FVector::ZeroVector);
+    const FFlight Reverse = Fly(60, 700, -FVector::ForwardVector);
+    TestTrue(TEXT("Reverse input can reduce, but not instantly cancel, takeoff momentum"),
+        Reverse.VelocityAtEnd.X < Neutral.VelocityAtEnd.X - 20 && Reverse.VelocityAtEnd.X > 600);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRideWall, "HorseGame.RideNaqeeb.WallDescent", RidingFlags)
 bool FRideWall::RunTest(const FString&)
 {

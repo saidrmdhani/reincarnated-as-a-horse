@@ -112,6 +112,9 @@ FRidingMoveDataContainer::FRidingMoveDataContainer()
 URidingMovement::URidingMovement()
 {
     bTickBeforeOwner = false;
+    // Allow small midair corrections without cancelling the takeoff momentum.
+    // Unreal still owns air acceleration and falling friction on every peer.
+    AirControl = .12f;
     SetNetworkMoveDataContainer(MoveData);
 }
 

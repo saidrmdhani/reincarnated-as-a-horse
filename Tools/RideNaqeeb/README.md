@@ -14,6 +14,10 @@ small amount of height; a quick tap keeps the original arc. Releasing ends the
 extra lift for that jump. Holds do not extend unrelated upward launches. The
 double-tap spin remains a separate, higher jump.
 
+Directional input can make a bounded correction in the air. Releasing it leaves
+the horizontal momentum already gained rather than immediately stopping the
+horse. The server uses the same movement tuning as the predicting rider.
+
 The server checks its own movement history. The rider repeats a late jump input
 or buffered-landing jump input briefly across predicted moves to reduce the
 chance that a lost movement packet or a small difference in landing time
@@ -29,6 +33,7 @@ The project network version rejects clients using the earlier movement format.
 ```sh
 ./Tools/verify.sh --slice HorseGame.RideNaqeeb --probe "CoyoteProbe" --probe "SpinJump SpinJumpProbe" --no-perf
 ./Tools/verify.sh --slice HorseGame.RideNaqeeb.JumpHeight --probe "JumpHeightProbe" --probe "--listen JumpHeightProbe" --no-perf
+./Tools/verify.sh --slice HorseGame.RideNaqeeb.AirControl --probe "CoyoteProbe" --probe "SpinJump SpinJumpProbe" --no-perf
 PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=5" ./Tools/verify.sh --slice HorseGame.RideNaqeeb.JumpHeight --probe "JumpHeightProbe" --probe "JumpBufferProbe" --no-perf
 ./Tools/verify.sh --slice HorseGame.RideNaqeeb.LandingWindow --probe "JumpBufferProbe" --probe "--listen JumpBufferProbe" --no-perf
 PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=5" ./Tools/verify.sh --slice HorseGame.RideNaqeeb.LandingWindow --probe "JumpBufferProbe" --no-perf
