@@ -143,6 +143,12 @@ void AHorseRunner::ApplyGait()
     GetCharacterMovement()->MaxWalkSpeed = Speeds[static_cast<uint8>(Gait)];
 }
 
+bool AHorseRunner::CanJumpWhileFalling() const
+{
+    const auto* Move = Cast<URidingMovement>(GetCharacterMovement());
+    return Move && Move->CanUseCoyoteJump();
+}
+
 void AHorseRunner::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -221,12 +227,23 @@ void AHorseRunner::Tick(float DeltaSeconds)
     Movement->FaceController = Mouse && Input.Facing;
     if (bReleaseBufferedJump)
     {
-        StopJumping();
-        bReleaseBufferedJump = false;
+        CoyoteInputRepeat = FMath::Max(0.f, CoyoteInputRepeat - DeltaSeconds);
+        if (Active && CoyoteInputRepeat > 0 && Movement->IsFalling())
+            Jump();
+        else
+        {
+            StopJumping();
+            bReleaseBufferedJump = false;
+        }
     }
-    if (JumpBuffer.Consume(Active && PC->WasInputKeyJustPressed(EKeys::SpaceBar), Movement->IsMovingOnGround(), DeltaSeconds))
+    const bool bCoyote = Movement->CanUseCoyoteJump();
+    if (JumpBuffer.Consume(Active && PC->WasInputKeyJustPressed(EKeys::SpaceBar),
+                           Movement->IsMovingOnGround() || bCoyote, DeltaSeconds))
     {
         Jump();
         bReleaseBufferedJump = true;
+        // Keep the jump flag in several predicted moves. A single lost movement
+        // packet must not erase a short, otherwise valid late jump.
+        CoyoteInputRepeat = bCoyote ? .1f : 0.f;
     }
 }

@@ -27,6 +27,12 @@ bool FSpinJumpRules::RunTest(const FString& Parameters)
     TestNotNull(TEXT("Past the top"), USpinJump::Refusal(true, false, .25f, Window, -10, 772));
     TestNotNull(TEXT("Standing still"), USpinJump::Refusal(true, false, .15f, Window, 290, 0));
     TestNull(TEXT("Server allows latency"), USpinJump::Refusal(true, false, .45f, Window + USpinJump::ServerSlackSeconds, 30, 772));
+    TestNull(TEXT("A delayed request can arrive shortly after the apex"),
+        USpinJump::Refusal(true, false, .45f, Window + USpinJump::ServerSlackSeconds,
+                           USpinJump::ServerValidationVelocity(-40, Gravity), 772));
+    TestNotNull(TEXT("Server still rejects a request far beyond the apex"),
+        USpinJump::Refusal(true, false, .45f, Window + USpinJump::ServerSlackSeconds,
+                           USpinJump::ServerValidationVelocity(-300, Gravity), 772));
 
     TestEqual(TEXT("Spin starts straight"), USpinJump::SpinAngle(0), 0.f);
     TestEqual(TEXT("Spin ends after one turn"), USpinJump::SpinAngle(1), 360.f);

@@ -8,6 +8,7 @@ class FRidingMove final : public FSavedMove_Character
 {
     using Super = FSavedMove_Character;
     uint8 Inputs = 0;
+    float SavedCoyoteTime = 0.f;
 public:
     virtual void SetMoveFor(ACharacter* Character, float Delta, const FVector& Accel,
                             FNetworkPredictionData_Client_Character& Data) override
@@ -15,12 +16,25 @@ public:
         Super::SetMoveFor(Character, Delta, Accel, Data);
         const auto* Horse = CastChecked<AHorseRunner>(Character);
         const auto* Move = CastChecked<URidingMovement>(Horse->GetCharacterMovement());
+        SavedCoyoteTime = Move->CoyoteTimeLeft;
         const int8 Turn = Move->Steering;
         // Left + right is otherwise impossible. Use it for independent facing.
         Inputs = (uint8(Horse->Gait) << 4) | (Move->FaceController ? FLAG_Custom_2 | FLAG_Custom_3 :
                  Turn < 0 ? FLAG_Custom_2 : Turn > 0 ? FLAG_Custom_3 : 0);
     }
     virtual uint8 GetCompressedFlags() const override { return Super::GetCompressedFlags() | Inputs; }
+    virtual void PrepMoveFor(ACharacter* Character) override
+    {
+        Super::PrepMoveFor(Character);
+        auto* Move = CastChecked<URidingMovement>(Character->GetCharacterMovement());
+        Move->CoyoteTimeLeft = Move->IsFalling() ? SavedCoyoteTime : 0.f;
+    }
+    virtual bool CanCombineWith(const FSavedMovePtr& Next, ACharacter* Character, float MaxDelta) const override
+    {
+        if (SavedCoyoteTime > 0.f || static_cast<const FRidingMove*>(Next.Get())->SavedCoyoteTime > 0.f)
+            return false;
+        return Super::CanCombineWith(Next, Character, MaxDelta);
+    }
 };
 
 class FRidingPrediction final : public FNetworkPredictionData_Client_Character
@@ -34,6 +48,26 @@ public:
 URidingMovement::URidingMovement()
 {
     bTickBeforeOwner = false;
+}
+
+void URidingMovement::OnMovementModeChanged(EMovementMode Previous, uint8 PreviousCustom)
+{
+    const bool WalkedOff = (Previous == MOVE_Walking || Previous == MOVE_NavWalking) &&
+        IsFalling() && CharacterOwner && !CharacterOwner->bPressedJump && Velocity.Z <= 0.f;
+    CoyoteTimeLeft = WalkedOff ? CoyoteWindow : 0.f;
+    Super::OnMovementModeChanged(Previous, PreviousCustom);
+}
+
+bool URidingMovement::DoJump(bool bReplayingMoves, float DeltaTime)
+{
+    const bool WasCoyote = CanUseCoyoteJump();
+    const bool Jumped = Super::DoJump(bReplayingMoves, DeltaTime);
+    if (Jumped && WasCoyote)
+    {
+        CoyoteTimeLeft = 0.f;
+        CastChecked<AHorseRunner>(CharacterOwner)->CoyoteJumped.Broadcast();
+    }
+    return Jumped;
 }
 
 float URidingMovement::GetMaxAcceleration() const
@@ -90,6 +124,8 @@ void URidingMovement::StartNewPhysics(float Delta, int32 Iterations)
     const float Dt = Delta / Steps;
     for (int32 I = 0; I < Steps && HasValidData(); ++I)
     {
+        if (IsFalling())
+            CoyoteTimeLeft = FMath::Max(0.f, CoyoteTimeLeft - Dt);
         if (Steering && !Input.IsNearlyZero())
             Acceleration = FRotator(0, UpdatedComponent->GetComponentRotation().Yaw + Steering * 45., 0).Vector() * Input.Size();
         Super::StartNewPhysics(Dt, Iterations);

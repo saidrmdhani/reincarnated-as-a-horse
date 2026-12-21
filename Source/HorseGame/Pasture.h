@@ -65,6 +65,10 @@ public:
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+    virtual bool CanJumpWhileFalling() const override;
+
+    DECLARE_MULTICAST_DELEGATE(FCoyoteJumped);
+    FCoyoteJumped CoyoteJumped;
 
     UPROPERTY(ReplicatedUsing=ApplyGait, BlueprintReadOnly)
     EHorseGait Gait = EHorseGait::Walk;
@@ -88,6 +92,7 @@ public:
 private:
     FRidingJumpBuffer JumpBuffer;
     bool bReleaseBufferedJump = false;
+    float CoyoteInputRepeat = 0.f;
 
     UFUNCTION()
     void ApplyGait();
