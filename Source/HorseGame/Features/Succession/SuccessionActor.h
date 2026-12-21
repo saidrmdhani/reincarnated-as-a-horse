@@ -202,8 +202,9 @@ private:
     TOptional<FPending> Pending;
 };
 
-// A horse's mouth: G grazes where the horse stands, if it is still or walking. The server decides;
-// the rider hears why a bite was refused.
+// A horse's mouth: M grazes where the horse stands, if it is still or walking. The server decides;
+// the rider hears why a bite was refused. G is PaddockMouth's bite, so both slices can run together.
+inline constexpr double SuccessionChewSeconds = 2; // The server accepts one bite per horse this often.
 UCLASS()
 class HORSEGAME_API USuccessionGrazer : public UActorComponent
 {
@@ -213,7 +214,7 @@ public:
     virtual void TickComponent(float Delta, ELevelTick Type, FActorComponentTickFunction* Tick) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-    // A press of G on the owning client.
+    // A press of M on the owning client.
     void RequestGraze();
 
     UFUNCTION(Server, Reliable)
@@ -240,6 +241,9 @@ private:
 
     UPROPERTY(Replicated)
     int32 Refused = 0;
+
+    // Server only: when this horse's last bite was accepted. Every accepted bite saves and regrows.
+    double LastBite = -1e9;
 };
 
 // Opt-in on every process: -PastureFeatures=GenerationField,Succession (and -FieldPatches=6x1 on

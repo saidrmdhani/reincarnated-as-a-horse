@@ -53,9 +53,10 @@ namespace succession
 inline constexpr uint32_t kVersion = 1;
 inline constexpr int kSeasonsPerYear = 4;
 inline constexpr uint32_t kMaxSeason = 4000;         // A thousand years of history is plenty.
-// The ledger refuses more, so it always fits one replicated array (64 KB) on every peer.
-inline constexpr size_t kMaxDisturbances = 1024;
-inline constexpr size_t kMaxRemovals = 2048;
+// The ledger refuses more. A late joiner receives the whole ledger in one update, which UE caps at
+// 64 KB: about 53 bytes per disturbance and 25 per removal keep both full arrays near 40 KB.
+inline constexpr size_t kMaxDisturbances = 512;
+inline constexpr size_t kMaxRemovals = 512;
 
 // ---------------------------------------------------------------------------------------------
 // Families. Inventory P01-P06.
@@ -506,9 +507,12 @@ inline std::string saveLedger(const Ledger& l)
 
 inline std::string saveRemoved(const Ledger& l) { return streaming::saveEdits(l.removed.all(), l.seed, kVersion); }
 
-// Parses both files. Returns nothing and sets `why` unless both are complete, for this seed and
-// these versions, and list the same removed ids per tile.
-inline std::optional<Ledger> loadLedger(const std::string& ledgerText, const std::string& removedText, uint64_t seed, std::string* why = nullptr)
+// Parses both files. Returns nothing and sets `why` unless the ledger is complete and for this seed
+// and these versions. The ledger is the record: the removed-plant file is only GroundStreaming's
+// per-tile index of it, so a missing, damaged or stale one (a crash between the two writes) is
+// reported in `note` and should be rewritten from the ledger.
+inline std::optional<Ledger> loadLedger(const std::string& ledgerText, const std::string& removedText, uint64_t seed, std::string* why = nullptr,
+                                        std::string* note = nullptr)
 {
     auto refuse = [&](const std::string& reason) {
         if (why)
@@ -593,10 +597,10 @@ inline std::optional<Ledger> loadLedger(const std::string& ledgerText, const std
     }
     std::string editWhy;
     const std::optional<streaming::EditRecord::Map> edits = streaming::loadEdits(removedText, seed, kVersion, &editWhy);
-    if (!edits)
-        return refuse("removed-plant file refused: " + editWhy);
-    if (*edits != out.removed.all())
-        return refuse("the removed-plant file and the ledger list different plants");
+    if (note)
+        *note = !edits ? "the removed-plant file was refused (" + editWhy + ")"
+                : *edits != out.removed.all() ? "the removed-plant file lists different plants from the ledger"
+                                              : "";
     return out;
 }
 
@@ -707,6 +711,7 @@ struct PatchLife
     genfield::PatchId patch;
     int founding = -1, biome = -1;        // Registry biome indices: placement, and the label now.
     uint32_t season = 0;
+    uint64_t registry = 0;                // The digest of the families and biomes it grew from.
     std::vector<Tree> trees;              // Every tree and deadwood site not gone, by site id.
     std::vector<Cover> cover;             // Every living cover plant, in plan order.
     std::vector<Batch> batches;           // What a renderer draws, sorted by name.
@@ -750,6 +755,7 @@ struct PatchLife
         auto mm = [](double cm) { return uint64_t(std::llround(cm * 10)); };
         uint64_t h = genfield::mix(seed ^ uint64_t(patch.x) ^ (uint64_t(patch.y) << 32) ^ (uint64_t(season) << 20));
         h = genfield::mix(h ^ uint64_t(founding + 1) ^ (uint64_t(biome + 1) << 16));
+        h = genfield::mix(h ^ registry);
         for (const Tree& t : trees)
         {
             h = genfield::mix(h ^ t.id);
@@ -809,9 +815,9 @@ inline Chain chainFor(Cause c)
     }
 }
 // A founding log rots straight back to soil instead of ending as a stump.
-inline Stage decayStage(Cause c, int t, bool small, bool founderLog = false)
+inline Stage decayStage(Cause c, int t, bool tiny, bool founderLog = false)
 {
-    if (small)
+    if (tiny)
         return Stage::Gone;
     const Chain k = chainFor(c);
     if (t < k.snag)
@@ -824,7 +830,7 @@ inline Stage decayStage(Cause c, int t, bool small, bool founderLog = false)
         return Stage::NurseStump;
     return Stage::Gone;
 }
-inline int chainEnd(Cause c, bool small, bool founderLog = false) { return small ? 0 : founderLog ? chainFor(c).log : chainFor(c).stump; }
+inline int chainEnd(Cause c, bool tiny, bool founderLog = false) { return tiny ? 0 : founderLog ? chainFor(c).log : chainFor(c).stump; }
 } // namespace detail
 
 // The growth a lineage member reaches on a habitat: the core of family resemblance. Traits come
@@ -881,7 +887,10 @@ public:
         if (!set_.bounds)
             set_.bounds = {{0, 0}, {f_.layout.patchesX - 1, f_.layout.patchesY - 1}};
         if (led_.season > kMaxSeason)
+        {
             error_ = "the ledger's season is out of range";
+            return;
+        }
         regDigest_ = reg_.digest();
         // Long-term anomalies and the per-season index of disturbances.
         const uint32_t s = led_.season;
@@ -1348,7 +1357,7 @@ inline void Grower::growTree(const Site& s, const std::vector<const Site*>& shad
     bool dead = false, bare = false; // Dead: no longer living. Bare: nothing left at the site.
     int born = 0, died = 0, gone = 0, burnt = -1000;
     Cause cause = Cause::None;
-    bool small = false, resprouted = false;
+    bool tiny = false, resprouted = false;
     double stress = 0;
     {
         const Family& f = reg_.families[size_t(familyIndex)];
@@ -1372,9 +1381,9 @@ inline void Grower::growTree(const Site& s, const std::vector<const Site*>& shad
     };
     auto die = [&](uint32_t season, Cause c, const Family& f) {
         const Stage was = stageOfLiving(f, ageAt(season));
-        small = was <= Stage::Sapling || was == Stage::Resprout || c == Cause::Browse || c == Cause::Cleared;
+        tiny = was <= Stage::Sapling || was == Stage::Resprout || c == Cause::Browse || c == Cause::Cleared;
         dead = true, died = int(season), cause = c;
-        if (small)
+        if (tiny)
             bare = true, gone = int(season);
     };
     double fallYaw = 360 * detail::chance(s.id, 0x66616C6Cull);
@@ -1387,7 +1396,7 @@ inline void Grower::growTree(const Site& s, const std::vector<const Site*>& shad
             {
                 if (!dead)
                     die(season, Cause::Cleared, f);
-                bare = true, gone = int(season), small = true;
+                bare = true, gone = int(season), tiny = true;
             }
         for (size_t di : bySeason_[season])
         {
@@ -1410,7 +1419,7 @@ inline void Grower::growTree(const Site& s, const std::vector<const Site*>& shad
                 else
                 {
                     // Lying deadwood burns away; a snag chars.
-                    const Stage st = detail::decayStage(cause, int(season) - died, small, founderLog);
+                    const Stage st = detail::decayStage(cause, int(season) - died, tiny, founderLog);
                     if (st == Stage::RottingLog || st == Stage::NurseStump)
                         bare = true, gone = int(season);
                     else
@@ -1437,7 +1446,7 @@ inline void Grower::growTree(const Site& s, const std::vector<const Site*>& shad
             case Disturb::Clear:
                 if (!dead)
                     die(season, Cause::Cleared, f);
-                bare = true, gone = int(season), small = true;
+                bare = true, gone = int(season), tiny = true;
                 break;
             default:
                 break;
@@ -1461,7 +1470,7 @@ inline void Grower::growTree(const Site& s, const std::vector<const Site*>& shad
         }
         else if (!bare)
         {
-            if (int(season) - died >= detail::chainEnd(cause, small, founderLog))
+            if (int(season) - died >= detail::chainEnd(cause, tiny, founderLog))
                 bare = true, gone = int(season);
         }
         else if (!out.deadwoodSite)
@@ -1490,7 +1499,7 @@ inline void Grower::growTree(const Site& s, const std::vector<const Site*>& shad
             const uint64_t next = detail::recruitId(s.id, nextGen);
             familyIndex = pick;
             gen = nextGen, id = next;
-            born = int(season) + 1, dead = false, bare = false, cause = Cause::None, small = false, resprouted = false, stress = 0;
+            born = int(season) + 1, dead = false, bare = false, cause = Cause::None, tiny = false, resprouted = false, stress = 0;
             fallYaw = 360 * detail::chance(id, 0x66616C6Cull);
         }
     }
@@ -1500,7 +1509,7 @@ inline void Grower::growTree(const Site& s, const std::vector<const Site*>& shad
     out.id = id, out.generation = gen, out.family = uint16_t(familyIndex), out.cause = cause;
     out.crown = f.crown, out.trunk = f.trunk, out.roots = f.roots, out.tiers = tr.tiers, out.branchAngle = tr.branchAngle;
     out.age = !dead ? ageAt(now) : std::max(0, died - born);
-    out.stage = !dead ? stageOfLiving(f, ageAt(now)) : bare ? Stage::Gone : detail::decayStage(cause, int(now) - died, small, founderLog);
+    out.stage = !dead ? stageOfLiving(f, ageAt(now)) : bare ? Stage::Gone : detail::decayStage(cause, int(now) - died, tiny, founderLog);
     out.moisture = genfield::detail::clamp01(s.base.moisture + lt_[now]);
     out.soil = s.base.soil;
     out.light = lightAt(shaders, now);
@@ -1713,12 +1722,12 @@ inline const Grower::Standing& Grower::standing(genfield::PatchId p)
             }
         }
     };
-    std::vector<Candidate> near;
+    std::vector<Candidate> nearby;
     std::vector<biome::Solid> fixed;
     for (int64_t j = -1; j <= 1; ++j)
         for (int64_t i = -1; i <= 1; ++i)
         {
-            candidatesIn({p.x + i, p.y + j}, near);
+            candidatesIn({p.x + i, p.y + j}, nearby);
             fixedSolidsIn({p.x + i, p.y + j}, fixed);
         }
     auto fits = [&](const Candidate& c) {
@@ -1736,7 +1745,7 @@ inline const Grower::Standing& Grower::standing(genfield::PatchId p)
         for (const biome::Solid& o : fixed)
             if (o.id != c.solid.id && biome::detail::overlaps(fp, o.footprint, biome::detail::kSolidGap))
                 return false;
-        for (const Candidate& o : near)
+        for (const Candidate& o : nearby)
         {
             if (o.solid.id == c.solid.id)
                 continue;
@@ -1748,7 +1757,7 @@ inline const Grower::Standing& Grower::standing(genfield::PatchId p)
         }
         return true;
     };
-    for (const Candidate& c : near)
+    for (const Candidate& c : nearby)
         if (c.owner == p)
             out.logFits[c.index] = fits(c);
 
@@ -2017,7 +2026,7 @@ inline PatchLife Grower::grow(genfield::PatchId p)
     for (size_t k = 0; k < size_t(DriftKind::Count); ++k)
         if (sum[k] > 0)
             out.drift.push_back({DriftKind(k), sx[k] / sum[k], sy[k] / sum[k], std::min(sum[k], 12.0)});
-    (void)regDigest_;
+    out.registry = regDigest_;
     return out;
 }
 

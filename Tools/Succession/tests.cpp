@@ -346,8 +346,8 @@ void grazingIsAuthoritative()
     expect(stillGrazed == 0, "cropped grass recovers");
 }
 
-// Catches: ledgers that do not round-trip, partial loads, or a removed-plant file that disagrees
-// with the ledger being accepted.
+// Catches: ledgers that do not round-trip, partial loads, and a crash between the two writes
+// losing the history (the ledger is the record; a stale removed-plant file is only reported).
 void ledgerSavesWhole()
 {
     std::puts("persistence: the ledger and GroundStreaming's edit file round-trip; bad files are refused whole");
@@ -373,8 +373,14 @@ void ledgerSavesWhole()
     succession::Ledger fewer = l;
     fewer.removed = streaming::EditRecord{};
     fewer.removed.remove({0, 0}, 0x0123456789abcdefull);
-    expect(!succession::loadLedger(text, succession::saveRemoved(fewer), 73, &why), "a removed-plant file missing an id is refused");
-    expect(why == "the removed-plant file and the ledger list different plants", "and says why");
+    std::string note;
+    const auto stale = succession::loadLedger(text, succession::saveRemoved(fewer), 73, &why, &note);
+    expect(stale && *stale == l, "a stale removed-plant file cannot lose the ledger's history");
+    expect(note == "the removed-plant file lists different plants from the ledger", "but is reported for rewriting");
+    const auto lost = succession::loadLedger(text, "", 73, &why, &note);
+    expect(lost && *lost == l && note.find("was refused") != std::string::npos, "a missing removed-plant file is reported too");
+    succession::loadLedger(text, removed, 73, &why, &note);
+    expect(note.empty(), "a matching removed-plant file reports nothing");
     succession::Ledger full = ledgerAt(0);
     succession::Disturbance d;
     for (size_t i = 0; i < succession::kMaxDisturbances; ++i)
@@ -433,8 +439,19 @@ void meadowDroughtRecoveryReload()
         expect(bite.accepted, "the parched meadow can still be grazed");
         expect(succession::Grower::applyGraze(l, bite).empty(), "the graze is recorded");
     }
-    // Recovery.
-    l.advance(20);
+    // Recovery. In the first green spring a horse eats a flower: the reload must keep it gone.
+    l.advance(5);
+    {
+        succession::Grower g(f, succession::stock(), settings, l);
+        const succession::PatchLife spring = g.grow(meadow);
+        succession::GrazeResult bite;
+        for (const succession::Cover& c : spring.cover)
+            if (c.layer == biome::Flowers && c.showing && !bite.eaten && std::abs(c.x - 1600) > 300)
+                bite = g.graze(c.x, c.y);
+        expect(bite.accepted && bite.eaten != 0, "a flowering meadow can be grazed, flower and all");
+        expect(succession::Grower::applyGraze(l, bite).empty(), "the bite is recorded");
+    }
+    l.advance(15);
     succession::Grower recovered(f, succession::stock(), settings, l);
     const succession::PatchLife green2 = recovered.grow(meadow);
     const auto after = coverById(green2);
@@ -451,9 +468,14 @@ void meadowDroughtRecoveryReload()
             expect(dry.count(id) == 1, "a first-generation plant now survived the drought");
     }
     expect(recruits > 0, "recolonisation brings new plants");
+    expect(l.removals.size() == 1, "the bite removed one plant");
     for (const succession::Removal& r : l.removals)
         expect(!after.count(r.id), "the eaten plant stays gone");
 
+    // What the server grew before it saved: every tile, from the grower that lived through it.
+    std::map<std::pair<int64_t, int64_t>, uint64_t> expected;
+    for (int64_t x = 0; x < 6; ++x)
+        expected[{x, 0}] = recovered.grow({x, 0}).digest();
     // Save both files as the server does, restart, load.
     const std::string ledgerText = succession::saveLedger(l), removedText = succession::saveRemoved(l);
     {
@@ -475,9 +497,7 @@ void meadowDroughtRecoveryReload()
     config.radius = 1, config.margin = 0, config.maxResident = 4, config.visuals = false;
     streaming::Streamer stream(config, f);
     stream.edits().assign(loaded->removed.all());
-    succession::Grower reference(f, succession::stock(), settings, l);
     succession::Grower restarted(f, succession::stock(), settings, *loaded);
-    std::map<std::pair<int64_t, int64_t>, uint64_t> expected;
     std::map<std::pair<int64_t, int64_t>, int> applied;
     bool removalsTravel = true;
     const double y = f.layout.originY + 500;
@@ -493,8 +513,12 @@ void meadowDroughtRecoveryReload()
             stream.update({{1, x, y, 0, 0}});
             for (const streaming::Job& j : stream.dispatch())
             {
-                // The job carries GroundStreaming's copy of the removed ids for its tile.
-                removalsTravel &= j.removed == loaded->removed.removed(j.key);
+                // The job carries GroundStreaming's copy of the removed ids for its tile, and the
+                // restarted tile grows none of them.
+                removalsTravel &= j.removed == l.removed.removed(j.key);
+                const succession::PatchLife tile = restarted.grow({j.key.x, j.key.y});
+                for (uint64_t id : j.removed)
+                    removalsTravel &= !tile.findCover(id) && !tile.findTree(id);
                 stream.complete(streaming::build(j));
             }
             for (const streaming::Apply& a : stream.apply())
@@ -502,16 +526,15 @@ void meadowDroughtRecoveryReload()
                 {
                     const genfield::PatchId p{a.key.x, a.key.y};
                     const std::pair<int64_t, int64_t> k{p.x, p.y};
-                    if (!expected.count(k))
-                        expected[k] = reference.grow(p).digest();
                     ++applied[k];
-                    expect(restarted.grow(p).digest() == expected[k], "a streamed tile grows the same after a restart");
+                    expect(restarted.grow(p).digest() == expected[k], "a streamed tile grows after a restart what the server grew before saving");
                 }
             if (stream.stats().pending() == 0)
                 break;
         }
     }
-    expect(removalsTravel, "streaming jobs carry the meadow's removed ids");
+    expect(removalsTravel, "streaming jobs carry the removed ids and the restarted tiles grow none of them");
+    expect(!l.removed.removed({0, 0}).empty(), "the meadow tile has a removed id to carry");
     expect(applied[{0, 0}] >= 2, "the meadow tile was evicted and streamed back");
     expect(applied.size() == 6, "every tile streamed");
     // Shelter and cover across the meadow-woodland join, in either order.

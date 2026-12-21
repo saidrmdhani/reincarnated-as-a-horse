@@ -152,17 +152,28 @@ void ASuccession::LoadOrStart(const AGenerationField& Field)
     const genfield::Field& Def = Field.Definition();
     LedgerPath = !Start.File.IsEmpty() ? Start.File : FPaths::ProjectSavedDir() / FString::Printf(TEXT("Succession-%llu.txt"), (unsigned long long)Def.seed);
     RemovedPath = LedgerPath + TEXT(".removed");
+    // A crash inside Move (which deletes before it renames) can leave only the new .tmp, complete.
+    const FString LedgerTmp = LedgerPath + TEXT(".tmp");
+    if (Start.bSave && !IFileManager::Get().FileExists(*LedgerPath) && IFileManager::Get().FileExists(*LedgerTmp))
+    {
+        UE_LOG(LogTemp, Warning, TEXT("Succession ledger: %s is missing; trying the unfinished save %s"), *LedgerPath, *LedgerTmp);
+        IFileManager::Get().Move(*LedgerPath, *LedgerTmp, true);
+    }
     if (Start.bSave && IFileManager::Get().FileExists(*LedgerPath))
     {
         FString LedgerText, RemovedText;
         FFileHelper::LoadFileToString(LedgerText, *LedgerPath);
         FFileHelper::LoadFileToString(RemovedText, *RemovedPath);
-        std::string Why;
-        if (std::optional<succession::Ledger> Loaded = succession::loadLedger(TCHAR_TO_UTF8(*LedgerText), TCHAR_TO_UTF8(*RemovedText), Def.seed, &Why))
+        std::string Why, Note;
+        if (std::optional<succession::Ledger> Loaded =
+                succession::loadLedger(TCHAR_TO_UTF8(*LedgerText), TCHAR_TO_UTF8(*RemovedText), Def.seed, &Why, &Note))
         {
             Ledger = std::move(*Loaded);
             UE_LOG(LogTemp, Display, TEXT("Succession ledger: loaded season %u, %d disturbances, %d removed from %s"), Ledger.season,
                    int32(Ledger.disturbances.size()), int32(Ledger.removals.size()), *LedgerPath);
+            // The ledger is the record; Publish rewrites the removed-plant index from it.
+            if (!Note.empty())
+                UE_LOG(LogTemp, Warning, TEXT("Succession ledger: %s; rewriting it from the ledger"), *SuccessionText(Note));
             return;
         }
         // Refused whole: keep the files for inspection and start fresh.
@@ -191,11 +202,14 @@ void ASuccession::Publish()
     ForceNetUpdate();
     if (!Start.bSave || !bLoaded)
         return;
-    // Written to .tmp and moved over the old file, so a crash never leaves half a ledger.
+    // Each file is written to .tmp and moved over the old one, the ledger first. The ledger is the
+    // record: after a crash between the moves, the load keeps it and rewrites the removed-plant
+    // index; after a crash inside a move, the complete .tmp is picked up.
     const FString Tmp = LedgerPath + TEXT(".tmp"), RemovedTmp = RemovedPath + TEXT(".tmp");
-    const bool bWrote = FFileHelper::SaveStringToFile(SuccessionText(succession::saveRemoved(Ledger)), *RemovedTmp) &&
-                        FFileHelper::SaveStringToFile(SuccessionText(succession::saveLedger(Ledger)), *Tmp) &&
-                        IFileManager::Get().Move(*RemovedPath, *RemovedTmp, true) && IFileManager::Get().Move(*LedgerPath, *Tmp, true);
+    const bool bWrote = FFileHelper::SaveStringToFile(SuccessionText(succession::saveLedger(Ledger)), *Tmp) &&
+                        IFileManager::Get().Move(*LedgerPath, *Tmp, true) &&
+                        FFileHelper::SaveStringToFile(SuccessionText(succession::saveRemoved(Ledger)), *RemovedTmp) &&
+                        IFileManager::Get().Move(*RemovedPath, *RemovedTmp, true);
     UE_LOG(LogTemp, Display, TEXT("Succession ledger: %s season %u, %d disturbances, %d removed"), bWrote ? TEXT("saved") : TEXT("could not save"),
            Ledger.season, int32(Ledger.disturbances.size()), int32(Ledger.removals.size()));
 }
@@ -512,7 +526,8 @@ bool ASuccession::TryGraze(const FVector& Muzzle, FString& Why, uint64& Eaten)
     const AGenerationField* Field = Ground.Get();
     if (!HasAuthority() || !bLoaded || !Field)
         return Why = TEXT("the living surface is not ready"), false;
-    if (!bBuilt)
+    // Judge the bite against plants grown from this very ledger, never an older build.
+    if (!bBuilt || BuiltLedger != Ledger.digest())
         return Why = TEXT("the living surface is still growing"), false;
     std::vector<const succession::PatchLife*> Refs;
     for (const succession::PatchLife& Life : Grown)
@@ -593,13 +608,18 @@ void USuccessionGrazer::ServerGraze_Implementation()
     FString Why;
     uint64 Eaten = 0;
     bool bOk = false;
+    const double Now = GetWorld()->GetTimeSeconds();
     if (const TCHAR* Local = Refusal(0.3))
         Why = Local;
+    else if (Now - LastBite < SuccessionChewSeconds)
+        Why = TEXT("still chewing the last bite");
     else if (ASuccession* Surface = ASuccession::Find(GetWorld()))
         bOk = Surface->TryGraze(Muzzle(), Why, Eaten);
     else
         Why = TEXT("there is no living surface here");
     ++(bOk ? Accepted : Refused);
+    if (bOk)
+        LastBite = Now;
     GetOwner()->ForceNetUpdate();
     ClientAnswer(bOk, Why, Eaten);
 }
@@ -618,7 +638,7 @@ void USuccessionGrazer::TickComponent(float Delta, ELevelTick Type, FActorCompon
     Super::TickComponent(Delta, Type, Tick);
     const auto* Horse = Cast<AHorseRunner>(GetOwner());
     if (Horse && Horse->IsLocallyControlled())
-        if (auto* PC = Cast<APlayerController>(Horse->GetController()); PC && !PC->bShowMouseCursor && PC->WasInputKeyJustPressed(EKeys::G))
+        if (auto* PC = Cast<APlayerController>(Horse->GetController()); PC && !PC->bShowMouseCursor && PC->WasInputKeyJustPressed(EKeys::M))
             RequestGraze();
 }
 

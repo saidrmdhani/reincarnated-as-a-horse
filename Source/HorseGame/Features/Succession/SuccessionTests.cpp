@@ -68,7 +68,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSuccessionTestGraze, "HorseGame.Succession.Gra
 bool FSuccessionTestGraze::RunTest(const FString& Parameters)
 {
     // Catches: a bite accepted twice, off the field or on the trail; an eaten plant that returns
-    // after a save and load; a removed-plant file that disagrees with the ledger being accepted.
+    // after a save and load; a stale removed-plant file (a crash between the two writes) losing
+    // the ledger's history instead of being reported.
     const genfield::Field F = SuccessionTestField();
     succession::Ledger L;
     L.season = 5;
@@ -79,27 +80,36 @@ bool FSuccessionTestGraze::RunTest(const FString& Parameters)
     std::vector<const succession::PatchLife*> Refs;
     for (const auto& Life : Lives)
         Refs.push_back(&Life);
-    const succession::GrazeResult Bite = succession::grazeAt(F, L, Refs, 1600, 900);
-    TestTrue(TEXT("A meadow bite is accepted"), Bite.accepted);
+    // Beside a flower, so the bite eats a plant the reload must keep gone.
+    succession::GrazeResult Bite;
+    for (const succession::Cover& C : Lives[0].cover)
+        if (C.layer == biome::Flowers && C.showing && !Bite.eaten)
+            Bite = succession::grazeAt(F, L, Refs, C.x, C.y);
+    if (!TestTrue(TEXT("A meadow bite beside a flower is accepted and eats a plant"), Bite.accepted && Bite.eaten != 0))
+        return false;
     TestTrue(TEXT("Recorded"), succession::Grower::applyGraze(L, Bite).empty());
-    TestFalse(TEXT("The same spot is refused"), succession::grazeAt(F, L, Refs, 1620, 900).accepted);
+    TestFalse(TEXT("The same spot is refused"), succession::grazeAt(F, L, Refs, Bite.x + 20, Bite.y).accepted);
     TestFalse(TEXT("Off the field is refused"), succession::grazeAt(F, L, Refs, -2000, 0).accepted);
     const double PathY = F.layout.originY + genfield::detail::pathCentre(F.layout, 2500);
     TestFalse(TEXT("The trail is refused"), succession::grazeAt(F, L, Refs, F.layout.originX + 2500, PathY).accepted);
     L.advance(30);
+    // What the server grows before it saves.
+    const uint64 Expected = succession::Grower(F, succession::stock(), succession::route(), L).grow({0, 0}).digest();
     const std::string LedgerText = succession::saveLedger(L), RemovedText = succession::saveRemoved(L);
     const std::optional<succession::Ledger> Back = succession::loadLedger(LedgerText, RemovedText, L.seed);
     if (!TestTrue(TEXT("Saved ledger loads"), Back.has_value()))
         return false;
     TestTrue(TEXT("Round trip"), *Back == L);
-    succession::Grower Before(F, succession::stock(), succession::route(), L), After(F, succession::stock(), succession::route(), *Back);
+    succession::Grower After(F, succession::stock(), succession::route(), *Back);
     const succession::PatchLife Meadow = After.grow({0, 0});
-    TestEqual(TEXT("Reload grows the same meadow"), Meadow.digest(), Before.grow({0, 0}).digest());
-    if (Bite.eaten)
-        TestTrue(TEXT("The eaten plant stays gone"), Meadow.findCover(Bite.eaten) == nullptr && Meadow.findTree(Bite.eaten) == nullptr);
+    TestEqual(TEXT("Reload grows the meadow the server grew before saving"), Meadow.digest(), Expected);
+    TestTrue(TEXT("The eaten plant stays gone"), Meadow.findCover(Bite.eaten) == nullptr && Meadow.findTree(Bite.eaten) == nullptr);
     succession::Ledger Fewer = L;
     Fewer.removed = streaming::EditRecord{};
-    TestFalse(TEXT("A removed-plant file missing ids is refused"), succession::loadLedger(LedgerText, succession::saveRemoved(Fewer), L.seed).has_value());
+    std::string Why, Note;
+    const std::optional<succession::Ledger> Stale = succession::loadLedger(LedgerText, succession::saveRemoved(Fewer), L.seed, &Why, &Note);
+    TestTrue(TEXT("A stale removed-plant file keeps the ledger's history"), Stale.has_value() && *Stale == L);
+    TestFalse(TEXT("and is reported for rewriting"), Note.empty());
     return true;
 }
 
@@ -125,7 +135,7 @@ bool FSuccessionTestAdapter::RunTest(const FString& Parameters)
     ASuccession::StaticClass()->SetUpRuntimeReplicationData();
     TArray<FLifetimeProperty> Props;
     GetDefault<ASuccession>()->GetLifetimeReplicatedProps(Props);
-    for (const TCHAR* Name : {TEXT("Season"), TEXT("Spells"), TEXT("Disturbances"), TEXT("Removals"), TEXT("ServerLedgerDigest"), TEXT("ServerDigest"), TEXT("bRoute")})
+    for (const TCHAR* Name : {TEXT("Season"), TEXT("Spells"), TEXT("Disturbances"), TEXT("Removals"), TEXT("ServerLedgerDigest"), TEXT("ServerDigest"), TEXT("ServerDigestLedger"), TEXT("bRoute")})
     {
         const FProperty* Property = FindFProperty<FProperty>(ASuccession::StaticClass(), Name);
         if (!TestNotNull(FString::Printf(TEXT("%s property"), Name), Property))
@@ -137,7 +147,14 @@ bool FSuccessionTestAdapter::RunTest(const FString& Parameters)
     USuccessionGrazer::StaticClass()->SetUpRuntimeReplicationData();
     TArray<FLifetimeProperty> GrazerProps;
     GetDefault<USuccessionGrazer>()->GetLifetimeReplicatedProps(GrazerProps);
-    TestEqual(TEXT("Grazer counters replicate"), GrazerProps.Num() >= 2, true);
+    for (const TCHAR* Name : {TEXT("Accepted"), TEXT("Refused")})
+    {
+        const FProperty* Property = FindFProperty<FProperty>(USuccessionGrazer::StaticClass(), Name);
+        if (!TestNotNull(FString::Printf(TEXT("Grazer %s property"), Name), Property))
+            continue;
+        TestNotNull(FString::Printf(TEXT("Grazer %s replicates"), Name),
+                    GrazerProps.FindByPredicate([&](const FLifetimeProperty& P) { return P.RepIndex == Property->RepIndex; }));
+    }
     return true;
 }
 #endif

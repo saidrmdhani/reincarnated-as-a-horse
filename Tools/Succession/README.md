@@ -7,7 +7,7 @@ The living surface has a history (P0 session 05, [#37](https://github.com/fbal98
 - **A ride across biomes.** On `-FieldPatches=6x1`, each 10 m patch is one biome: woodland clearing (B02), mixed forest (B02), prairie (B03), Mediterranean scrub (B05), freshwater marsh (B06) and riverside woodland (B04). The trail stays clear of every trunk, log and snag, and the horse collides with what stands.
 - **Families, not random trees.** Trees in one 12 m stand share a lineage. Seedlings inherit their parent's trunk form, roots, branch tiers and crown. A wet bank and a dry slope of the same stand still look related.
 - **Ages and decay.** Seedling, sapling, adult and old crown. A tree dies, then becomes a dead crown, a hollow or charred snag, a fallen log, a nurse stump and finally nothing. Logs fall away from the trail. Fungus appears on rotting wood. Burnt broadleaves can resprout.
-- **Grazing.** Press **G** at walking speed to graze. The server checks the bite and crops the grass within 1.4 m. It also eats the nearest flower or seedling, and that plant stays gone for every player and across restarts. A second bite in the same place in the same season is refused.
+- **Grazing.** Press **M** at walking speed to graze, at most one bite every 2 s. The server checks the bite and crops the grass within 1.4 m. It also eats the nearest flower or seedling, and that plant stays gone for every player and across restarts. A second bite in the same place in the same season is refused.
 - **Weather does not relabel biomes.** A dry summer browns the meadow and kills some plants. The biome changes only after many seasons of drought, and even then the founding biome decides where trees stand. Plants that died are replaced by new plants with new ids.
 
 The art is placeholder. Living trees and cover use the existing meadow, woods and BiomeRecipes meshes. Snags, logs and stumps are tinted stand-ins.
@@ -44,7 +44,7 @@ Everything is in [Succession.h](../../Source/HorseGame/Features/Succession/Succe
 - **Habitat.** Long-term moisture is the field's wetness plus an exponential average of the spells (16 seasons). A biome changes only when long-term habitat leaves its window by a margin. The founding biome places sites through `biome::Planner`, so trails, keep-outs, overrides and spacing are the same as BiomeRecipes.
 - **Light.** Crowns of surviving trees shade the ground. A burn or windthrow opens the canopy, which closes again over 40 seasons.
 - **Replication.** The server replicates the ledger. Each client rebuilds it, checks its digest against the server's, and grows the patches on a background task. The final log line `Succession built: ... digest D` must match on every peer.
-- **Persistence.** The ledger is saved as text with an FNV checksum. Removed ids are also saved through GroundStreaming's `streaming::saveEdits` format next to it (`.removed`). A file that fails its checksum, names another seed, or disagrees with its removed file is moved to `.refused`, and the server starts fresh.
+- **Persistence.** The ledger is saved as text with an FNV checksum. Removed ids are also saved next to it in GroundStreaming's `streaming::saveEdits` format (`.removed`), as a per-tile index. Each file is written to `.tmp` and moved into place, the ledger first. A missing, damaged or stale `.removed` file is reported and rewritten from the ledger. If the ledger itself is missing after a crash, the complete `.tmp` is used. A ledger that fails its checksum or names another seed is moved to `.refused`, and the server starts fresh.
 
 ## Sibling API
 
@@ -79,7 +79,7 @@ if (!ASuccession::Find(GetWorld())->Disturb(Fire, Why))
 
 ## Budget
 
-On a 6 × 1 field at season 8: 6 patches, 10 trees, about 4,000 cover instances and 11 solids. A full regrow takes a few milliseconds on a background task. The game thread only swaps components. Replication is capped at 1,024 disturbances and 2,048 removals.
+On a 6 × 1 field at season 8: 6 patches, 10 trees, about 4,000 cover instances and 11 solids. A full regrow of the 6 × 1 field takes 0.4–0.6 s on a background task, from season 8 to season 4000 and with 1,000 disturbances. The game thread only swaps components. A late joiner receives the whole ledger in one update, which UE caps at 64 KB, so the ledger holds at most 512 disturbances and 512 removals (about 40 KB).
 
 ## Limits
 
@@ -87,7 +87,9 @@ On a 6 × 1 field at season 8: 6 patches, 10 trees, about 4,000 cover instances 
 - Light comes from crowns only, not from terrain.
 - Biome edges are hard at the 10 m patch borders.
 - Every ledger change regrows all patches and recreates their components.
-- **G** is a new key binding. The reserved-keys list in `docs/slices.md` is a shared file and does not list it yet.
+- **M** is a new key binding. G was taken by PaddockMouth's bite. The reserved-keys list in `docs/slices.md` is a shared file and does not list M yet.
 - Grazing is allowed only at walking speed or slower.
+- A full ledger refuses further bites and disturbances. Old grazing is not compacted yet, so a long-running server fills its ledger after 512 accepted bites.
+- The probe does not check that a client stands on a log or stump collider.
 - The in-engine reload uses GroundStreaming's save format but not its streaming actor. Streaming is exercised in the offline test.
 - 80 FPS on a rendered client has not been measured yet.

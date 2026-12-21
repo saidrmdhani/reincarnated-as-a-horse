@@ -23,8 +23,16 @@ constexpr double SuccessionProbeU = 600, SuccessionProbeV = 900;
 
 // The flower in the meadow patch with the most flowering neighbours within a metre, off the trail,
 // nearest the preferred spot on ties. A rider stopping on it has it within reach of the muzzle.
+// Spots grazed this season (a ledger saved by an earlier run) are skipped: the server would refuse.
 bool SuccessionProbeFlower(const ASuccession& Surface, const genfield::Field& Field, FVector2D& Out)
 {
+    const succession::Ledger& Ledger = Surface.CurrentLedger();
+    auto GrazedNow = [&](double X, double Y) {
+        for (const succession::Disturbance& D : Ledger.disturbances)
+            if (D.kind == succession::Disturb::Graze && D.season == Ledger.season && FVector2D(D.x - X, D.y - Y).Size() < 2 * succession::kGrazeRadius)
+                return true;
+        return false;
+    };
     const double PreferX = Field.layout.originX + SuccessionProbeU, PreferY = Field.layout.originY + SuccessionProbeV;
     int32 Best = -1;
     double BestDistance = 0;
@@ -36,7 +44,7 @@ bool SuccessionProbeFlower(const ASuccession& Surface, const genfield::Field& Fi
         {
             if (C.layer != biome::Flowers || !C.showing || genfield::sample(Field, C.x, C.y).path > 0.05)
                 continue;
-            if (C.y < Field.layout.originY + 150 || C.y > Field.layout.originY + Field.layout.patchSize - 150)
+            if (C.y < Field.layout.originY + 150 || C.y > Field.layout.originY + Field.layout.patchSize - 150 || GrazedNow(C.x, C.y))
                 continue; // Keep the horse on the field.
             int32 Near = 0;
             for (const succession::Cover& O : Life.cover)
@@ -58,7 +66,8 @@ void USuccessionProbe::Drive(AHorseRunner& Self, float DeltaTime)
     auto* Grazer = Self.FindComponentByClass<USuccessionGrazer>();
     if (!Field || !Field->IsBuilt() || !Surface || !Peer || !Grazer || !Surface->MatchesAuthority())
     {
-        if (Elapsed > 45)
+        // Only the first match has a deadline here: later rebuilds are bounded by the stuck check.
+        if (Role < 0 && Elapsed > 45)
             Fail(FString::Printf(TEXT("the living surface never matched the server (field %d, surface %d, built %d, grazer %d, life %016llx vs %016llx); enable GenerationField and Succession on every process"),
                                  Field && Field->IsBuilt(), Surface != nullptr, Surface && Surface->IsBuilt(), Grazer != nullptr,
                                  Surface ? (unsigned long long)Surface->LifeDigest() : 0ull, Surface ? (unsigned long long)Surface->AuthorityDigest() : 0ull));
@@ -72,13 +81,13 @@ void USuccessionProbe::Drive(AHorseRunner& Self, float DeltaTime)
             return;
         Role = Mine->GetPlayerId() < Theirs->GetPlayerId() ? 0 : 1;
         InitialLedger = Surface->AuthorityLedgerDigest();
+        InitialDisturbances = int32(Surface->CurrentLedger().disturbances.size());
         PhaseStart = Elapsed;
         UE_LOG(LogTemp, Display, TEXT("SuccessionProbe: role %d, season %u, %d solids, life %016llx"), Role, Surface->CurrentLedger().season,
                Surface->SolidCount(), (unsigned long long)Surface->LifeDigest());
     }
     if (Elapsed > 100)
         return Fail(FString::Printf(TEXT("role %d stuck in phase %d (last answer '%s')"), Role, Phase, *Grazer->LastAnswer));
-    const genfield::Layout& Layout = Field->Definition().layout;
     const succession::Ledger& Ledger = Surface->CurrentLedger();
     auto Next = [&] { ++Phase, PhaseStart = Elapsed; };
 
@@ -86,7 +95,10 @@ void USuccessionProbe::Drive(AHorseRunner& Self, float DeltaTime)
     {
         if (Phase == 0)
         {
-            // From the arena floor, before the field: the server must refuse.
+            // From the arena floor, before the field: the server must refuse. Wait for the horse to
+            // settle, or the client refuses locally and nothing reaches the server.
+            if (Grazer->Refusal())
+                return;
             Grazer->RequestGraze();
             return Next();
         }
@@ -102,7 +114,7 @@ void USuccessionProbe::Drive(AHorseRunner& Self, float DeltaTime)
         }
         // Watch the peer's bite arrive and grow it to the server's digest.
         const auto* Theirs = Peer->FindComponentByClass<USuccessionGrazer>();
-        if (Ledger.disturbances.empty() || !Theirs || Theirs->AcceptedBites() < 1)
+        if (int32(Ledger.disturbances.size()) <= InitialDisturbances || !Theirs || Theirs->AcceptedBites() < 1)
             return;
         if (Surface->AuthorityLedgerDigest() == InitialLedger)
             return Fail(TEXT("the peer's bite was accepted but the ledger did not change"));
@@ -138,10 +150,18 @@ void USuccessionProbe::Drive(AHorseRunner& Self, float DeltaTime)
         if (Grazer->LastAnswer != TEXT("grazed"))
             return Fail(FString::Printf(TEXT("the first bite at (%.0f, %.0f) was refused: %s"), Grazer->Muzzle().X, Grazer->Muzzle().Y, *Grazer->LastAnswer));
         Eaten = Grazer->LastEaten;
-        Grazer->RequestGraze();
         return Next();
     }
     if (Phase == 2)
+    {
+        // Bite the same spot again once the horse has chewed and the bite is grown everywhere, so
+        // the only possible refusal left is the ledger's.
+        if (Elapsed - PhaseStart < SuccessionChewSeconds + 0.5 || Surface->AuthorityLedgerDigest() == InitialLedger)
+            return;
+        Grazer->RequestGraze();
+        return Next();
+    }
+    if (Phase == 3)
     {
         if (Grazer->Answers < 2)
             return;
@@ -153,11 +173,11 @@ void USuccessionProbe::Drive(AHorseRunner& Self, float DeltaTime)
     }
     // The bite must be in this client's grown ledger, digests equal to the server's, the eaten plant
     // gone and the grass around the muzzle cropped.
-    if (Ledger.disturbances.size() != 1 || Surface->AuthorityLedgerDigest() == InitialLedger)
+    if (int32(Ledger.disturbances.size()) != InitialDisturbances + 1 || Surface->AuthorityLedgerDigest() == InitialLedger)
         return;
     if (Grazer->AcceptedBites() != 1 || Grazer->RefusedBites() != 1)
         return Fail(FString::Printf(TEXT("server counted %d accepted and %d refused bites, expected 1 and 1"), Grazer->AcceptedBites(), Grazer->RefusedBites()));
-    const succession::Disturbance& Bite = Ledger.disturbances.front();
+    const succession::Disturbance& Bite = Ledger.disturbances.back();
     int32 Cropped = 0;
     for (const succession::PatchLife& Life : Surface->Lives())
     {
