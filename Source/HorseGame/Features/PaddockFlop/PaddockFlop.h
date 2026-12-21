@@ -72,6 +72,7 @@ public:
 
 private:
     friend class FPaddockFlopRecovery;
+    friend class UPaddockFlopRapidProbe;
     UPROPERTY(ReplicatedUsing=OnRep_Posture)
     FPaddockPostureState Pose;
     UPROPERTY(Replicated)
@@ -85,9 +86,9 @@ private:
     UFUNCTION()
     void OnRep_Posture();
     UFUNCTION(Server, Reliable)
-    void ServerToggleFlop(uint32 Epoch, uint32 Recovery, bool bClientSawDown);
+    void ServerToggleFlop(uint32 Recovery, bool bClientSawDown);
     UFUNCTION(Server, Reliable)
-    void ServerPose(EPaddockPosture Wanted, uint32 Epoch, uint32 Recovery);
+    void ServerPose(EPaddockPosture Wanted, uint32 Recovery);
     UFUNCTION(Client, Reliable)
     void ClientRecovered(FVector_NetQuantize10 At, float Yaw);
 

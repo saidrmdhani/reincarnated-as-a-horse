@@ -47,19 +47,17 @@ AHorseRunner* UPaddockFlop::Holder() const { return Puller.Get(); }
 
 void UPaddockFlop::RequestFlop()
 {
-    ServerToggleFlop(Paddock::Epoch(*CastChecked<AHorseRunner>(GetOwner())), Pose.Recovery, IsDown());
+    ServerToggleFlop(Pose.Recovery, IsDown());
 }
 
 void UPaddockFlop::RequestOffer()
 {
-    ServerPose(IsOffered() || Holder() ? EPaddockPosture::Limp : EPaddockPosture::Tail,
-               Paddock::Epoch(*CastChecked<AHorseRunner>(GetOwner())), Pose.Recovery);
+    ServerPose(IsOffered() || Holder() ? EPaddockPosture::Limp : EPaddockPosture::Tail, Pose.Recovery);
 }
 
 void UPaddockFlop::RequestLaunch()
 {
-    ServerPose(IsLaunchReady() ? EPaddockPosture::Limp : EPaddockPosture::Braced,
-               Paddock::Epoch(*CastChecked<AHorseRunner>(GetOwner())), Pose.Recovery);
+    ServerPose(IsLaunchReady() ? EPaddockPosture::Limp : EPaddockPosture::Braced, Pose.Recovery);
 }
 
 void UPaddockFlop::OnRep_Posture()
@@ -75,10 +73,10 @@ void UPaddockFlop::OnRep_Posture()
         Move->SetMovementMode(MOVE_Falling);
 }
 
-void UPaddockFlop::ServerToggleFlop_Implementation(uint32 Epoch, uint32 Recovery, bool bClientSawDown)
+void UPaddockFlop::ServerToggleFlop_Implementation(uint32 Recovery, bool bClientSawDown)
 {
     auto& Horse = *CastChecked<AHorseRunner>(GetOwner());
-    if (Epoch != Paddock::Epoch(Horse) || Recovery != Pose.Recovery)
+    if (Recovery != Pose.Recovery)
     {
         // Keep the old recovery guarantee across a reset without letting a queued
         // pre-reset collapse change the rider's new posture.
@@ -88,10 +86,10 @@ void UPaddockFlop::ServerToggleFlop_Implementation(uint32 Epoch, uint32 Recovery
     }
     // Reliable taps arrive in order; resolve each against the server's current
     // state, even when the owner has not received the preceding posture yet.
-    ServerPose_Implementation(IsDown() ? EPaddockPosture::Standing : EPaddockPosture::Limp, Epoch, Recovery);
+    ServerPose_Implementation(IsDown() ? EPaddockPosture::Standing : EPaddockPosture::Limp, Recovery);
 }
 
-void UPaddockFlop::ServerPose_Implementation(EPaddockPosture Wanted, uint32 Epoch, uint32 Recovery)
+void UPaddockFlop::ServerPose_Implementation(EPaddockPosture Wanted, uint32 Recovery)
 {
     auto& Horse = *CastChecked<AHorseRunner>(GetOwner());
     if (Wanted == EPaddockPosture::Standing)
@@ -100,7 +98,7 @@ void UPaddockFlop::ServerPose_Implementation(EPaddockPosture Wanted, uint32 Epoc
             Stand(Horse);
         return;
     }
-    if (Epoch != Paddock::Epoch(Horse) || Recovery != Pose.Recovery ||
+    if (Recovery != Pose.Recovery ||
         (Wanted != EPaddockPosture::Limp && Wanted != EPaddockPosture::Tail && Wanted != EPaddockPosture::Braced))
         return;
     const double Now = GetWorld()->GetTimeSeconds();
@@ -237,8 +235,12 @@ void UPaddockFlop::Stand(AHorseRunner& Horse)
     }
     // A regular toggle is not an external rescue. Keep subsequent rapid taps valid.
     ResetBody(false);
-    if (!bFound)
-        UPaddockFieldFeature::Rescue(Horse);
+    if (!bFound && UPaddockFieldFeature::Rescue(Horse))
+    {
+        // A fallback relocates the rider, so queued pre-relocation input is stale.
+        ++Pose.Recovery;
+        Horse.ForceNetUpdate();
+    }
     ClientRecovered(Horse.GetActorLocation(), Horse.GetActorRotation().Yaw);
 }
 
