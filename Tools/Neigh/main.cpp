@@ -1,4 +1,4 @@
-// Writes the calls as WAV files, to listen to the synthesis without Unreal.
+// Writes the calls as WAV files, to listen to the calls without Unreal.
 //   ./Tools/Neigh/build.sh && ls build/neigh/*.wav
 #include "Call.h"
 #include "Voice.h"

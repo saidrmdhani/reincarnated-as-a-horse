@@ -13,7 +13,7 @@ ok() { grep -aq "Python script executed successfully" "$1" && ! grep -aq "LogPyt
 mkdir -p build
 [ "${SKIP_BLENDER:-0}" = 1 ] || {
   blender -b --python-exit-code 1 -P Tools/Weather/model.py > build/weather-model.log 2>&1
-  python3 Tools/Weather/sounds.py > build/weather-sounds.log
+  uv run --with scipy python Tools/Weather/sounds.py > build/weather-sounds.log
   blender -b --python-exit-code 1 -P Tools/PineValley/model.py > build/model.log 2>&1
 }
 cmd Tools/Weather/build_assets.py > build/weather-assets.log 2>&1

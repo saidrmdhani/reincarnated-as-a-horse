@@ -141,7 +141,7 @@ private:
     void CutShort(double Now);
     void Present(const FNeighRelease& Showing);
     void VoiceCall(const FNeighRelease& Showing);
-    void PlayCall(const std::vector<int16_t>& Pcm, float SynthPitch);
+    void PlayCall(const std::vector<int16_t>& Pcm, float RecordedPitch);
     bool InEarshot(double Reach) const;
     void Hear(const AHorseRunner& Caller, const FNeighRelease& Calling);
     void ShowDraw(bool bDrawing);
@@ -206,6 +206,6 @@ private:
     TObjectPtr<UAudioComponent> BreathSound;
 
     double CallSoundEnds = 0, BreathSoundEnds = 0;
-    float CallSoundPitch = 0; // the pitch the playing call was synthesised at
-    uint32 SoundTicket = 0; // a call synthesised for an older ticket is dropped
+    float CallSoundPitch = 0; // the pitch the playing call was prepared at
+    uint32 SoundTicket = 0; // a call prepared for an older ticket is dropped
 };

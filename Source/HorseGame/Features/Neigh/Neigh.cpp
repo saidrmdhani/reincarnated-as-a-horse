@@ -512,7 +512,7 @@ void UNeighCall::VoiceCall(const FNeighRelease& Showing)
     Silence(CallSound, .05f);
     if (!Audible() || !InEarshot(neigh::reach(Showing.Strength)))
         return;
-    // Synthesis takes a millisecond or two, so it runs off the game thread.
+    // Resample the selected recording off the game thread.
     const double Strength = Showing.Strength, Pitch = Showing.Pitch, Length = Showing.Length;
     const uint32 Seed = 7u + Showing.Serial + 131u * Showing.Nonce;
     TWeakObjectPtr<UNeighCall> Weak(this);
@@ -526,7 +526,7 @@ void UNeighCall::VoiceCall(const FNeighRelease& Showing)
     });
 }
 
-void UNeighCall::PlayCall(const std::vector<int16_t>& Pcm, float SynthPitch)
+void UNeighCall::PlayCall(const std::vector<int16_t>& Pcm, float RecordedPitch)
 {
     if (ShownCall.Length <= 0 || ShownCall.CutAt >= 0)
         return;
@@ -538,9 +538,9 @@ void UNeighCall::PlayCall(const std::vector<int16_t>& Pcm, float SynthPitch)
     const double Strength = ShownCall.Strength;
     Sound(TArray<int16>(reinterpret_cast<const int16*>(Pcm.data()) + Skip, int32(Pcm.size()) - Skip), float(ShownCall.Length - Into),
           float(neigh::loudness(Strength)), float(neigh::reach(Strength)), CallSound);
-    CallSoundPitch = SynthPitch;
-    if (CallSound && ShownCall.Pitch != SynthPitch)
-        CallSound->SetPitchMultiplier(ShownCall.Pitch / SynthPitch);
+    CallSoundPitch = RecordedPitch;
+    if (CallSound && ShownCall.Pitch != RecordedPitch)
+        CallSound->SetPitchMultiplier(ShownCall.Pitch / RecordedPitch);
     CallSoundEnds = GetWorld()->GetTimeSeconds() + (ShownCall.Length - Into);
 }
 

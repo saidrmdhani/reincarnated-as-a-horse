@@ -42,12 +42,12 @@ The call carries its strength, kind (solo, cut in or harmony), time, pitch and l
 | File | Owns |
 | --- | --- |
 | `Call.h` | Tap or hold, reach, rate limit, cut and harmony, and when a peer may voice a call |
-| `Voice.h` | The low nicker, rising whinny and indrawn breath, synthesised as 16-bit PCM |
+| `Voice.h` | Recorded snorts, whinnies and breathing in 16-bit PCM |
 | `Breath.h` | The low-poly puffs, wisps and ring |
 | `Pose.h` | Turns of Naqeeb's neck, head and ears, for the caller and for listeners |
 | `Neigh.cpp` | The replicated component on each horse, the N key, sound and visuals |
 
-The server replicates each release once as `FNeighRelease`, with a serial number, and the breath being drawn. The rider predicts both and the server's answer retunes the rider's call. Each peer synthesises a call off the game thread, only when its camera is in earshot, and starts the sound where the visuals already are.
+The server replicates each release once as `FNeighRelease`, with a serial number, and the breath being drawn. The rider predicts both and the server's answer retunes the rider's call. Each peer resamples a recording off the game thread, only when its camera is in earshot, and starts the sound where the visuals already are.
 
 ## Placeholders
 
@@ -56,7 +56,7 @@ These need real assets or a later slice. Everything else is final for the protot
 - **A jaw.** Naqeeb's rig has no jaw bone, so the head lifts against the neck to open the muzzle. A `Jaw` bone under `Head` would let the mouth open properly. Issue #8 needs one for biting too.
 - **A mixer.** Calls play on the default sound class. Add a Voice or SFX class, a volume slider in the Trail Menu settings and captions for important calls.
 
-Listen to the synthesis without Unreal: `./Tools/Neigh/build.sh` writes `build/neigh/tap.wav`, `held.wav`, `full.wav`, `harmony.wav` and `inhale.wav`.
+Listen to the calls without Unreal: `./Tools/Neigh/build.sh` writes `build/neigh/tap.wav`, `held.wav`, `full.wav`, `harmony.wav` and `inhale.wav`.
 
 ## Test
 

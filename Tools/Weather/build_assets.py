@@ -210,7 +210,7 @@ for name in ["Precipitation", "Hoofprint", "Overcast"]:
         build.set_editor_property("remove_degenerates", False)
         meshes.set_lod_build_settings(mesh, 0, build)
     save(mesh)
-# Synthesized sounds (Tools/Weather/sounds.py). Beds loop.
+# Field recordings (Tools/Weather/sounds.py). Beds loop.
 sounds = ROOT + "/Sounds"
 for wav in sorted((project / "build" / "Weather" / "Sounds").glob("*.wav")):
     if assets.does_asset_exist(sounds + "/" + wav.stem):

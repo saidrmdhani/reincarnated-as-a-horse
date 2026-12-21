@@ -29,7 +29,7 @@ Update this file at the end of every working block so the work survives compacti
 - B. Weather: replicated intent, local climate, sky/light/fog response, rain, snow, wetness, puddles.
 - C. Horses: coat shading, wet/mud/snow/dust masks anchored to the body, drying.
 - D. Ground: hoofprints, surface-dependent spray, flattened grass.
-- E. Audio: synthesized surface hoofbeats and ambient beds.
+- E. Audio: recorded surface hoofbeats and ambient beds.
 - F. Snow ridge and thaw. G. Extend to Meadow and generated biomes.
 
 ## Status
@@ -68,7 +68,7 @@ blocked a clean run. `Tools/perf-check.sh` now accepts SERVER_ARGS/CLIENT_ARGS (
   far ripples fade, fresnel opacity, flow strips moved under the surface, sky light lower hemisphere lit.
 - Life: chimney smoke drifting with the wind; storms lower the snow line on the ridges; wake rings drift
   downstream; mud flecks / powder / dust / splashes follow real hoof plants.
-- Audio: synthesized (Tools/Weather/sounds.py) — hoofbeats x6 surfaces x3 takes, wind/rain/creek loops,
+- Audio: recorded (Tools/Weather/sounds.py) — hoofbeats x6 surfaces x3 takes, wind/rain/creek loops,
   thunder. NOT listened to by a human yet; only checked by RMS envelopes.
 - Director adopts sun/sky/fog values other features write (MeadowLight spawns/positions its own sun late)
   and blends its grade to zero in fair weather.

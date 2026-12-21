@@ -1,117 +1,85 @@
 #pragma once
-// Shared horse voice. Tools/Neigh/build.sh renders the calls offline.
+// Field recordings, mono 16-bit little-endian PCM. The offline player reads the
+// same files as Unreal. Playback never needs network access or an audio decoder.
 #include "Features/Neigh/Call.h"
-#include <array>
-#include <cmath>
-#include <cstdint>
-#include <vector>
+#if defined(WITH_ENGINE) && WITH_ENGINE
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#else
+#include <fstream>
+#include <string>
+#endif
 
 namespace neigh
 {
 inline constexpr int kSampleRate = 22050;
-inline constexpr double kPeak = .89; // -1 dBFS
-
-// The trill rate at a point of a call, from 0 to 1. Shared by the voice and the head shake.
-inline double trillHz(double u) { return 8.5 + 4 * std::clamp(u, 0., 1.); }
+inline constexpr double kPeak = .89;
 
 namespace detail
 {
-// Sine of a phase held as a fraction of a turn in 32 bits, so harmonics wrap for free.
-inline float sine(uint32_t phase)
+inline std::vector<int16_t> recording(const char* name)
 {
-    static const std::array<float, 4097> table = [] {
-        std::array<float, 4097> t{};
-        for (size_t i = 0; i < t.size(); ++i)
-            t[i] = float(std::sin(2 * 3.14159265358979 * double(i) / 4096));
-        return t;
-    }();
-    const uint32_t i = phase >> 20;
-    const float k = float(phase & 0xfffff) * (1.f / 1048576);
-    return table[i] + (table[i + 1] - table[i]) * k;
+#if defined(WITH_ENGINE) && WITH_ENGINE
+    const FString path = FPaths::ProjectContentDir() / TEXT("Features/Neigh") / UTF8_TO_TCHAR(name);
+    TArray<uint8> bytes;
+    if (!FFileHelper::LoadFileToArray(bytes, *path) || bytes.Num() < 4 || bytes.Num() % 2)
+        return {};
+    std::vector<int16_t> samples(bytes.Num() / 2);
+    FMemory::Memcpy(samples.data(), bytes.GetData(), bytes.Num());
+#else
+    std::ifstream file(std::string("Content/Features/Neigh/") + name, std::ios::binary | std::ios::ate);
+    if (!file || file.tellg() < 4 || file.tellg() % 2)
+        return {};
+    std::vector<int16_t> samples(size_t(file.tellg()) / 2);
+    file.seekg(0);
+    if (!file.read(reinterpret_cast<char*>(samples.data()), samples.size() * 2))
+        return {};
+#endif
+    return samples;
 }
 
-inline uint32_t turns(double hz) { return uint32_t(int64_t(hz / kSampleRate * 4294967296.)); }
-
-struct Noise
+struct Calls
 {
-    uint32_t state;
-    double low = 0;
-    // White noise through a one-pole low-pass. Smaller k is darker.
-    double next(double k)
-    {
-        state = state * 1664525u + 1013904223u;
-        const double white = double(state >> 8) / double(1u << 24) * 2 - 1;
-        low += (white - low) * k;
-        return low;
-    }
+    std::vector<int16_t> snorts[2] = {recording("SnortA.pcm"), recording("SnortB.pcm")};
+    std::vector<int16_t> whinnies[2] = {recording("WhinnyA.pcm"), recording("WhinnyB.pcm")};
+    std::vector<int16_t> breath = recording("Breath.pcm");
 };
 
-inline std::vector<int16_t> normalise(const std::vector<double>& wave, double peak)
+inline const Calls& calls()
 {
-    double top = 1e-9;
-    for (double v : wave)
-        top = std::max(top, std::abs(v));
-    std::vector<int16_t> out(wave.size());
-    for (size_t i = 0; i < wave.size(); ++i)
-        out[i] = int16_t(std::lround(wave[i] / top * peak * 32767));
+    static const Calls bank;
+    return bank;
+}
+
+// Keep the network release window, including on a shortened harmony. Fade the
+// last part of the recording before the cutoff and never loop a horse's call.
+inline std::vector<int16_t> play(const std::vector<int16_t>& source, double pitch, double seconds, double gain)
+{
+    std::vector<int16_t> out(std::max(1, int(seconds * kSampleRate)), 0);
+    for (size_t i = 0; i < out.size(); ++i)
+    {
+        const double pos = i * pitch;
+        const size_t index = size_t(pos);
+        if (index + 1 >= source.size())
+            break;
+        const double sample = std::lerp(double(source[index]), double(source[index + 1]), pos - index);
+        const double fade = std::min(1., (out.size() - 1 - i) / (.065 * kSampleRate));
+        out[i] = int16_t(std::lround(sample * fade * gain));
+    }
     return out;
 }
 } // namespace detail
 
-// A call of the given strength (see Call.h) at a pitch relative to the horse's base voice. It
-// lasts exactly the call's length; the engine fades it early when someone cuts in.
-inline std::vector<int16_t> whinny(double s, double pitch, double seconds, uint32_t seed = 7)
+inline std::vector<int16_t> whinny(double strength, double pitch, double seconds, uint32_t seed = 7)
 {
-    const int count = std::max(1, int(seconds * kSampleRate));
-    std::vector<double> wave(size_t(count), 0.);
-    detail::Noise breath{seed}, jitter{seed ^ 0xb47du};
-    uint32_t throat = 0, whistle = 0, trill = 0;
-    double dark = 0;
-    const double lift = s > 0 ? .55 + .45 * s : 0;
-    for (int n = 0; n < count; ++n)
-    {
-        const double t = double(n) / kSampleRate, u = double(n) / std::max(1, count - 1);
-        const double arc = std::min(1., u * 5) * (1 - u);
-        const double rough = jitter.next(.012);
-        trill += detail::turns(trillHz(u) * (1 + .35 * rough));
-        const double flutter = detail::sine(trill);
-        const double pulse = .5 + .5 * flutter;
-        // A low, uneven nicker continues under the descending upper register.
-        const double base = 142 - 38 * u + (41 + 185 * lift) * arc;
-        throat += detail::turns(pitch * base * (1 + .29 * rough + .084 * flutter));
-        const double chest = detail::sine(throat) + .62 * detail::sine(throat * 2)
-                           + .43 * detail::sine(throat * 3) + .22 * detail::sine(throat * 5)
-                           + .11 * detail::sine(throat * 7);
-        whistle += detail::turns(pitch * (480 + 675 * arc - 152 * u)
-                                * (1 + .21 * rough + .09 * u * flutter));
-        const double cry = detail::sine(whistle) + .27 * detail::sine(whistle * 2);
-        const double hiss = breath.next(.42);
-        dark += .09 * (hiss - dark);
-        const double air = (hiss - dark) * (.42 + 1.25 * u * u);
-        const double open = std::min(1., t * 19) * std::min(1., (1 - u) * 3.3);
-        const double voiced = chest * (.37 + .59 * pulse) + cry * lift * arc * 1.26;
-        wave[size_t(n)] = open * (voiced * (1 - .57 * u) + air * (.45 + .55 * pulse));
-    }
-    return detail::normalise(wave, kPeak);
+    const auto& bank = detail::calls();
+    const auto& takes = strength > 0 ? bank.whinnies : bank.snorts;
+    return detail::play(takes[(seed ^ (seed >> 1)) & 1], pitch, seconds, 1.);
 }
 
-// The rush of air while a horse draws breath for a big call. Quieter than any call.
-inline std::vector<int16_t> inhale(double seconds, uint32_t seed = 11)
+inline std::vector<int16_t> inhale(double seconds)
 {
-    const int count = std::max(1, int(seconds * kSampleRate));
-    std::vector<double> wave(size_t(count), 0.);
-    detail::Noise air{seed}, turbulence{seed + 1};
-    double low = 0;
-    for (int n = 0; n < count; ++n)
-    {
-        const double u = double(n) / std::max(1, count - 1);
-        const double swell = std::min(1., u * 4) * std::min(1., (1 - u) * 4);
-        const double rush = air.next(.13 + .22 * swell);
-        low += .084 * (rush - low);
-        const double flutter = detail::sine(detail::turns(14 * u + 5 * u * u));
-        wave[size_t(n)] = (rush - low) * swell * (.77 + .13 * flutter + turbulence.next(.005));
-    }
-    return detail::normalise(wave, kPeak * .38);
+    return detail::play(detail::calls().breath, 1., seconds, .38);
 }
 
 // Root-mean-square level of a buffer, 0 to 1 of full scale.

@@ -132,6 +132,13 @@ static void voice()
     CHECK(rms(full, full.size() / 4, full.size() / 2) > .1);
     CHECK(tap.front() == 0 && tap.back() == 0);
     CHECK(whinny(1, 1, length(1), 13) != full);
+    for (uint32_t seed : {7u, 13u})
+        for (double strength : {0., .5, 1.})
+        {
+            const auto call = whinny(strength, .89, length(strength), seed);
+            CHECK(rms(call) > .02);
+            CHECK(call.front() == 0 && call.back() == 0);
+        }
     CHECK(std::abs(full.front()) < 2000 && std::abs(full.back()) < 2000);
     // Pitch: count upward zero crossings in the loud part of two calls a fifth apart.
     auto crossings = [](const std::vector<int16_t>& w) {
