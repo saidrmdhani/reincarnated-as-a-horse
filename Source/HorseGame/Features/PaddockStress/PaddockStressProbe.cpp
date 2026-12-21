@@ -189,7 +189,8 @@ void UPaddockStressProbe::Drive(AHorseRunner& Self, float Delta)
         Self.AddMovementInput(FVector(1, -.14 * Lane, 0).GetSafeNormal());
         bRecovered |= FVector::Dist2D(ReturnAt, Self.GetActorLocation()) > 230;
     }
-    if (FApp::CanEverRender() && (Cross(1.4) || Cross(2.4) || Cross(11.7) || Cross(17.8)))
+    if (FApp::CanEverRender() && FParse::Param(FCommandLine::Get(), TEXT("PaddockViews")) &&
+        (Cross(1.4) || Cross(2.4) || Cross(11.7) || Cross(17.8)))
         FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() /
             TEXT("ValidationCaptures/Local") / FString::Printf(TEXT("Paddock-%d.png"), int32(Time))), false, false);
     Previous = Time;

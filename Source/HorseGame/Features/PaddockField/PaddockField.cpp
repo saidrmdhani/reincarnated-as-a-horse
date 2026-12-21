@@ -220,7 +220,7 @@ bool UPaddockFieldFeature::Rescue(AHorseRunner& Horse)
                                                 FCollisionShape::MakeBox(FVector(185, 85, 93)), Query))
             continue;
         Horse.GetCharacterMovement()->StopMovementImmediately();
-        Horse.SetBase(static_cast<UPrimitiveComponent*>(nullptr));
+        Horse.SetBase(static_cast<FMovementBaseInterfaceData*>(nullptr));
         if (!Horse.SetActorLocationAndRotation(Here, Facing, false, nullptr, ETeleportType::TeleportPhysics))
             continue;
         if (AController* Controller = Horse.GetController())
@@ -233,6 +233,10 @@ bool UPaddockFieldFeature::Rescue(AHorseRunner& Horse)
 
 void UPaddockFieldFeature::HorseReady(AHorseRunner& Horse)
 {
+    if (!APastureState::UsesBuiltInArena(Horse.GetWorld()->GetMapName()))
+        return;
+    // A horse crossing the chase ray must not retract the camera into our own saddle.
+    Horse.GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
     if (Horse.HasAuthority())
         Rescue(Horse);
 }

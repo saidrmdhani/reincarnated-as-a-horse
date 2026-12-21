@@ -37,12 +37,13 @@ def settings():
     parser.add_argument("--bare", action="store_true")
     parser.add_argument("--fail-rider", type=int, choices=range(1, 5))
     parser.add_argument("--stress", action="store_true")
+    parser.add_argument("--views", action="store_true", help="capture screenshots on an untimed stress ride")
     parser.add_argument("--rejoin-stress", action="store_true")
     parser.add_argument("--lag", type=int, default=0)
     parser.add_argument("--loss", type=int, default=0)
     parser.add_argument("--timeout", type=int, default=180)
     args = parser.parse_args()
-    args.stress |= args.rejoin_stress
+    args.stress |= args.rejoin_stress or args.views
     if args.stress and args.fail_rider:
         parser.error("--fail-rider belongs to the four-rider route")
     return args
@@ -86,8 +87,11 @@ class Session:
                     "-stdout", "-FullStdOutLogOutput"]
             if name == "1" and a.stress:
                 cmd += ["-RenderOffscreen", "-windowed", "-ResX=1920", "-ResY=1080", "-NoVSync",
-                        "-csvStartOnEvent=PaddockLive", "-csvCaptureOnEventFrameCount=3300",
                         "-ExecCmds=t.MaxFPS 150"]
+                if a.views:
+                    cmd += ["-PaddockViews"]
+                else:
+                    cmd += ["-csvStartOnEvent=PaddockLive", "-csvCaptureOnEventFrameCount=3300"]
             else:
                 cmd += ["-nullrhi", "-nosound", "-ExecCmds=t.MaxFPS 60"]
             if name == "late":
@@ -148,12 +152,13 @@ class Session:
             self.launch(name)
         if a.stress:
             self.wait(lambda: "PaddockStress begin" in self.text["1"], "stress warmup")
-            until = time.monotonic() + 35
+            until = time.monotonic() + (24 if a.views else 35)
             passed = "PastureProbe PASS PaddockStressProbe"
             self.wait(lambda: all(passed in self.text[n] for n in "1234") and
-                      time.monotonic() >= until and "Writing CSV to file :" in self.text["1"],
+                      time.monotonic() >= until and (a.views or "Writing CSV to file :" in self.text["1"]),
                       "four stress outcomes and a completed CSV")
-            self.profile()
+            if not a.views:
+                self.profile()
             if a.rejoin_stress:
                 self.stop("4")
                 self.launch("late")

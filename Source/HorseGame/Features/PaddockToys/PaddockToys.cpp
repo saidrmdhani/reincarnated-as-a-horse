@@ -50,6 +50,7 @@ APaddockToy::APaddockToy()
     Body = CreateDefaultSubobject<UBoxComponent>(TEXT("Load"));
     SetRootComponent(Body);
     Body->SetCollisionProfileName(TEXT("PhysicsActor"));
+    Body->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
     Body->SetGenerateOverlapEvents(false);
     Body->CanCharacterStepUpOn = ECB_Yes;
 }
@@ -104,6 +105,7 @@ void APaddockToy::BuildCart()
     auto Join = [&](UShapeComponent* Part, FVector Center)
     {
         Part->SetCollisionProfileName(TEXT("PhysicsActor"));
+        Part->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
         Part->SetGenerateOverlapEvents(false);
         Part->SetWorldTransform(FTransform(GetActorQuat(), GetActorTransform().TransformPosition(Center)));
         Part->RegisterComponent();

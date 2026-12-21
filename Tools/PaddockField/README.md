@@ -34,4 +34,6 @@ In the regular four-rider test, each client must see four distinct player IDs, t
 
 `--features` overrides the comma-separated feature list before the probe is appended. `--map` selects the server map. Use Entry for the generated Paddock. `--flags="-Flag -Option=Value"` appends shared settings. Network emulation uses outgoing PktLag in milliseconds and PktLoss in percent on each client.
 
+Use `--views` to capture an untimed ride in ValidationCaptures/Local. Saving lossless frames stalls the game thread, so the two timed stress runs never request screenshots.
+
 The stress route renders one 1920 × 1080 client, keeps three independent peers headless and captures 3,300 frames from the PaddockLive event at a 150 FPS cap. Keep other rendering sessions closed. The runner requires four client passes, at least 20 seconds of gameplay and every rolling 80 frames within one second. Add `--rejoin-stress` to exercise a fresh client after the four initial outcomes.

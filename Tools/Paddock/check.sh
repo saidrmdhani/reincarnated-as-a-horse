@@ -17,5 +17,6 @@ if python3 "$runner" --fail-rider 3 >"$negative" 2>&1 || ! grep -q 'injected rid
     exit 1
 fi
 echo 'PASS  deliberate rider rejection propagated'
+python3 "$runner" --views
 python3 "$runner" --stress
 python3 "$runner" --rejoin-stress --lag 80 --loss 1
