@@ -42,7 +42,10 @@ def read_profile(csv_file):
             if not footer_started and repeated_header:
                 footer_started = True
                 continue
-            if event == "[HasHeaderRowAtEnd]" and not row.get(keys["FrameTime"]) and not footer_complete:
+            # The metadata is a key/value list. Its values can occupy any
+            # column, including the index used for FrameTime in gameplay rows.
+            if event == "[HasHeaderRowAtEnd]" and not footer_complete and (
+                    not row.get(keys["FrameTime"]) or (footer_started and row.get(reader.fieldnames[1]) == "1")):
                 footer_started = footer_complete = True
                 continue
             if footer_started:

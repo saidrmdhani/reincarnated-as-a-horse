@@ -35,6 +35,13 @@ class ProfileStatisticsTest(unittest.TestCase):
         self.assertEqual(frames, [8, 12])
         self.assertEqual(timings, [{"GameThreadTime": 2}, {"GameThreadTime": 4, "GPUTime": 3}])
 
+    def test_metadata_values_can_overlap_frame_time(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "capture.csv"
+            path.write_text("EVENTS,GPUTime,FrameTime\n,3,8\nEVENTS,GPUTime,FrameTime\n"
+                            "[HasHeaderRowAtEnd],1,[EventTimestamps],1,[platform],Linux\n")
+            self.assertEqual(read_profile(path)[0], [8])
+
     def test_rejects_missing_invalid_and_nonpositive_frames(self):
         for value in ("", "bad", "0", "-1", "nan", "inf", "-inf"):
             with self.subTest(value=value), tempfile.TemporaryDirectory() as tmp:
