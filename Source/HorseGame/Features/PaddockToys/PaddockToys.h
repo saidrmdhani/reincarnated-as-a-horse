@@ -26,15 +26,16 @@ public:
     UPROPERTY(Replicated)
     int32 Number = 1;
 
-    int32 GripCount() const;
+    virtual int32 GripCount() const;
     FVector GripPoint(int32 Slot) const;
     AHorseRunner* Holder(int32 Slot) const;
     bool TakeGrip(int32 Slot, AHorseRunner* Horse);
     void DriveGrip(AHorseRunner* Horse, FVector Muzzle);
     void ReleaseGrip(AHorseRunner* Horse);
-    void Kick(FVector Impulse, FVector Contact);
-    bool Rescue();
-    void ResetToy();
+    virtual void Kick(FVector Impulse, FVector Contact);
+    virtual bool Rescue();
+    virtual void ResetToy();
+    virtual bool CountsAsBalanceBale() const { return Kind == EPaddockToy::Bale; }
 
 private:
     UPROPERTY()

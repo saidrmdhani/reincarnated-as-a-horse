@@ -2,6 +2,7 @@
 #include "Features/PaddockToys/Balance.h"
 #include "Features/PaddockToys/ToyShapes.h"
 #include "Features/PaddockField/PaddockField.h"
+#include "Features/BreakawayRope/BreakawayRope.h"
 #include "Components/BoxComponent.h"
 #include "Components/SphereComponent.h"
 #include "Engine/World.h"
@@ -211,6 +212,7 @@ void APaddockToy::Kick(FVector Impulse, FVector Contact)
 
 void APaddockToy::Place(const FTransform& Where)
 {
+    UBreakawayRopeFeature::ReleaseFor(*this);
     Mouth = Brake = nullptr;
     if (Kind != EPaddockToy::Plank)
     {
@@ -291,7 +293,7 @@ void APaddockToy::Rock(float DeltaSeconds)
     for (TActorIterator<AHorseRunner> It(GetWorld()); It; ++It)
         Sample(*It,It->GetSimpleCollisionHalfHeight(),1.);
     for (TActorIterator<APaddockToy> It(GetWorld()); It; ++It)
-        if (It->Kind == EPaddockToy::Bale && !It->Holder(0))
+        if (It->CountsAsBalanceBale() && !It->Holder(0))
             Sample(*It,21,.16);
     Falling = MoveTemp(NextFall);
     Supported = MoveTemp(OnTop);

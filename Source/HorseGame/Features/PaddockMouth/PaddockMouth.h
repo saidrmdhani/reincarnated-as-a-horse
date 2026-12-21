@@ -33,6 +33,7 @@ public:
     void Vote(bool bYes);
     void Rescue(bool bSelf);
     void ReleaseNow();
+    void PrepareRescue(); // Authority only: invalidate queued actions and release all experiments.
     AActor* Held() const { return Target.Get(); }
     uint32 Generation() const { return Round; }
     bool Voting() const { return Ballot != 0; }
