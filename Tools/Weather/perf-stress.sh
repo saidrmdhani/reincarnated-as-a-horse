@@ -12,17 +12,22 @@ trap 'kill "${pids[@]}" 2>/dev/null || true; wait 2>/dev/null || true' EXIT
 MAP=/Game/Features/PineValley/PineTrail PORT=$port BIND=127.0.0.1 ./Tools/server.sh run -Weather="$weather" -NoVerifyGC >"$logs/host" 2>&1 &
 host=$!; pids+=($host)
 until grep -aq "LoadMap Load map complete" "$logs/host" 2>/dev/null; do kill -0 $host; sleep 0.5; done
+# Three riders first, so the measured client sees four horses from its first frame.
+for i in 1 2 3; do
+  ./Tools/server.sh join "127.0.0.1:$port" -PastureFeatures=PinePostcard -PineRide -nullrhi -nosound -unattended -stdout -FullStdOutLogOutput -NoVerifyGC -ExecCmds="t.MaxFPS 60" >"$logs/peer$i" 2>&1 &
+  pids+=($!)
+done
+for _ in $(seq 1 600); do
+  n=$(cat "$logs"/peer* 2>/dev/null | grep -ac "Welcomed by server" || true)
+  [ "$n" -ge 3 ] && break
+  sleep 0.5
+done
 ./Tools/server.sh join "127.0.0.1:$port" -PastureFeatures=PinePostcard -PineRide -RenderOffscreen -windowed -ResX=1920 -ResY=1080 \
   -NoVSync -unattended -nosound -stdout -FullStdOutLogOutput -ExecCmds="t.MaxFPS 240" -csvCaptureFrames="$frames" -ExitAfterCsvProfiling >"$logs/rendered" 2>&1 &
 rendered=$!; pids+=($rendered)
-until grep -aq "Welcomed by server" "$logs/rendered" 2>/dev/null; do kill -0 $rendered; sleep 0.3; done
-for i in 1 2 3; do
-  ./Tools/server.sh join "127.0.0.1:$port" -PastureFeatures=PinePostcard -PineRide -nullrhi -nosound -unattended -stdout -ExecCmds="t.MaxFPS 60" >"$logs/peer$i" 2>&1 &
-  pids+=($!)
-done
 wait $rendered || true
 csv=$(ls -t "$HOME"/.config/Epic/UnrealEngine/*/Saved/Profiling/CSV/*.csv | head -1)
-horses=$(grep -ac "Welcomed by server" "$logs"/peer* | awk -F: '{s+=$2} END {print s+1}')
+horses=$(( $(cat "$logs"/peer* | grep -ac "Welcomed by server" || true) + $(grep -ac "Welcomed by server" "$logs/rendered" || true) ))
 echo "weather=$weather horses=$horses csv=$csv logs=$logs"
 python3 - "$csv" <<'PY'
 import csv, sys

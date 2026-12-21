@@ -59,3 +59,30 @@ Update this file at the end of every working block so the work survives compacti
 
 Perf: not yet re-measured — another agent's rendered client (/tmp/horse-pr74 on :19687) and load ~22
 blocked a clean run. `Tools/perf-check.sh` now accepts SERVER_ARGS/CLIENT_ARGS (shared file, own commit).
+
+### 2026-12-21 block 2 (done, observed)
+
+- Review harness: `-PineShots` (riding camera on the bridge + 7 fixed views), `-PineTimelapse` (1 fps x 80),
+  `-PineStream` now finds an open lane between the bank boulders (it was stuck at the bridge corner).
+- Water: grazing-angle normals flattened (reflections were dipping below the horizon into dark streaks),
+  far ripples fade, fresnel opacity, flow strips moved under the surface, sky light lower hemisphere lit.
+- Life: chimney smoke drifting with the wind; storms lower the snow line on the ridges; wake rings drift
+  downstream; mud flecks / powder / dust / splashes follow real hoof plants.
+- Audio: synthesized (Tools/Weather/sounds.py) — hoofbeats x6 surfaces x3 takes, wind/rain/creek loops,
+  thunder. NOT listened to by a human yet; only checked by RMS envelopes.
+- Director adopts sun/sky/fog values other features write (MeadowLight spawns/positions its own sun late)
+  and blends its grade to zero in fair weather.
+- Perf (quiet-ish machine, PineTrail, 1080p, RTX 5060, rendered + headless peer): Storm PASS 111 FPS worst
+  80-frame window; Clear PASS 102.7 FPS; baseline 04085f6 Clear PASS 147 FPS. GPU ~4.05 ms vs 3.73 ms.
+- Motion evidence: `ValidationCaptures/Local/lapse-storm.mp4` (storm arriving over 55 s while riding).
+
+### Open / next (honest list)
+
+- Four-horse storm stress (`Tools/Weather/perf-stress.sh`) — needs a quiet GPU; first attempt never joined.
+- Night: coats fixed; re-check exposure at -Hour=23 and dusk -Hour=18.5.
+- Snow: pines read frosted from the saddle; verify thaw (Snow -> Clear) visually and the dark/pale horse
+  pair against the ridge.
+- Not done: wet-coat sheen tuning per coat, eye highlights/eyelids/breathing/ear motion (animation work),
+  butterflies/fireflies/pollen, rain-free shelter under roofs, eaves drips, gust-driven leaf detachment,
+  flattened-grass trails that persist, terrain relief in Pine Valley (floor is flat), seasonal palettes,
+  MeadowReview/other biomes visually reviewed (they reuse Paint/Breeze so they inherit the weather surfaces).
