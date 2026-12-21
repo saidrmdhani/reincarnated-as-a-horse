@@ -40,7 +40,7 @@ if [ "$listen" -eq 1 ]; then
         -nullrhi -nosound -unattended -stdout -FullStdOutLogOutput -NoVerifyGC -NoAssetRegistryCacheWrite \
         -ExecCmds="t.MaxFPS ${PROBE_FPS:-60}" >"$logs/host" 2>&1 &
 else
-    Tools/server.sh run -PastureFeatures="$features" -NoVerifyGC -NoAssetRegistryCacheWrite "${extra[@]}" >"$logs/host" 2>&1 &
+    Tools/server.sh run -PastureFeatures="$features" -DisablePython -NoVerifyGC -NoAssetRegistryCacheWrite "${extra[@]}" >"$logs/host" 2>&1 &
 fi
 host_pid=$!
 pids+=("$host_pid")
@@ -57,7 +57,7 @@ if [ "$listen" -eq 1 ]; then
 fi
 for client in "${clients[@]}"; do
     Tools/server.sh join "127.0.0.1:$PORT" -PastureFeatures="$features" "${extra[@]}" \
-        -nullrhi -nosound -unattended -NoVerifyGC -NoAssetRegistryCacheWrite -stdout -FullStdOutLogOutput \
+        -nullrhi -nosound -unattended -DisablePython -NoVerifyGC -NoAssetRegistryCacheWrite -stdout -FullStdOutLogOutput \
         -ExecCmds="t.MaxFPS ${PROBE_FPS:-60}" >"$logs/$client" 2>&1 &
     pids+=("$!")
 done
