@@ -49,6 +49,8 @@ class UPlaytestHudFeature : public UPastureFeature
     const PlaytestHud::FSnapshot& Snapshot() const { return Shown; }
     // Keeps readings fresh without anything on screen, for probes on headless clients.
     void Watch(bool bOn);
+    // True while the 4 Hz refresh runs. With nothing showing and no Watch, it must be false.
+    bool IsRefreshing() const;
 
     bool IsMenuOpen() const { return Menu.IsValid(); }
     void ToggleMenu();

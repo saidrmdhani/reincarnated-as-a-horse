@@ -4,12 +4,12 @@
 #include "UObject/UnrealType.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
-using namespace PlaytestHud;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlaytestFrameMeterTest, "HorseGame.PlaytestHud.FrameMeter",
                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FPlaytestFrameMeterTest::RunTest(const FString&)
 {
+    using namespace PlaytestHud;
     FFrameMeter Meter;
     TestFalse(TEXT("the first sample only starts the window"), Meter.Sample(1000, 10.0));
     TestFalse(TEXT("no reading yet"), Meter.bValid);
@@ -37,6 +37,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlaytestPingTest, "HorseGame.PlaytestHud.Ping"
                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FPlaytestPingTest::RunTest(const FString&)
 {
+    using namespace PlaytestHud;
     TestTrue(TEXT("standalone"), ReadPing(ERole::Offline, ELink::None, 40, .04f).State == EPing::Offline);
     TestTrue(TEXT("a host has no remote server"), ReadPing(ERole::Host, ELink::None, 40, .04f).State == EPing::Host);
     TestTrue(TEXT("connecting"), ReadPing(ERole::Client, ELink::Connecting, 40, .04f).State == EPing::Waiting);
@@ -60,6 +61,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlaytestWordingTest, "HorseGame.PlaytestHud.Wo
                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FPlaytestWordingTest::RunTest(const FString&)
 {
+    using namespace PlaytestHud;
     TestEqual(TEXT("clock"), ClockValue(65.9), FString(TEXT("1:05")));
     TestEqual(TEXT("long clock"), ClockValue(3723), FString(TEXT("1:02:03")));
     TestEqual(TEXT("negative clock"), ClockValue(-4), FString(TEXT("0:00")));
@@ -96,6 +98,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlaytestSeedSourcesTest, "HorseGame.PlaytestHu
                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FPlaytestSeedSourcesTest::RunTest(const FString&)
 {
+    using namespace PlaytestHud;
     TestTrue(TEXT("sources listed"), SeedSources().Num() > 0);
     for (const FSeedSource& Source : SeedSources())
     {

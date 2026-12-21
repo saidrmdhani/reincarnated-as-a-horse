@@ -28,11 +28,11 @@
 
 namespace PlaytestHud
 {
-const FLinearColor Lime(.63f, 1.f, .003f);
-const FLinearColor Amber(1.f, .55f, .05f);
-const FLinearColor Dim(1, 1, 1, .62f);
-const FLinearColor Panel(0, .006f, .005f, .78f);
-const TCHAR* const Section = TEXT("PlaytestHud");
+const FLinearColor PlaytestLime(.63f, 1.f, .003f);
+const FLinearColor PlaytestAmber(1.f, .55f, .05f);
+const FLinearColor PlaytestDim(1, 1, 1, .62f);
+const FLinearColor PlaytestPanel(0, .006f, .005f, .78f);
+const TCHAR* const PlaytestConfigSection = TEXT("PlaytestHud");
 
 // The player's overlay choice lives for the whole process, so it survives travel between fields.
 FOverlays& Choice()
@@ -42,8 +42,8 @@ FOverlays& Choice()
     if (!bLoaded && GConfig)
     {
         bLoaded = true;
-        GConfig->GetBool(Section, TEXT("ShowFps"), Overlays.bFps, GGameUserSettingsIni);
-        GConfig->GetBool(Section, TEXT("ShowPing"), Overlays.bPing, GGameUserSettingsIni);
+        GConfig->GetBool(PlaytestConfigSection, TEXT("ShowFps"), Overlays.bFps, GGameUserSettingsIni);
+        GConfig->GetBool(PlaytestConfigSection, TEXT("ShowPing"), Overlays.bPing, GGameUserSettingsIni);
     }
     return Overlays;
 }
@@ -149,9 +149,9 @@ int32 SPlaytestOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const FSl
         const float W = 22 + Width(Name) + 12 + FMath::Max(Width(Value), Width(Widest)) + 22;
         const float X = Right - W;
         FSlateDrawElement::MakeBox(Out, Layer, Geo(X, Y, W, 42), FCoreStyle::Get().GetBrush("WhiteBrush"),
-                                   ESlateDrawEffect::None, Panel);
+                                   ESlateDrawEffect::None, PlaytestPanel);
         FSlateDrawElement::MakeText(Out, Layer + 1, Geo(X + 22, Y + 3, 400, 60), Name, FSlateFontInfo(Font, 20 * S),
-                                    ESlateDrawEffect::None, Dim);
+                                    ESlateDrawEffect::None, PlaytestDim);
         FSlateDrawElement::MakeText(Out, Layer + 1, Geo(X + 22 + Width(Name) + 12, Y + 3, 400, 60), Value,
                                     FSlateFontInfo(Font, 20 * S), ESlateDrawEffect::None, Ink);
         Right = X - 10;
@@ -159,12 +159,12 @@ int32 SPlaytestOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const FSl
     if (Show.bPing)
     {
         const FPing Ping = Owner->Ping();
-        Chip(TEXT("PING"), PingValue(Ping), TEXT("000 MS"), PingAvailable(Ping) ? FLinearColor::White : Dim);
+        Chip(TEXT("PING"), PingValue(Ping), TEXT("000 MS"), PingAvailable(Ping) ? FLinearColor::White : PlaytestDim);
     }
     if (Show.bFps)
     {
         const FFrameMeter& Frames = Owner->Frames();
-        const FLinearColor Ink = !Frames.bValid ? Dim : Frames.Fps < FpsFloor ? Amber : FLinearColor::White;
+        const FLinearColor Ink = !Frames.bValid ? PlaytestDim : Frames.Fps < FpsFloor ? PlaytestAmber : FLinearColor::White;
         Chip(TEXT("FPS"), FpsValue(Frames), TEXT("000"), Ink);
     }
     return Layer + 1;
@@ -375,36 +375,36 @@ int32 SPlaytestMenu::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlate
 
     const float PanelH = FMath::Min(FMath::Max(ColumnEnd[0], ColumnEnd[1]) - Top + 20, 900.f - Top - 20);
     Box(Left, Top, PanelW, PanelH, FLinearColor(.001f, .005f, .004f, .88f));
-    Box(Left, Top, 6, PanelH, Lime, 1);
-    Text(ColX[0], Top + 12, Display(30), TEXT("PLAYTEST DEBUG"), Lime);
+    Box(Left, Top, 6, PanelH, PlaytestLime, 1);
+    Text(ColX[0], Top + 12, Display(30), TEXT("PLAYTEST DEBUG"), PlaytestLime);
     Text(ColX[0], Top + 60, Plain(11),
-         TEXT("[F6] OR [ESC] CLOSE     [F] FPS     [P] PING     [X] HIDE ALL     NOTHING HERE CHANGES THE GAME"), Dim);
+         TEXT("[F6] OR [ESC] CLOSE     [F] FPS     [P] PING     [X] HIDE ALL     NOTHING HERE CHANGES THE GAME"), PlaytestDim);
     for (const auto& Head : Heads)
     {
-        Text(Head.At.X, Head.At.Y, HeadFont, Head.Title, Lime);
+        Text(Head.At.X, Head.At.Y, HeadFont, Head.Title, PlaytestLime);
         Box(Head.At.X, Head.At.Y + 30, ColW, 1, FLinearColor(1, 1, 1, .18f), 1);
     }
     for (const FLine& L : Lines)
         Text(L.X, L.Y, L.bLabel ? LabelFont : ValueFont, L.Text,
-             L.bLabel ? Dim : L.bAvailable ? FLinearColor::White : FLinearColor(1, 1, 1, .45f));
+             L.bLabel ? PlaytestDim : L.bAvailable ? FLinearColor::White : FLinearColor(1, 1, 1, .45f));
     for (int32 I = 0; I < Controls; ++I)
     {
         const float RY = SwitchY + I * 38;
         const bool bOn = I == Selected;
         const FLinearColor Ink = bOn ? FLinearColor::Black : FLinearColor::White;
         if (bOn)
-            Box(ColX[0] - 8, RY, ColW + 8, 32, Lime, 1);
-        Text(ColX[0], RY + 6, ValueFont, FString::Printf(TEXT("[%s]"), Switches[I].Key), bOn ? Ink : Dim);
+            Box(ColX[0] - 8, RY, ColW + 8, 32, PlaytestLime, 1);
+        Text(ColX[0], RY + 6, ValueFont, FString::Printf(TEXT("[%s]"), Switches[I].Key), bOn ? Ink : PlaytestDim);
         Text(ColX[0] + 40, RY + 6, ValueFont, Switches[I].Name, Ink);
         if (Switches[I].State >= 0)
         {
             const FString Pill = Switches[I].State ? TEXT("ON") : TEXT("OFF");
             const float W = 48;
             const float X = ColX[0] + ColW - W - 8;
-            Box(X, RY + 5, W, 22, Switches[I].State ? (bOn ? FLinearColor::Black : Lime) : FLinearColor(1, 1, 1, .2f),
+            Box(X, RY + 5, W, 22, Switches[I].State ? (bOn ? FLinearColor::Black : PlaytestLime) : FLinearColor(1, 1, 1, .2f),
                 1);
             Text(X + (W - Width(ValueFont, Pill)) / 2, RY + 6, ValueFont, Pill,
-                 Switches[I].State ? (bOn ? Lime : FLinearColor::Black) : FLinearColor::White);
+                 Switches[I].State ? (bOn ? PlaytestLime : FLinearColor::Black) : FLinearColor::White);
         }
     }
     return Layer + 2;
@@ -418,7 +418,7 @@ UPlaytestHudFeature::UPlaytestHudFeature()
 void UPlaytestHudFeature::OnWorldBeginPlay(UWorld& World)
 {
     Super::OnWorldBeginPlay(World);
-    if (World.WorldType != EWorldType::Game || World.GetNetMode() == NM_DedicatedServer)
+    if (World.GetNetMode() == NM_DedicatedServer)
         return;
     if (FApp::CanEverRender())
         World.GetTimerManager().SetTimer(AttachTimer, this, &UPlaytestHudFeature::Attach, .1f, true);
@@ -427,6 +427,17 @@ void UPlaytestHudFeature::OnWorldBeginPlay(UWorld& World)
 
 void UPlaytestHudFeature::Deinitialize()
 {
+    if (UWorld* World = GetWorld())
+    {
+        World->GetTimerManager().ClearTimer(AttachTimer);
+        World->GetTimerManager().ClearTimer(RefreshTimer);
+    }
+    // Travel with the menu open: hand the next world riding input, as closing the menu would.
+    if (Menu && Player.IsValid())
+    {
+        Player->SetShowMouseCursor(false);
+        Player->SetInputMode(FInputModeGameOnly());
+    }
     if (UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr)
     {
         if (Menu)
@@ -443,7 +454,8 @@ void UPlaytestHudFeature::Attach()
 {
     UWorld* World = GetWorld();
     auto* PC = World->GetFirstPlayerController();
-    if (!PC || !PC->IsLocalController() || !PC->InputComponent || !World->GetGameViewport())
+    // Wait for the horse, as the Trail Menu does, so its attach cannot reset input under an open menu.
+    if (!PC || !PC->IsLocalController() || !PC->GetPawn() || !PC->InputComponent || !World->GetGameViewport())
         return;
     World->GetTimerManager().ClearTimer(AttachTimer);
     Player = PC;
@@ -463,8 +475,8 @@ void UPlaytestHudFeature::SetOverlays(const PlaytestHud::FOverlays& Choice, bool
     PlaytestHud::Choice() = Choice;
     if (bRemember && GConfig)
     {
-        GConfig->SetBool(PlaytestHud::Section, TEXT("ShowFps"), Choice.bFps, GGameUserSettingsIni);
-        GConfig->SetBool(PlaytestHud::Section, TEXT("ShowPing"), Choice.bPing, GGameUserSettingsIni);
+        GConfig->SetBool(PlaytestHud::PlaytestConfigSection, TEXT("ShowFps"), Choice.bFps, GGameUserSettingsIni);
+        GConfig->SetBool(PlaytestHud::PlaytestConfigSection, TEXT("ShowPing"), Choice.bPing, GGameUserSettingsIni);
         GConfig->Flush(false, GGameUserSettingsIni);
     }
     UE_LOG(LogTemp, Display, TEXT("PlaytestHud overlays fps=%d ping=%d"), Choice.bFps, Choice.bPing);
@@ -476,6 +488,11 @@ void UPlaytestHudFeature::Watch(bool bOn)
 {
     bWatch = bOn;
     UpdateTimer();
+}
+
+bool UPlaytestHudFeature::IsRefreshing() const
+{
+    return GetWorld() && GetWorld()->GetTimerManager().IsTimerActive(RefreshTimer);
 }
 
 void UPlaytestHudFeature::UpdateOverlay()
@@ -515,6 +532,10 @@ void UPlaytestHudFeature::Refresh()
     const UNetDriver* Driver = World ? World->GetNetDriver() : nullptr;
     const UNetConnection* Server = Driver ? Driver->ServerConnection : nullptr;
     LastPing = PlaytestHud::ReadPing(Role(), Link(), PS ? PS->GetPingInMilliseconds() : 0.f, Server ? Server->AvgLag : 0.f);
+    // The Trail Menu or the office opened on top, for example from Escape in the same frame as F6.
+    // Give them the screen; CloseMenu leaves their input mode alone.
+    if (Menu && OtherMenuOpen())
+        CloseMenu();
     if (Menu)
         Shown = BuildSnapshot();
 }
@@ -672,8 +693,10 @@ PlaytestHud::FSnapshot UPlaytestHudFeature::BuildSnapshot() const
                 for (const UActorComponent* Part : Horse->GetComponents())
                     if ((bFound = PlaytestReadNumber(Part, Stat, Value)))
                         break;
-            Who.Rows.Add({FString(Stat).ToUpper(), bFound ? PlaytestNumberText(Value) : FString(TEXT("NOT IN THIS BUILD")),
-                          bFound});
+            // A negative value is a meter that has not replicated yet.
+            Who.Rows.Add({FString(Stat).ToUpper(),
+                          !bFound ? FString(TEXT("NOT IN THIS BUILD")) : Value < 0 ? FString(TEXT("WAITING")) : PlaytestNumberText(Value),
+                          bFound && Value >= 0});
         }
     }
     {

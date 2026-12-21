@@ -3,6 +3,7 @@
 #include "Engine/NetDriver.h"
 #include "Engine/World.h"
 #include "Features/PlaytestHud/PlaytestHud.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
 #include "Misc/CommandLine.h"
@@ -33,6 +34,12 @@ bool PlaytestIsLower(const UWorld* World, const AHorseRunner& Self, bool& bLower
         return false;
     bLower = Mine->GetPlayerId() < Peer->GetPlayerId();
     return true;
+}
+
+void PlaytestPress(const FKey& Key)
+{
+    FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(Key, FModifierKeysState(), 0, false, 0, 0));
+    FSlateApplication::Get().ProcessKeyUpEvent(FKeyEvent(Key, FModifierKeysState(), 0, false, 0, 0));
 }
 
 bool PlaytestNear(float Reading, float Measured, float Tolerance)
@@ -170,6 +177,8 @@ void UPlaytestPingProbe::Drive(AHorseRunner& Self, float DeltaTime)
         return Fail(FString::Printf(TEXT("this reading rose to %.0f ms while only the peer was delayed"), OwnPeak));
     if (Elapsed >= 30)
     {
+        if (!bLive)
+            return Fail(FString::Printf(TEXT("this reading went from live to %s"), *PlaytestHud::PingValue(Ping)));
         if (PeerPeak < 150)
             return Fail(FString::Printf(TEXT("the peer's server-side ping peaked at %.0f ms; its delay never applied"), PeerPeak));
         Pass(FString::Printf(TEXT("own ping stayed at or below %.0f ms while the peer reached %.0f ms"), OwnPeak, PeerPeak));
@@ -247,7 +256,21 @@ void UPlaytestMenuProbe::Drive(AHorseRunner& Self, float DeltaTime)
     Expect(Names::Character, TEXT("POSITION"), bPlace);
     Expect(Names::Character, TEXT("PLAYER"),
            Mine && Value(Names::Character, TEXT("PLAYER")).Contains(FString::Printf(TEXT("#%d  (YOU)"), Mine->GetPlayerId())));
-    Expect(Names::Character, TEXT("HEALTH"), Snap.Find(Names::Character, TEXT("HEALTH")) != nullptr);
+    // Health and Happiness: the meter's own value when a build has one (#94), otherwise an
+    // explicit unavailable row.
+    for (const TCHAR* Stat : {TEXT("Health"), TEXT("Happiness")})
+    {
+        double Meter = 0;
+        bool bMeter = false;
+        for (const UActorComponent* Part : Self.GetComponents())
+            if ((bMeter = PlaytestReadNumber(Part, Stat, Meter)))
+                break;
+        const FString Label = FString(Stat).ToUpper();
+        const FString Shown = Value(Names::Character, *Label);
+        Expect(Names::Character, *Label,
+               !bMeter ? Shown == TEXT("NOT IN THIS BUILD")
+                       : Meter < 0 ? Shown == TEXT("WAITING") : Shown == FString::Printf(TEXT("%lld"), int64(Meter)));
+    }
     Expect(Names::Network, TEXT("STATUS"), Value(Names::Network, TEXT("STATUS")) == TEXT("CONNECTED"));
     Expect(Names::Network, TEXT("ROLE"), Value(Names::Network, TEXT("ROLE")) == TEXT("CLIENT"));
     Expect(Names::Network, TEXT("PLAYERS"), Value(Names::Network, TEXT("PLAYERS")) == TEXT("2"));
@@ -261,6 +284,14 @@ void UPlaytestMenuProbe::Drive(AHorseRunner& Self, float DeltaTime)
     Expect(Names::World, TEXT("WORLD SEED"), Value(Names::World, TEXT("WORLD SEED")) == TEXT("NO GENERATED WORLD"));
     if (Wrong.Num())
         return Fail(FString::Join(Wrong, TEXT("; ")));
+    // With nothing on screen and no watcher, the refresh timer must stop: the counters cost nothing.
+    Hud->SetOverlays({}, false);
+    Hud->Watch(false);
+    if (Hud->IsRefreshing())
+        return Fail(TEXT("the refresh timer still runs with every overlay off and the menu closed"));
+    Hud->Watch(true);
+    if (!Hud->IsRefreshing())
+        return Fail(TEXT("watching did not start the refresh timer"));
     Pass(FString::Printf(TEXT("%s horse read correctly; %s"), bRider ? TEXT("galloping") : TEXT("still"),
                          *Value(Names::Network, TEXT("PING"))));
 }
@@ -302,21 +333,24 @@ void UPlaytestHudReviewFeature::Step()
     case 5:
         Shot(TEXT("PlaytestOverlays"));
         break;
+    // The real keys, through Slate and the player's input, as a player presses them.
     case 6:
-        Hud->ToggleMenu();
+        PlaytestPress(EKeys::F6);
         break;
     case 8:
         Shot(TEXT("PlaytestMenu"));
         break;
     case 9:
-        Hud->CloseMenu();
-        Hud->SetOverlays({}, false);
+        // X hides both overlays, and Escape closes the menu.
+        PlaytestPress(EKeys::X);
+        PlaytestPress(EKeys::Escape);
         break;
     case 10:
         Shot(TEXT("PlaytestHidden"));
         break;
     case 12:
-        UE_LOG(LogTemp, Display, TEXT("PlaytestHud review done"));
+        UE_LOG(LogTemp, Display, TEXT("PlaytestHud review done: menu %s, overlays fps=%d ping=%d"),
+               Hud->IsMenuOpen() ? TEXT("open") : TEXT("closed"), Hud->Overlays().bFps, Hud->Overlays().bPing);
         FPlatformMisc::RequestExit(false);
         break;
     default:
