@@ -104,6 +104,15 @@ PROBE_FPS=30 EXTRA_ARGS='-PktLag=80 -PktLoss=5' ./Tools/verify.sh --slice HorseG
 Use a rendered four-player Paddock ride as well; headless movement checks do
 not establish how the contact feels or whether it reads from the gameplay camera.
 
+To capture the reaction from a gameplay camera after both probe clients pass:
+
+```sh
+FEATURES='PaddockField,MeadowLight,MeadowBackdrop,PaddockExpression,PaddockFlop,PaddockKickNudgeProbe' CLIENT_ARGS='-KickNudgeView -FieldSeed=70 -MeadowHour=16' SERVER_ARGS='-FieldSeed=70 -MeadowHour=16' ./Tools/perf-check.sh
+```
+
+The capture is saved under `ValidationCaptures/Local/KickNudge`. Screenshot
+readback may hitch, so measure FPS separately without `-KickNudgeView`.
+
 `./Tools/Paddock/remap-check.sh` supplies a non-default set through temporary
 command-line overrides, checks recovery on dedicated and listen servers, and
 runs the four-player scenario with remapped keyboard events.
