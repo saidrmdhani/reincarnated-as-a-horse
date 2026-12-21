@@ -7,6 +7,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "Features/PaddockExpression/Whinny.h"
+#include "Features/BreakawayRope/BreakawayRope.h"
+#include "Features/ToyTrials/ToyTrials.h"
 #include "Features/PaddockFlop/PaddockFlop.h"
 #include "Features/PaddockMouth/PaddockMouth.h"
 #include "Features/PaddockMouth/PaddockControls.h"
@@ -80,20 +82,22 @@ void UPaddockExpressionComponent::ReadInput(AHorseRunner& Horse)
     using PaddockControls::EAction;
     const auto& Keys = PaddockControls::Current();
     const FKey Call = Keys.Get(EAction::Call);
+    const bool Modifier = PC->IsInputKeyDown(EKeys::Gamepad_Special_Left) && Horse.FindComponentByClass<UBreakawayRopeComponent>();
+    const bool ToyModifier = PC->IsInputKeyDown(EKeys::Gamepad_Special_Left) && Horse.FindComponentByClass<UTrialInteractionComponent>();
     const bool Active = Paddock::InputActive(Horse) && !Paddock::Down(Horse) && !Paddock::InterruptPressed(*PC);
-    const int8 Side = Active ? int8(int(PC->IsInputKeyDown(Keys.Get(EAction::LookRight)) || PC->IsInputKeyDown(EKeys::Gamepad_RightTrigger)) -
+    const int8 Side = Active ? int8(int(PC->IsInputKeyDown(Keys.Get(EAction::LookRight)) || (!ToyModifier && PC->IsInputKeyDown(EKeys::Gamepad_RightTrigger))) -
                                     int(PC->IsInputKeyDown(Keys.Get(EAction::LookLeft)) || PC->IsInputKeyDown(EKeys::Gamepad_LeftTrigger))) : 0;
     if (KeySide != Side)
     {
         KeySide = Side;
         SetGaze(Side);
     }
-    if (Active && !KeyHeld && (PC->WasInputKeyJustPressed(Call) || PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftShoulder)))
+    if (Active && !KeyHeld && (PC->WasInputKeyJustPressed(Call) || (!Modifier && PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftShoulder))))
     {
         BeginCall();
         KeyHeld = true;
     }
-    if (KeyHeld && (!Active || (!PC->IsInputKeyDown(Call) && !PC->IsInputKeyDown(EKeys::Gamepad_LeftShoulder))))
+    if (KeyHeld && (!Active || (!PC->IsInputKeyDown(Call) && (Modifier || !PC->IsInputKeyDown(EKeys::Gamepad_LeftShoulder)))))
     {
         // A flushed press without a real release is a cancelled breath.
         if (Active && (PC->WasInputKeyJustReleased(Call) || PC->WasInputKeyJustReleased(EKeys::Gamepad_LeftShoulder)))
@@ -102,7 +106,7 @@ void UPaddockExpressionComponent::ReadInput(AHorseRunner& Horse)
             CancelCall();
         KeyHeld = false;
     }
-    if (Active && (PC->WasInputKeyJustPressed(Keys.Get(EAction::Kick)) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top)))
+    if (Active && (PC->WasInputKeyJustPressed(Keys.Get(EAction::Kick)) || (!Modifier && PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top))))
         Kick();
 }
 

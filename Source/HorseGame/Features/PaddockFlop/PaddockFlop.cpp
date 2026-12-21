@@ -3,6 +3,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "Features/PaddockField/PaddockField.h"
+#include "Features/ConsentingPassengers/ConsentingPassengers.h"
 #include "Features/PaddockFlop/FlopMotion.h"
 #include "Features/PaddockMouth/PaddockMouth.h"
 #include "Features/PaddockMouth/PaddockControls.h"
@@ -310,7 +311,7 @@ void UPaddockFlop::TickComponent(float Delta, ELevelTick Type, FActorComponentTi
             using PaddockControls::EAction;
             const auto& Keys = PaddockControls::Current();
             const bool Modifier = PC->IsInputKeyDown(EKeys::Gamepad_Special_Left);
-            if (PC->WasInputKeyJustPressed(Keys.Get(EAction::Flop)) || PC->WasInputKeyJustPressed(EKeys::Gamepad_RightShoulder))
+            if (PC->WasInputKeyJustPressed(Keys.Get(EAction::Flop)) || ((!Modifier || !Horse.FindComponentByClass<UConsentingPassengersComponent>()) && PC->WasInputKeyJustPressed(EKeys::Gamepad_RightShoulder)))
                 RequestFlop();
             else if (PC->WasInputKeyJustPressed(Keys.Get(EAction::Tail)) || (!Modifier && PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Left)))
                 RequestOffer();

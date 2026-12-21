@@ -187,7 +187,8 @@ void UPaddockFieldFeature::GuardBounds()
         if (At.X < L.originX || At.X > L.originX + L.patchSize * L.patchesX ||
             At.Y < L.originY || At.Y > L.originY + L.patchSize * L.patchesY || At.Z < -200 || At.Z > 3000)
         {
-            Paddock::Release(**It);
+            if (auto* Mouth = It->FindComponentByClass<UPaddockMouth>())
+                Mouth->PrepareRescue();
             if (auto* Flop = It->FindComponentByClass<UPaddockFlop>())
                 Flop->Rescue();
             Rescue(**It);
