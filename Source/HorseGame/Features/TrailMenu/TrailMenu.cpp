@@ -264,6 +264,8 @@ class STrailMenu final : public SLeafWidget
                 Add(TEXT("OPEN THE GATE"));
             if (Feature->CanReincarnate())
                 Add(TEXT("REINCARNATE"));
+            for (const auto& Extra : Feature->SessionEntries)
+                Rows.Add({Extra.Key, EKind::Big, false});
             Add(TEXT("SETTINGS"));
             Add(TEXT("CONTROLS"));
             Add(!bField ? TEXT("LEAVE GAME") : IsHost() ? TEXT("CLOSE THE FIELD") : TEXT("LEAVE THE FIELD"));
@@ -516,6 +518,17 @@ class STrailMenu final : public SLeafWidget
                 Change(1);
             return;
         }
+        if (Page == EPage::Session)
+            if (const auto* Extra = Feature->SessionEntries.FindByPredicate([&](const auto& E) { return E.Key == Id; }))
+            {
+                const TFunction<void()> Run = Extra->Value;
+                const TWeakObjectPtr<UTrailMenuFeature> Owner = Feature;
+                Owner->Ride(); // May destroy this widget; use only locals afterwards.
+                // Ride() keeps the menu while there is no horse to ride; run nothing over it.
+                if (Run && Owner.IsValid() && !Owner->IsMenuOpen())
+                    Run();
+                return;
+            }
         if (Id == TEXT("RIDE ALONE"))
             Feature->FirstLook(
                 [Owner = Feature]()
@@ -1728,6 +1741,22 @@ void UTrailMenuFeature::Ride()
     Menu.Reset();
     Player->SetShowMouseCursor(false);
     Player->SetInputMode(FInputModeGameOnly());
+}
+
+void UTrailMenuFeature::AddSessionEntry(const FString& Label, TFunction<void()> Run)
+{
+    for (auto& Entry : SessionEntries)
+        if (Entry.Key == Label)
+        {
+            Entry.Value = MoveTemp(Run);
+            return;
+        }
+    SessionEntries.Emplace(Label, MoveTemp(Run));
+}
+
+void UTrailMenuFeature::RemoveSessionEntry(const FString& Label)
+{
+    SessionEntries.RemoveAll([&](const auto& Entry) { return Entry.Key == Label; });
 }
 
 bool UTrailMenuFeature::CanReincarnate() const
