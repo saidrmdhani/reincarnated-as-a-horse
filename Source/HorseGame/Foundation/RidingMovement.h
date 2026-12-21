@@ -35,6 +35,7 @@ public:
     virtual void OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode) override;
     virtual bool DoJump(bool bReplayingMoves, float DeltaTime) override;
     virtual void ControlledCharacterMove(const FVector& InputVector, float DeltaSeconds) override;
+    virtual bool ClientUpdatePositionAfterServerUpdate() override;
     bool CanUseCoyoteJump() const { return IsFalling() && CoyoteTimeLeft > 0.f; }
     float CoyoteTimeLeft = 0.f;
     static constexpr float CoyoteWindow = .12f;
