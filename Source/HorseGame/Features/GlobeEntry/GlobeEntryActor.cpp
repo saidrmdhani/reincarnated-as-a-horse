@@ -335,15 +335,20 @@ void AGlobeEntryRegion::Finish(FPrepared Prepared, double Seconds)
     }
     const globeentry::Region& R = Prepared.Region;
     if (bDrainageReplay)
+    {
         UE_LOG(LogTemp, Display, TEXT("Drainage replay step %d: source 384, %s, %d old reaches, %d active reaches; digest %016llx"),
                Step, bDrainageBefore ? TEXT("before quake") : TEXT("after quake"),
                int32(Prepared.Drainage->ground->Abandoned.size()), int32(Prepared.Drainage->ground->Active.size()),
                static_cast<unsigned long long>(DrainageDigest));
-    else UE_LOG(LogTemp, Display,
+    }
+    else
+    {
+        UE_LOG(LogTemp, Display,
            TEXT("GlobeEntry region: cell %d (%.0f m, %.1f C, rain %.3f, %d upstream cells, drains to %d) on the edge from face %d to face %d; ")
                TEXT("starts (%.0f, %.0f, %.0f) and (%.0f, %.0f, %.0f); route x %.0f to %.0f"),
            R.cell, R.elevation, R.temperature, R.rain, R.area, R.down, R.faces.a, R.faces.b, R.starts[0].x, R.starts[0].y, R.starts[0].z,
            R.starts[1].x, R.starts[1].y, R.starts[1].z, R.routeFrom, R.routeTo);
+    }
     Feature->Install(MoveTemp(Prepared.Region), Carved, MoveTemp(Prepared.Drainage));
 }
 
