@@ -94,6 +94,10 @@ Run `./Tools/test-unit.sh HorseGame.SpinJump` for the rules and `./Tools/test-se
 
 Hold the right mouse button and move the mouse to turn Naqeeb's head up to 70 degrees either side, 20 up or 30 down. The head turns first, the ears follow and the body keeps its course. Like Alt, the held button stops the mouse from steering, and the camera swings with the look. Release to ease home. Opening a menu or switching windows also lets go. Friends, including late joiners, see where you are looking. The HorseGaze feature is on by default. See [the gaze guide](Tools/HorseGaze/README.md) for the rules, the server API and the tests.
 
+## Neigh
+
+Tap N for a short call, or hold it to draw a breath and release a louder one. A tap during a friend's call cuts it short and a held call joins it in harmony. Friends see the breath, the head toss and a ring on the ground, and their own horse's ears turn to the caller, so calls read with the sound off. The Neigh feature is on by default. See [Neigh](Tools/Neigh/README.md) for the rules, the release event for the mouth interaction and the tests.
+
 ## Date grove
 
 Four date palms stand at the far end of the Pine Valley trail, and to the riders' left in the arena. Start the server and every client with `-PastureFeatures=DateGrove`. Walk up to the tray, stand still and press T to eat a date. See [the grove's guide](Tools/DateGrove/README.md) for the rules and tests.

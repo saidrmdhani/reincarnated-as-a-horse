@@ -37,6 +37,7 @@ Each slice owns one folder per kind of file, named after the slice in PascalCase
 | Passerby | `Source/HorseGame/Features/Passerby/` | none | `Passerby` |
 | Online play | `Source/HorseGame/Features/OnlinePlay/` | none | `OnlinePlay` |
 | Health and happiness | `Source/HorseGame/Features/HorseMeters/` | none | `HorseMeters` |
+| Neigh | `Source/HorseGame/Features/Neigh/` | none | `Neigh` |
 
 The foundation owns shared runtime files including `Pasture.h`, `Pasture.cpp`, `Foundation/`, `Features/RailFixture/`, `Config/`, the `.uproject`, `HorseGame.Build.cs` and `Tools/*.sh`. Coordinate shared changes with the integrator and land them separately. Give each shared map or Blueprint one editor at a time. Use a private test level while a dependency is pending.
 
@@ -52,6 +53,7 @@ Check existing bindings before choosing an input. Coordinate new shared bindings
 | E, Q, R | Place a rail (place, remove, rotate) |
 | T | Date grove (eat a date) |
 | F | Bridge span (build, repair) |
+| N | Neigh (tap to call, hold to draw a breath) |
 | Esc, Tab, I | Trail menu (menu, herd, invite) |
 | F6 | Playtest HUD (debug menu; F, P and X only while it is open) |
 
