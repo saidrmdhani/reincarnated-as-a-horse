@@ -73,6 +73,24 @@ void USoundscape::Hoofbeat(const UHorseWeathering::FPlant& Plant)
     UGameplayStatics::PlaySoundAtLocation(GetWorld(), Sound, Plant.Hoof, Volume, Pitch, 0, Near);
 }
 
+void USoundscape::KickContact(UWorld* World, const FVector& Where)
+{
+    auto* Settings = World ? World->GetWorldSettings() : nullptr;
+    auto* Scape = Settings ? Settings->FindComponentByClass<USoundscape>() : nullptr;
+    constexpr int32 First = int32(Weather::ESurface::Trail) * 3;
+    if (!Scape || Scape->Hooves.Num() < First + 3 || !Scape->Near)
+        return;
+
+    // Reuse the softer trail takes, but keep a kick lower than an ordinary step.
+    // Avoid an immediate repeat when friends kick a toy back and forth.
+    int32 Take = Scape->Random.RandRange(0, Scape->LastKick == INDEX_NONE ? 2 : 1);
+    if (Scape->LastKick != INDEX_NONE && Take >= Scape->LastKick)
+        ++Take;
+    Scape->LastKick = Take;
+    if (USoundBase* Sound = Scape->Hooves[First + Take])
+        UGameplayStatics::PlaySoundAtLocation(World, Sound, Where, .68f, Scape->Random.FRandRange(.86f, .94f), 0, Scape->Near);
+}
+
 void USoundscape::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* Tick)
 {
     Super::TickComponent(DeltaTime, TickType, Tick);

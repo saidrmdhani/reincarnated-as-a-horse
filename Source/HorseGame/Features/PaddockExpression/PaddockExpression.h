@@ -39,6 +39,8 @@ public:
     void ResetActions(); // Authority only, on personal or field rescue.
     int8 GazeSide() const { return Gaze; }
     uint32 CallsHeard() const { return Releases; }
+    uint32 ContactsHeard() const { return Contacts; }
+    uint32 HitsHeard() const { return Hits; }
     float LastStrength() const { return VoiceStrength; }
 
 private:
@@ -82,6 +84,7 @@ private:
     float VoiceStrength = 0, Look = 0, Ear = 0;
     bool Connected = false;
     uint32 Releases = 0;
+    uint32 Contacts = 0, Hits = 0;
     void ReadInput(AHorseRunner& Horse);
     bool Strike(AHorseRunner& Horse);
     void Animate(float Delta, double Now);
