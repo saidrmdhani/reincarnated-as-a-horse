@@ -149,12 +149,30 @@ bool AHorseRunner::CanJumpWhileFalling() const
     return Move && Move->CanUseCoyoteJump();
 }
 
+void AHorseRunner::Jump()
+{
+    if (!bClientUpdating)
+        if (auto* Move = Cast<URidingMovement>(GetCharacterMovement()))
+            Move->bFreshJumpRequestForSavedMove = true;
+    Super::Jump();
+}
+
+void AHorseRunner::StopJumping()
+{
+    if (!bClientUpdating)
+        if (auto* Move = Cast<URidingMovement>(GetCharacterMovement()))
+            Move->bFreshJumpRequestForSavedMove = false;
+    Super::StopJumping();
+}
+
 void AHorseRunner::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     auto* PC = Cast<APlayerController>(Controller);
     if (!PC || !PC->IsLocalController())
     {
+        if (auto* Move = Cast<URidingMovement>(GetCharacterMovement()))
+            Move->bFreshJumpRequestForSavedMove = false;
         JumpBuffer = {};
         bReleaseBufferedJump = false;
         ForgivenJumpRepeat = 0;
@@ -272,7 +290,7 @@ void AHorseRunner::Tick(float DeltaSeconds)
     {
         ForgivenJumpRepeat = FMath::Max(0.f, ForgivenJumpRepeat - DeltaSeconds);
         if (Active && ForgivenJumpRepeat > 0 && Movement->IsFalling())
-            Jump();
+            Super::Jump(); // retransmit the original input, not a fresh request
         else
         {
             StopJumping();
