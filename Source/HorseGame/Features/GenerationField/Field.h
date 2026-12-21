@@ -264,26 +264,130 @@ inline Sample sample(const Field& f, double x, double y)
     return s;
 }
 
-// The broad matte colour for a face with this sample and face normal Z (1 is level).
+// ---------------------------------------------------------------------------------------------
+// Ground paint. Colours only: nothing here moves a height, a normal or a placement candidate, so
+// it can change without a version bump.
+
+// Pine Valley's Paint families (Tools/Weather/shading.py FAMILY), written to UV1.x as family / 16.
+inline constexpr uint8_t kFamilyGrass = 1, kFamilySoil = 2;
+
+// Something that stands on the ground and darkens it: a world-space footprint box, the distance
+// its contact shade reaches beyond the box and how dark it is at the box edge (0..1).
+struct Occluder
+{
+    double x = 0, y = 0, halfX = 0, halfY = 0, reach = 60, strength = 0.5;
+};
+
+// What the ground looks like at one lattice corner, before the face it belongs to is known.
+struct CornerPaint
+{
+    Sample s;
+    double curvature = 0; // (mean of neighbours 1.5 m away - height) / 1.5 m: above 0 a hollow, below 0 a crest.
+    double lush = 0.5, tint = 0.5, clump = 0.5, edge = 0; // Patch noise in [0, 1] and the path edge's wobble.
+    double contact = 0;   // Baked contact darkness 0..1: hollows and anything standing nearby.
+};
+
+namespace detail
+{
+inline constexpr uint32_t kTint = layerId("genfield.tint"), kClump = layerId("genfield.clump"),
+                          kEdge = layerId("genfield.edge"), kEdgeFine = layerId("genfield.edgeFine"),
+                          kLush = layerId("genfield.lush");
+// Toward the diorama's afternoon sun (MeadowVista: ahead of +X and to the left). Slopes facing it
+// dry out first.
+inline constexpr double kSunX = 0.63, kSunY = -0.78;
+inline constexpr double kCurveStep = 150;
+
+// Two octaves on lattices rotated away from the mesh grid, so patches read as drifts, not squares.
+inline double drift(const Field& f, uint32_t channel, double x, double y, double wavelength)
+{
+    const double a = noise(f, channel, 0.8 * x - 0.6 * y, 0.6 * x + 0.8 * y, wavelength);
+    const double b = noise(f, channel ^ 0x5bd1e995u, 0.28 * x + 0.96 * y, 0.96 * x - 0.28 * y, wavelength * 0.43);
+    return clamp01(0.5 + 1.5 * (0.65 * a + 0.35 * b - 0.5));
+}
+
+inline double curvature(const Field& f, double x, double y, double h)
+{
+    const double e = kCurveStep;
+    const double around = (height(f, x + e, y) + height(f, x - e, y) + height(f, x, y + e) + height(f, x, y - e)) / 4;
+    return (around - h) / e;
+}
+
+// Display-space colour 0..255, the family and the drainage the material reads.
+struct Paint
+{
+    double rgb[3] = {0, 0, 0};
+    uint8_t family = kFamilyGrass;
+    double drain = 0.5; // 0 hollow, 0.5 level, 1 raised crown.
+};
+
+inline Paint groundPaint(const CornerPaint& p, double faceNz)
+{
+    const Sample& s = p.s;
+    Paint out;
+    auto c = [](uint32_t h, int k) { return double((h >> (16 - 8 * k)) & 255); };
+    auto mixc = [&](uint32_t h, double t) {
+        for (int k = 0; k < 3; ++k)
+            out.rgb[k] = lerp(out.rgb[k], c(h, k), t);
+    };
+    for (int k = 0; k < 3; ++k)
+        out.rgb[k] = lerp(c(0x88A449, k), c(0x5C8E37, k), 0.3 * s.soil + 0.7 * p.lush); // fresh to lush meadow
+    mixc(0x6A9850, 0.5 * smoothstep(0.55, 0.85, p.tint));            // cool blue-green swathes
+    mixc(0x9EAB4B, 0.45 * smoothstep(0.6, 0.9, p.clump));            // yellow-green clumps
+    // Crests, sun-facing slopes and thin soil dry to gold; hollows that collect water stay dark.
+    const double crest = smoothstep(0.004, 0.03, -p.curvature);
+    const double sunward = clamp01((s.nx * kSunX + s.ny * kSunY) * 4);
+    const double dry = smoothstep(0.35, 0.85, 0.35 * crest + 0.6 * sunward + 0.4 * (1 - p.lush) + 0.7 * (p.tint - 0.5) - 0.3 * s.wetness);
+    mixc(0xC0A458, 0.7 * dry);
+    const double hollow = smoothstep(0.003, 0.025, p.curvature) * (0.6 + 0.8 * (p.clump - 0.5));
+    mixc(0x4A7440, 0.65 * smoothstep(0.55, 0.9, 0.4 * s.wetness + 0.6 * p.lush * (1 - p.tint) * 1.6 + 0.4 * hollow)); // damp hollows
+    mixc(0x8A7048, smoothstep(0.95, 0.88, faceNz));                          // bare earth on steep faces
+    mixc(0xC4674A, smoothstep(0.3, 0.6, s.exclusion));                        // marked keep-out
+    // The track: a pale crown, a worn shoulder and a slightly darker fringe of grass that frames it.
+    // The wobble only acts inside the feather, so the edge meanders but never strays into the meadow.
+    const double t = s.path + p.edge * 4 * s.path * (1 - s.path);
+    const double fringe = smoothstep(-0.1, 0.2, t) * (1 - smoothstep(0.2, 0.45, t));
+    for (double& v : out.rgb)
+        v *= 1 - 0.12 * fringe;
+    mixc(0xC6A36C, smoothstep(0.25, 0.45, t));
+    const double crown = smoothstep(0.42, 0.68, t);
+    for (int k = 0; k < 3; ++k)
+        out.rgb[k] = lerp(out.rgb[k], lerp(c(0xECCC96, k), c(0xDDB885, k), p.clump), crown);
+    out.family = t >= 0.5 ? kFamilySoil : kFamilyGrass;
+    out.drain = clamp01(0.5 - p.curvature * 15);
+    // Contact shade darkens the pigment a little; the material also dims the sky fill with it.
+    for (double& v : out.rgb)
+        v *= 1 - 0.28 * p.contact;
+    return out;
+}
+
+inline double occlusion(const Occluder& o, double x, double y)
+{
+    const double dx = std::max(std::abs(x - o.x) - o.halfX, 0.0), dy = std::max(std::abs(y - o.y) - o.halfY, 0.0);
+    return o.strength * (1 - smoothstep(0, o.reach, std::sqrt(dx * dx + dy * dy)));
+}
+} // namespace detail
+
+inline CornerPaint cornerPaint(const Field& f, double x, double y)
+{
+    CornerPaint p;
+    p.s = sample(f, x, y);
+    p.curvature = detail::curvature(f, x, y, p.s.height);
+    p.lush = detail::drift(f, detail::kLush, x, y, 700);
+    p.tint = detail::drift(f, detail::kTint, x, y, 1100);
+    p.clump = detail::drift(f, detail::kClump, x, y, 300);
+    p.edge = 2.2 * (0.7 * (detail::noise(f, detail::kEdge, x, y, 170) - 0.5) + 0.3 * (detail::noise(f, detail::kEdgeFine, x, y, 60) - 0.5));
+    p.contact = 0.3 * detail::smoothstep(0.004, 0.03, p.curvature); // hollows
+    return p;
+}
+
+// The broad matte colour for a face with this sample and face normal Z (1 is level), without the
+// position-dependent patches: for coarse distant tiles that only have a sample.
 inline Rgb surfaceColour(const Sample& s, double faceNz = 1)
 {
-    using detail::lerp;
-    auto c = [](uint32_t h, int k) { return double((h >> (16 - 8 * k)) & 255); };
-    double col[3];
-    for (int k = 0; k < 3; ++k)
-    {
-        double v = lerp(c(0xA3A24C, k), c(0x6C9A3E, k), s.soil);             // dry to lush meadow
-        v = lerp(v, c(0x4F7D47, k), detail::smoothstep(0.55, 0.9, s.wetness)); // damp hollows
-        v = lerp(v, c(0x8A7048, k), detail::smoothstep(0.95, 0.88, faceNz));   // bare earth on steep faces
-        v = lerp(v, c(0xC4674A, k), detail::smoothstep(0.3, 0.6, s.exclusion)); // marked keep-out
-        // Crisp bands: each facet is meadow, shoulder or track, never a half-tone between them.
-        if (s.path >= 0.6)
-            v = c(0xE8B775, k); // pale track
-        else if (s.path >= 0.3)
-            v = c(0xC79751, k); // worn shoulder
-        col[k] = v;
-    }
-    return detail::paint(col[0], col[1], col[2]);
+    CornerPaint p;
+    p.s = s;
+    const detail::Paint c = detail::groundPaint(p, faceNz);
+    return detail::paint(c.rgb[0], c.rgb[1], c.rgb[2]);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -316,6 +420,10 @@ struct Vertex
     float x = 0, y = 0, z = 0;
     float nx = 0, ny = 0, nz = 1;
     Rgb colour;
+    // What the Paint material reads besides colour (Tools/Weather/shading.py): UV1.x = family / 16,
+    // UV2 = (drainage, contact darkness).
+    uint8_t family = kFamilyGrass;
+    float drain = 0.5f, contact = 0;
     bool operator==(const Vertex&) const = default;
 };
 
@@ -344,7 +452,8 @@ inline double latticeY(const Layout& l, int64_t j) { return l.originY + static_c
 // split identical in every region that contains the cell.
 inline bool risingDiagonal(int64_t i, int64_t j) { return ((i + j) & 1) == 0; }
 
-inline Surface build(const Field& f, const Region& r)
+// Occluders darken the ground around anything standing on it; pass what the world holds.
+inline Surface build(const Field& f, const Region& r, const std::vector<Occluder>& occluders = {})
 {
     Surface out;
     if (std::string e = validate(f); !e.empty())
@@ -360,6 +469,31 @@ inline Surface build(const Field& f, const Region& r)
     for (int64_t j = r.y0; j <= r.y1; ++j)
         for (int64_t i = r.x0; i <= r.x1; ++i)
             out.heights.push_back(detail::height(f, latticeX(l, i), latticeY(l, j)));
+    // Paint per lattice corner, so colour blends smoothly across facets and the path edge follows
+    // its own wobbling line instead of stepping cell by cell.
+    std::vector<CornerPaint> corners;
+    corners.reserve(out.heights.size());
+    for (int64_t j = r.y0; j <= r.y1; ++j)
+        for (int64_t i = r.x0; i <= r.x1; ++i)
+            corners.push_back(cornerPaint(f, latticeX(l, i), latticeY(l, j)));
+    for (const Occluder& o : occluders)
+    {
+        const double ex = o.halfX + o.reach, ey = o.halfY + o.reach;
+        const int64_t i0 = std::max(r.x0, int64_t(std::floor((o.x - ex - l.originX) / l.cell)));
+        const int64_t i1 = std::min(r.x1, int64_t(std::ceil((o.x + ex - l.originX) / l.cell)));
+        const int64_t j0 = std::max(r.y0, int64_t(std::floor((o.y - ey - l.originY) / l.cell)));
+        const int64_t j1 = std::min(r.y1, int64_t(std::ceil((o.y + ey - l.originY) / l.cell)));
+        for (int64_t j = j0; j <= j1; ++j)
+            for (int64_t i = i0; i <= i1; ++i)
+            {
+                double& c = corners[size_t((j - r.y0) * (w + 1) + (i - r.x0))].contact;
+                c = 1 - (1 - c) * (1 - detail::occlusion(o, latticeX(l, i), latticeY(l, j)));
+            }
+    }
+    auto paintAt = [&](double x, double y) -> const CornerPaint& {
+        const auto i = std::llround((x - l.originX) / l.cell), j = std::llround((y - l.originY) / l.cell);
+        return corners[size_t((j - r.y0) * (w + 1) + (i - r.x0))];
+    };
     out.vertices.reserve(size_t(w * h * 6));
     struct P { double x, y, z; };
     auto emit = [&](P a, P b, P c) {
@@ -374,9 +508,14 @@ inline Surface build(const Field& f, const Region& r)
             std::swap(b, c), n = normal(a, b, c);
         const double len = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
         n = {n.x / len, n.y / len, n.z / len};
-        const Rgb colour = surfaceColour(sample(f, (a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3), n.z);
         for (const P& p : {a, b, c})
-            out.vertices.push_back({float(p.x), float(p.y), float(p.z), float(n.x), float(n.y), float(n.z), colour});
+        {
+            const CornerPaint& corner = paintAt(p.x, p.y);
+            const detail::Paint paint = detail::groundPaint(corner, n.z);
+            out.vertices.push_back({float(p.x), float(p.y), float(p.z), float(n.x), float(n.y), float(n.z),
+                                    detail::paint(paint.rgb[0], paint.rgb[1], paint.rgb[2]), paint.family, float(paint.drain),
+                                    float(corner.contact)});
+        }
     };
     for (int64_t j = r.y0; j < r.y1; ++j)
         for (int64_t i = r.x0; i < r.x1; ++i)

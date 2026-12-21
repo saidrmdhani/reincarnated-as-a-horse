@@ -29,6 +29,8 @@ Nothing per-drop, per-blade or per-print replicates. Every peer derives the same
 
 `shading.py` is the shared surface library. Call `surface(mat)` from an Unreal Python generator to get a vertex-painted, lit surface whose families respond differently to water and snow. Meshes describe themselves through UV channels written by their Blender generator (see the module docstring). Remember that Unreal's FBX import flips V, so store `1 - v` for data channels.
 
+`motion.py` builds the two motion materials every map shares. **Breeze** bends grass, flowers and tree crowns with the Climate wind, measuring height from each instance's pivot so hills behave like the valley floor, and parts low grass around up to four horses and along their wakes (Pine Valley's `Weather` collection: `Hoof0-3` at the feet, `Trail0-3` at a wake end that trails each horse and catches up about a second after it stops; `MeadowCoverArt::FHoofWakes` writes both). **CloudShade** drifts cloud shadows from the Climate wind clock, which starts from server time so every peer sees the same shadows. A level that wants shadows crossing a clear sky calls `Weather::SetFairShade(World, Amount)` on its rendering peers (written to `Debug.y`); the Paddock uses 0.36.
+
 `coats.py` inserts the weather wear node into `BayPigment` and the wardrobe `Coat` without touching their parameters.
 
 ## Rebuild
@@ -38,6 +40,7 @@ With the editor closed, from the project root:
 ```sh
 Tools/Weather/rebuild-valley.sh          # Blender, sounds, weather assets, coats, Pine Valley
 SKIP_BLENDER=1 Tools/Weather/rebuild-valley.sh   # materials only
+Tools/Weather/rebuild-motion.sh          # only Breeze and CloudShade, in place
 ```
 
 ## Check

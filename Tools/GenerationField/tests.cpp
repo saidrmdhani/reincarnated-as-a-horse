@@ -287,6 +287,70 @@ static void detMathIsPinnedAndAccurate()
     CHECK(dm::sin(0) == 0 && dm::cos(0) == 1 && dm::exp(0) == 1 && dm::log(1) == 0 && dm::hypot(3, 4) == 5);
 }
 
+// Ground paint: a pale soil track whose edge blends across facets, and contact shade that darkens
+// only around an occluder and agrees on both sides of a patch join.
+static void groundPaintFramesTheTrackAndShadesContact()
+{
+    const Field f;
+    const Layout& l = f.layout;
+    auto lum = [](Rgb c) { return 0.3 * c.r + 0.59 * c.g + 0.11 * c.b; };
+    const double cy = l.originY + detail::pathCentre(l, 1000);
+    const Surface s = build(f, fixtureRegion(f));
+    double track = 0, meadow = 0;
+    int trackN = 0, meadowN = 0, blended = 0;
+    for (size_t t = 0; t < s.vertices.size(); t += 3)
+    {
+        const Vertex* v = &s.vertices[t];
+        blended += !(v[0].colour == v[1].colour) || !(v[1].colour == v[2].colour);
+        for (int k = 0; k < 3; ++k)
+        {
+            const Sample at = sample(f, v[k].x, v[k].y);
+            if (at.path == 1 && at.exclusion == 0)
+            {
+                track += lum(v[k].colour), ++trackN;
+                CHECK(v[k].family == kFamilySoil);
+            }
+            else if (at.path == 0 && at.exclusion == 0)
+            {
+                meadow += lum(v[k].colour), ++meadowN;
+                CHECK(v[k].family == kFamilyGrass);
+            }
+            CHECK(v[k].contact >= 0 && v[k].contact <= 1 && v[k].drain >= 0 && v[k].drain <= 1);
+        }
+    }
+    CHECK(trackN > 0 && meadowN > 0 && track / trackN > meadow / meadowN + 40); // a clear pale track
+    CHECK(blended > int(s.vertices.size() / 3) / 4);                          // colour flows across facets
+    // A post beside the path, straddling the join between the two patches.
+    const std::vector<Occluder> post{{l.originX + 1000, cy + 300, 8, 8, 60, 0.5}};
+    const Surface a = build(f, patchRegion(f, 0, 0), post), b = build(f, patchRegion(f, 1, 0), post);
+    const Surface plain = build(f, patchRegion(f, 1, 0));
+    float near = 0, far = 0;
+    for (size_t k = 0; k < b.vertices.size(); ++k)
+    {
+        const double d = std::hypot(b.vertices[k].x - post[0].x, b.vertices[k].y - post[0].y);
+        if (d < 30)
+        {
+            near = std::max(near, b.vertices[k].contact - plain.vertices[k].contact);
+            CHECK(lum(b.vertices[k].colour) <= lum(plain.vertices[k].colour));
+        }
+        else if (d > 200)
+            far = std::max(far, std::abs(b.vertices[k].contact - plain.vertices[k].contact));
+    }
+    CHECK(near > 0.3f && far == 0);
+    std::map<std::pair<float, float>, float> join;
+    for (const Vertex& v : a.vertices)
+        if (v.x == float(l.originX + 1000))
+            join[{v.x, v.y}] = v.contact;
+    int matched = 0;
+    for (const Vertex& v : b.vertices)
+        if (auto it = join.find({v.x, v.y}); it != join.end())
+        {
+            CHECK(it->second == v.contact);
+            ++matched;
+        }
+    CHECK(matched > 0);
+}
+
 int main()
 {
     detMathIsPinnedAndAccurate();
@@ -300,6 +364,7 @@ int main()
     invalidInputFailsCleanly();
     beyondTheEdgeIsFlat();
     presetsAndRideability();
+    groundPaintFramesTheTrackAndShadesContact();
     if (failures)
     {
         std::fprintf(stderr, "%d checks failed\n", failures);

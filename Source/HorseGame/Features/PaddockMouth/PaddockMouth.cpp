@@ -1,4 +1,5 @@
 #include "Features/PaddockMouth/PaddockMouth.h"
+#include "Features/PaddockMouth/PaddockControls.h"
 #include "Features/PaddockMouth/PaddockRules.h"
 #include "Features/PaddockToys/PaddockToys.h"
 #include "Features/PaddockField/PaddockField.h"
@@ -36,6 +37,15 @@ bool Paddock::Down(AHorseRunner& Horse)
 {
     auto* Body = Horse.FindComponentByClass<UPaddockFlop>();
     return Body && Body->IsDown();
+}
+
+bool Paddock::InterruptPressed(const APlayerController& Player)
+{
+    using PaddockControls::EAction;
+    const auto& Keys = PaddockControls::Current();
+    return Player.WasInputKeyJustPressed(Keys.Get(EAction::Release)) || Player.WasInputKeyJustPressed(Keys.Get(EAction::SelfRescue)) ||
+           Player.WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Right) ||
+           (Player.IsInputKeyDown(EKeys::Gamepad_Special_Left) && Player.WasInputKeyJustPressed(EKeys::Gamepad_DPad_Right));
 }
 
 void Paddock::Release(AHorseRunner& Horse)
@@ -238,24 +248,38 @@ void UPaddockMouth::UpdateHud()
     FString Text;
     if (bActive)
     {
+        using PaddockControls::EAction;
+        const auto Key = [](EAction Action) -> const FString& { return PaddockControls::Display(Action); };
+        const bool Gamepad = CastChecked<AHorseRunner>(GetOwner())->RidingInput.Gamepad;
         auto* Body = GetOwner()->FindComponentByClass<UPaddockFlop>();
         if (Ballot)
-            Text = Message + TEXT("    Home   Agree      End   Veto");
+            Text = Message + (Gamepad ? TEXT("    View + Up   Agree      View + Down   Veto") :
+                FString::Printf(TEXT("    %s   Agree      %s   Veto"), *Key(EAction::Reset), *Key(EAction::Veto)));
         else if (bGuide)
-            Text = TEXT("PADDOCK     /     F1 to hide\n\nQ  E     Look left or right       N     Call · hold for a longer breath\nG         Bite or drop               X     Get free\nV         Kick behind               F     Flop or stand\nT         Offer tail                    Y     Brace for launch\nR         Return to safety         U     Recover nearby toy\nHome   Reset field                 End   Veto reset");
+            Text = Gamepad
+                ? TEXT("PADDOCK     /     LEFT STICK CLICK TO HIDE\n\nTRIGGERS     Look left / right     LEFT SHOULDER     Call · hold for longer\nLEFT BUTTON     Bite / drop         RIGHT BUTTON     Get free\nTOP BUTTON       Kick behind        RIGHT SHOULDER     Flop / stand\nD-PAD LEFT       Offer tail            D-PAD RIGHT     Brace for launch\nHOLD VIEW + D-PAD:   RIGHT   Return to safety     LEFT   Recover toy\nUP   Reset field / agree             DOWN   Veto reset")
+                : FString::Printf(TEXT("PADDOCK     /     %s to hide\n\n%s / %s   Look left / right       %s   Call · hold for longer\n%s   Bite / drop       %s   Get free\n%s   Kick behind       %s   Flop / stand\n%s   Offer tail       %s   Brace for launch\n%s   Return to safety       %s   Recover nearby toy\n%s   Reset / agree       %s   Veto reset"),
+                    *Key(EAction::Guide), *Key(EAction::LookLeft), *Key(EAction::LookRight), *Key(EAction::Call),
+                    *Key(EAction::Bite), *Key(EAction::Release), *Key(EAction::Kick), *Key(EAction::Flop),
+                    *Key(EAction::Tail), *Key(EAction::Brace), *Key(EAction::SelfRescue), *Key(EAction::ToyRescue),
+                    *Key(EAction::Reset), *Key(EAction::Veto));
         else if (GetWorld()->GetTimeSeconds() < Until)
             Text = Message;
         else if (Body && Body->IsDown())
         {
             if (Body->Holder())
-                Text = TEXT("Being towed      X   Let go      F   Stand");
+                Text = Gamepad ? TEXT("Being towed      RIGHT BUTTON   Let go      RIGHT SHOULDER   Stand") :
+                    FString::Printf(TEXT("Being towed      %s   Let go      %s   Stand"), *Key(EAction::Release), *Key(EAction::Flop));
             else if (Body->IsOffered() || Body->IsLaunchReady())
-                Text = Body->IsOffered() ? TEXT("Tail offered      X   Withdraw") : TEXT("Ready for launch      X   Withdraw");
+                Text = Body->IsOffered() ? (Gamepad ? TEXT("Tail offered      RIGHT BUTTON   Withdraw") : FString::Printf(TEXT("Tail offered      %s   Withdraw"), *Key(EAction::Release)))
+                                         : (Gamepad ? TEXT("Ready for launch      RIGHT BUTTON   Withdraw") : FString::Printf(TEXT("Ready for launch      %s   Withdraw"), *Key(EAction::Release)));
             else
-                Text = TEXT("F   Stand      R   Return to safety");
+                Text = Gamepad ? TEXT("RIGHT SHOULDER   Stand      VIEW + D-PAD RIGHT   Return to safety") :
+                    FString::Printf(TEXT("%s   Stand      %s   Return to safety"), *Key(EAction::Flop), *Key(EAction::SelfRescue));
         }
         else if (Target)
-            Text = TEXT("G   Drop      X   Get free");
+            Text = Gamepad ? TEXT("LEFT BUTTON   Drop      RIGHT BUTTON   Get free") :
+                FString::Printf(TEXT("%s   Drop      %s   Get free"), *Key(EAction::Bite), *Key(EAction::Release));
     }
     if (LastText == Text)
         return;
@@ -292,24 +316,30 @@ void UPaddockMouth::TickComponent(float Dt, ELevelTick Type, FActorComponentTick
     {
         auto* PC = CastChecked<APlayerController>(Horse.GetController());
         auto Press = [PC](FKey Key) { return PC->WasInputKeyJustPressed(Key); };
-        if (Press(EKeys::F1))
+        using PaddockControls::EAction;
+        const auto& Keys = PaddockControls::Current();
+        for (int32 I = 0; I < PaddockControls::Count; ++I)
+            if (Press(Keys.Get(EAction(I))))
+                Horse.RidingInput.Gamepad = false;
+        const bool Modifier = PC->IsInputKeyDown(EKeys::Gamepad_Special_Left);
+        if (Press(Keys.Get(EAction::Guide)) || Press(EKeys::Gamepad_LeftThumbstick))
             bGuide = !bGuide;
-        if (Press(EKeys::X))
+        if (Press(Keys.Get(EAction::Release)) || Press(EKeys::Gamepad_FaceButton_Right))
             LetGo();
-        else if (Press(EKeys::R))
+        else if (Press(Keys.Get(EAction::SelfRescue)) || (Modifier && Press(EKeys::Gamepad_DPad_Right)))
             Rescue(true);
-        else if (Press(EKeys::G))
+        else if (Press(Keys.Get(EAction::Bite)) || Press(EKeys::Gamepad_FaceButton_Left))
         {
             if (Target)
                 LetGo();
             else
                 Bite();
         }
-        else if (Press(EKeys::U))
+        else if (Press(Keys.Get(EAction::ToyRescue)) || (Modifier && Press(EKeys::Gamepad_DPad_Left)))
             Rescue(false);
-        if (Press(EKeys::End))
+        if (Press(Keys.Get(EAction::Veto)) || (Modifier && Press(EKeys::Gamepad_DPad_Down)))
             Vote(false);
-        else if (Press(EKeys::Home))
+        else if (Press(Keys.Get(EAction::Reset)) || (Modifier && Press(EKeys::Gamepad_DPad_Up)))
             Vote(true);
     }
     UpdateHud();

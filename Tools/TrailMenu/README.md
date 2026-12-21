@@ -43,6 +43,6 @@ PORT=19846 MAP=/Game/Features/PineValley/PineTrail ./Tools/server.sh run
 
 Expect `TrailMenuJoinProbe PASS` after the client joins, opens Escape, leaves and returns to a title that offers RIDE BACK. Stop the test server after the run.
 
-`python3 Tools/TrailMenu/gamepad-check.py` runs the rendered office, join and leave check with simulated controller navigation, including the back button. Its logs are under `build/trail-gamepad-*`.
+`python3 Tools/TrailMenu/gamepad-check.py` runs the rendered settings, key remapping, office, join and leave check with simulated navigation, including conflict rejection and reset confirmation. It writes settings to an isolated file under `build/trail-gamepad-*`.
 
 Anton is distributed with its SIL Open Font License in Content/Features/TrailMenu. The source checkout loads the TTF directly.

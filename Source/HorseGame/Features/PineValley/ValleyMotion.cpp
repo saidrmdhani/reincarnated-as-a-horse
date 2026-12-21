@@ -214,21 +214,6 @@ void UValleyMotion::TickComponent(float DeltaTime, ELevelTick TickType, FActorCo
     const float Gust = 0.85f + 0.35f * FMath::Sin(Time * 0.21) + 0.2f * FMath::Sin(Time * 0.53 + 1.3);
     Params->SetVectorParameterValue(TEXT("Wind"), FLinearColor(FMath::Cos(Heading), FMath::Sin(Heading), Gust, 0));
 
-    // The four horses nearest the view part the grass around them.
-    FVector View = FVector::ZeroVector;
-    if (const auto* PC = GetWorld()->GetFirstPlayerController(); PC && PC->PlayerCameraManager)
-        View = PC->PlayerCameraManager->GetCameraLocation();
-    TArray<FVector4, TInlineAllocator<16>> Hooves;
-    for (TActorIterator<AHorseRunner> It(GetWorld()); It; ++It)
-    {
-        const FVector Feet = It->GetActorLocation() - FVector(0, 0, It->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-        Hooves.Emplace(Feet.X, Feet.Y, Feet.Z, FVector::DistSquared(Feet, View));
-    }
-    Hooves.Sort([](const FVector4& A, const FVector4& B) { return A.W < B.W; });
-    for (int32 I = 0; I < 4; ++I)
-    {
-        const FLinearColor Value = I < Hooves.Num() ? FLinearColor(Hooves[I].X, Hooves[I].Y, Hooves[I].Z, 1)
-                                                    : FLinearColor(0, 0, -100000, 0);
-        Params->SetVectorParameterValue(*FString::Printf(TEXT("Hoof%d"), I), Value);
-    }
+    // The four horses nearest the view part the grass around them and along their wakes.
+    Wakes.Write(*GetWorld(), *Params, DeltaTime);
 }

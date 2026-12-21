@@ -59,6 +59,8 @@ Check existing bindings before choosing an input. Coordinate new shared bindings
 | Controller left / right sticks | Camera-relative movement / camera look |
 | Controller D-pad up / down, bottom button, right-stick click | Gait / jump and spin / camera view |
 | Controller menu button, D-pad or left stick, bottom / right buttons | Open and navigate trail menu and Rebirth Office |
+| Paddock: controller face left / right / top, shoulders and triggers | Bite / release / kick, call / flop, gaze |
+| Paddock: D-pad left / right; hold View + D-pad; left-stick click | Offer tail / brace; recovery and reset voting; Paddock guide |
 
 ## Attach to the game
 

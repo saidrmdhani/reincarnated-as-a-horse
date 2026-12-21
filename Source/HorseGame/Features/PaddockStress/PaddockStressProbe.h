@@ -23,6 +23,8 @@ private:
     bool bAnnounced = false, bReady = false, bSent = false, bDone = false;
     bool bGrip = false, bDropped = false, bVeto = false, bLaunched = false, bSawVote = false;
     bool bUpright = false, bRecovered = false;
+    bool bKickPulse = false, bPulseBaseline = false;
+    uint32 BeforeKick = 0;
     double Previous = -1;
     FVector ReturnAt = FVector::ZeroVector;
 };

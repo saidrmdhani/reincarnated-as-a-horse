@@ -25,9 +25,10 @@ waitlog(){
     done
     echo "no '$2' in $dir/$1" >&2; tail -20 "$dir/$1" >&2; exit 1
 }
+storage=(-BridgeSpanFile="$save")
 host(){
     local name=$1; shift
-    ./Tools/server.sh run -PastureFeatures=$features -FieldPatches=3x2 -BridgeSpanFile="$save" "$@" >"$dir/$name" 2>&1 &
+    ./Tools/server.sh run -PastureFeatures=$features -FieldPatches=3x2 "${storage[@]}" "$@" >"$dir/$name" 2>&1 &
     pids+=($!)
     waitlog "$name" "listening on port $PORT"
 }
@@ -70,6 +71,23 @@ join b3 -BridgeSpanProbeLate -BridgeSpanExpect=Missing
 passed a3
 passed b3
 stop
+
+# Exercise default filenames in a disposable user directory, away from player saves.
+user="$PWD/$dir/user"
+mkdir -p "$user/Saved"
+legacy="$user/Saved/BridgeSpan-73.txt"
+cp "$save" "$legacy"
+storage=(-UserDir="$user/")
+host other -BridgeSpanDownstream=340
+waitlog other 'BridgeSpan site [0-9a-f]*: phase Unbuilt, generation 0'
+stop
+cmp "$save" "$legacy"
+host migrate
+waitlog migrate 'BridgeSpan loaded 4 events'
+stop
+cmp "$save" "$legacy"
+cmp "$save" "$user"/Saved/BridgeSpan-73-*.txt
+storage=(-BridgeSpanFile="$save")
 
 # 4. A truncated file is refused whole.
 head -c 60 "$save" >"$save.cut" && mv "$save.cut" "$save"

@@ -44,7 +44,8 @@ struct Light
 inline constexpr double kExposureEV100 = 3.5; // Tuned for a 6–10 lux sun with no auto exposure.
 
 // Afternoon from 13:00 to 18:00. Warm sun from the upper left and ahead of a rider facing +X, so
-// it backlights the mane. Shadows lengthen and cool, exposure never moves.
+// it backlights the mane. Shadows lengthen and cool, and a bright blue sky fills them so shaded
+// sides keep their colour. Exposure never moves.
 inline Light afternoon(double hour, const Wind& wind = {})
 {
     const double t = genfield::detail::clamp01((hour - 13) / 5);
@@ -53,9 +54,9 @@ inline Light afternoon(double hour, const Wind& wind = {})
     l.sunAzimuth = -38 - 22 * t;    // Ahead and to the left, swinging further left.
     l.sunPitch = -l.sunElevation;   // The light travels away from the sun.
     l.sunYaw = l.sunAzimuth + 180;
-    l.kelvin = 5600 - 1500 * t;
+    l.kelvin = 5200 - 1700 * t;     // 4180 K at 16:00, honey gold by 18:00.
     l.lux = 10 - 4 * t;
-    l.skyIntensity = 1.0 - 0.3 * t;
+    l.skyIntensity = 1.7 - 0.4 * t; // Lifted fill: shade reads blue, never black.
     l.fogDensity = 0.012 + 0.01 * t;
     l.fogFalloff = 0.25;
     l.bloom = 0.35;
@@ -219,25 +220,35 @@ inline std::string validatePlace(const Place& at, const genfield::Field& f = {})
 }
 
 // ---------------------------------------------------------------------------------------------
-// Backdrop. Pale peaks with snow caps and a darker pine ridge, all beyond the arena walls, with a
-// gap in the pines where the afternoon sun sets. Decorative only: the adapter gives it no collision.
+// Backdrop. Two layers of snowy ridges and a ring of separate pine stands, all beyond the arena
+// walls, with a gap in the pines where the afternoon sun sets. Decorative only: the adapter gives
+// it no collision. One mesh section, about 1,000 triangles.
 
 struct Tri
 {
     double p[3][3];
     genfield::Rgb colour;
+    // 0 keeps the faceted normal. Toward 1 the normal leans to the sky and the arena, so distant
+    // faces lose contrast the way air flattens a far ridge.
+    double soften = 0;
 };
 
 inline constexpr double kRidgeRadius = 7600, kPeakRadius = 12500;
+inline constexpr double kForestDepth = 1600; // Pine stands lie between kRidgeRadius and this far behind it.
 
 inline std::vector<Tri> backdrop(uint64_t seed = 69, double sunAzimuth = afternoon(16).sunAzimuth)
 {
     std::vector<Tri> out;
     genfield::Random r{genfield::mix(seed ^ 0x7669737461ull)};
-    auto rgb = [](uint32_t hex) { const genfield::Rgb c = genfield::detail::hex(hex); return genfield::detail::paint(c.r, c.g, c.b); };
+    // Colours mix in display space; add() stores them in Pine Valley's Paint encoding.
+    auto rgb = [](uint32_t hex) { return genfield::detail::hex(hex); };
+    auto blend = [](genfield::Rgb a, genfield::Rgb b, double t) {
+        auto m = [t](uint8_t x, uint8_t y) { return uint8_t(std::lround(x + (y - x) * genfield::detail::clamp01(t))); };
+        return genfield::Rgb{m(a.r, b.r), m(a.g, b.g), m(a.b, b.b)};
+    };
     // Each triangle faces the arena, the only place it is seen from.
-    auto add = [&](const double (&a)[3], const double (&b)[3], const double (&c)[3], genfield::Rgb colour, double fx, double fy) {
-        Tri t{{{a[0], a[1], a[2]}, {b[0], b[1], b[2]}, {c[0], c[1], c[2]}}, colour};
+    auto add = [&](const double (&a)[3], const double (&b)[3], const double (&c)[3], genfield::Rgb colour, double fx, double fy, double soften) {
+        Tri t{{{a[0], a[1], a[2]}, {b[0], b[1], b[2]}, {c[0], c[1], c[2]}}, genfield::detail::paint(colour.r, colour.g, colour.b), soften};
         const double ux = t.p[1][0] - t.p[2][0], uy = t.p[1][1] - t.p[2][1], uz = t.p[1][2] - t.p[2][2];
         const double vx = t.p[0][0] - t.p[2][0], vy = t.p[0][1] - t.p[2][1], vz = t.p[0][2] - t.p[2][2];
         const double nx = uy * vz - uz * vy, ny = uz * vx - ux * vz;
@@ -247,55 +258,114 @@ inline std::vector<Tri> backdrop(uint64_t seed = 69, double sunAzimuth = afterno
                 std::swap(t.p[1][k], t.p[2][k]);
         out.push_back(t);
     };
-    // Peaks: faceted cones all around the arena, so every view has a horizon.
-    const genfield::Rgb rock[] = {rgb(0x8C9BB0), rgb(0x97A5B8), rgb(0x7F90A8)}, snow = rgb(0xF4F5FF);
-    for (int i = 0; i < 22; ++i)
+    const genfield::Rgb haze = rgb(0xA9C2DA);
+    // Ridges: faceted massifs in two rings. Each one differs in facet count, width along the
+    // horizon, lean, height and snow line, so neighbours overlap into saddles instead of repeating
+    // one cone. The far ring is taller, paler and cooler, and its snow starts lower.
+    struct Layer
     {
-        const double az = radians(-180 + 360.0 * (i + 0.5) / 22 + (r.uniform() - 0.5) * 8);
-        const double dist = kPeakRadius + 2500 * r.uniform(), height = 2600 + 2400 * r.uniform(), base = 2600 + 1400 * r.uniform();
-        const double px = dist * genfield::dm::cos(az), py = dist * genfield::dm::sin(az);
-        const double peak[3] = {px, py, height};
-        const double line = 0.55 + 0.25 * r.uniform();
-        double foot[7][3], cap[7][3];
-        for (int j = 0; j < 7; ++j)
+        int count;
+        double dist, distJitter, height, heightJitter, base, baseJitter, snowLo, snowHi, fade, soften;
+        uint32_t rock[3];
+        uint32_t snow;
+    };
+    const Layer layers[] = {
+        {13, 16500, 2000, 4200, 2800, 3600, 1600, 0.42, 0.66, 0.62, 0.55, {0x95A6BC, 0x9DADC2, 0x8B9DB5}, 0xEEF2FF},
+        {17, 11800, 1000, 1500, 1900, 2300, 1100, 0.5, 1.0, 0.28, 0.4, {0x8D99A3, 0x96A1A8, 0x84919C}, 0xF6F5F7},
+    };
+    for (const Layer& L : layers)
+    {
+        const double offset = r.uniform();
+        for (int i = 0; i < L.count; ++i)
         {
-            const double b = 2 * kPi * j / 7, reach = base * (0.8 + 0.4 * r.uniform());
-            foot[j][0] = px + reach * genfield::dm::cos(b), foot[j][1] = py + reach * genfield::dm::sin(b), foot[j][2] = -200;
-            for (int k = 0; k < 3; ++k)
-                cap[j][k] = foot[j][k] + (peak[k] - foot[j][k]) * line;
-        }
-        for (int j = 0; j < 7; ++j)
-        {
-            const int k = (j + 6) % 7;
-            // Faces point away from the cone's axis; the near side faces the arena.
-            const double out1[3] = {foot[k][0], foot[k][1], foot[k][2]};
-            const double ox = 2 * (foot[k][0] + foot[j][0]) / 2 - px, oy = 2 * (foot[k][1] + foot[j][1]) / 2 - py;
-            const genfield::Rgb face = rock[(i + j) % 3];
-            add(out1, foot[j], cap[j], face, ox, oy);
-            add(out1, cap[j], cap[k], face, ox, oy);
-            add(cap[k], cap[j], peak, snow, ox, oy);
+            const double az = radians(-180 + 360.0 * (i + offset) / L.count + (r.uniform() - 0.5) * 220.0 / L.count);
+            const double dist = L.dist + L.distJitter * r.uniform();
+            // A few tall peaks, many lower shoulders.
+            const double u = r.uniform();
+            const double height = L.height + L.heightJitter * u * u;
+            const double base = L.base + L.baseJitter * r.uniform();
+            const double stretch = 1.0 + 1.1 * r.uniform();     // Wide massif or narrow spire.
+            const double lean = (r.uniform() - 0.5) * 0.9;      // Apex drifts along the horizon.
+            const int facets = 5 + int(r.uniform() * 3.999);    // 5 to 8 faces.
+            const double snowLine = L.snowLo + (L.snowHi - L.snowLo) * r.uniform();
+            const double ca = genfield::dm::cos(az), sa = genfield::dm::sin(az);
+            const double px = dist * ca, py = dist * sa;
+            const double peak[3] = {px - sa * lean * base * stretch, py + ca * lean * base * stretch, height};
+            double foot[8][3], cap[8][3];
+            const double spin = r.uniform() * 2 * kPi / facets;
+            for (int j = 0; j < facets; ++j)
+            {
+                const double b = spin + 2 * kPi * j / facets, reach = base * (0.8 + 0.4 * r.uniform());
+                const double radial = reach * genfield::dm::cos(b), along = reach * stretch * genfield::dm::sin(b);
+                foot[j][0] = px + ca * radial - sa * along, foot[j][1] = py + sa * radial + ca * along, foot[j][2] = -200;
+                // A ragged snow line: each ridge between faces holds snow a little higher or lower.
+                const double line = std::min(0.97, snowLine + (r.uniform() - 0.5) * 0.16);
+                for (int k = 0; k < 3; ++k)
+                    cap[j][k] = foot[j][k] + (peak[k] - foot[j][k]) * line;
+            }
+            const bool bare = snowLine > 0.95; // Lower shoulders below the snow.
+            for (int j = 0; j < facets; ++j)
+            {
+                const int k = (j + facets - 1) % facets;
+                // Faces point away from the massif's axis; the near side faces the arena.
+                const double ox = foot[k][0] + foot[j][0] - px, oy = foot[k][1] + foot[j][1] - py;
+                const genfield::Rgb face = blend(rgb(L.rock[(i + j) % 3]), haze, L.fade);
+                const genfield::Rgb top = bare ? blend(face, rgb(0xFFFFFF), 0.12) : blend(rgb(L.snow), haze, L.fade * 0.5);
+                add(foot[k], foot[j], cap[j], face, ox, oy, L.soften);
+                add(foot[k], cap[j], cap[k], face, ox, oy, L.soften);
+                // Snow leans to the sky so a cap catches the low sun even on its shaded side.
+                add(cap[k], cap[j], peak, top, ox, oy, bare ? L.soften : std::max(L.soften, 0.65));
+            }
         }
     }
-    // Pine ridge: a jagged ring of dark tree tops, closer in, broken where the sun sets.
-    const genfield::Rgb pine[] = {rgb(0x2F4A3A), rgb(0x35523F), rgb(0x2A4234)};
-    const int teeth = 220;
-    for (int i = 0; i < teeth; ++i)
+    // Pine stands: groups of two-tier pines separated by gaps and the odd wide clearing. Each stand
+    // swells toward its middle and stands at its own depth; deeper trees fade toward the haze.
+    // Sunlit edge trees are lighter and warmer and show a trunk. Nothing grows across the sun.
+    const genfield::Rgb pine[] = {rgb(0x3A5C44), rgb(0x43664A), rgb(0x34533F)};
+    const genfield::Rgb edge = rgb(0x5C7A43), trunk = rgb(0x8A6646);
+    double a = -180 + 6 * r.uniform();
+    while (a < 180)
     {
-        const double a0 = -180 + 360.0 * i / teeth, a1 = -180 + 360.0 * (i + 1) / teeth;
-        if (std::abs((a0 + a1) / 2 - sunAzimuth) < 7)
-            continue; // The gap for the sun.
-        const double rad = kRidgeRadius + 300 * r.uniform();
-        const double top = 900 + 500 * r.uniform();
-        const double b0[3] = {rad * genfield::dm::cos(radians(a0)), rad * genfield::dm::sin(radians(a0)), -200};
-        const double b1[3] = {rad * genfield::dm::cos(radians(a1)), rad * genfield::dm::sin(radians(a1)), -200};
-        const double am = radians((a0 + a1) / 2);
-        const double tip[3] = {rad * genfield::dm::cos(am), rad * genfield::dm::sin(am), top};
-        const double shoulder = top * 0.55;
-        const double s0[3] = {b0[0], b0[1], shoulder}, s1[3] = {b1[0], b1[1], shoulder};
-        const genfield::Rgb c = pine[i % 3];
-        add(b0, b1, s1, c, 0, 0);
-        add(b0, s1, s0, c, 0, 0);
-        add(s0, s1, tip, c, 0, 0);
+        const double width = 5 + 13 * r.uniform();
+        const double scale = 0.7 + 0.6 * r.uniform();
+        const double depth = kForestDepth * 0.75 * r.uniform();
+        const int trees = std::max(2, int(width * (0.55 + 0.3 * r.uniform())));
+        for (int k = 0; k < trees; ++k)
+        {
+            const double f = (k + 0.5) / trees;
+            const double deg = std::min(a + width * (f + (r.uniform() - 0.5) * 0.7 / trees), 179.9);
+            if (std::abs(deg - sunAzimuth) < 7)
+                continue; // The gap for the sun.
+            const double rad = kRidgeRadius + depth + kForestDepth * 0.25 * r.uniform();
+            const double swell = genfield::dm::sin(kPi * f);
+            const double h = scale * (500 + 900 * swell + 500 * r.uniform());
+            const double w = h * (0.3 + 0.1 * r.uniform());
+            const bool rim = k == 0 || k == trees - 1;
+            const double am = radians(deg), cm = genfield::dm::cos(am), sm = genfield::dm::sin(am);
+            const double cx = rad * cm, cy = rad * sm;
+            const double tx = -sm, ty = cm; // Along the ring.
+            const double far = (rad - kRidgeRadius) / kForestDepth;
+            const genfield::Rgb leaf = blend(rim ? edge : pine[(k + int(deg + 180)) % 3], haze, 0.08 + 0.3 * far);
+            const double soften = 0.4 + 0.3 * far;
+            const double z0 = rim ? h * 0.16 - 200 : -200, z1 = h * 0.42 - 200, top = h - 200;
+            // Lower tier, wide; upper tier, narrow and lifted so the silhouette steps once.
+            const double l0[3] = {cx - tx * w, cy - ty * w, z0}, l1[3] = {cx + tx * w, cy + ty * w, z0};
+            const double lt[3] = {cx, cy, h * 0.8 - 200};
+            add(l0, l1, lt, leaf, 0, 0, soften);
+            const double u0[3] = {cx - tx * w * 0.66, cy - ty * w * 0.66, z1}, u1[3] = {cx + tx * w * 0.66, cy + ty * w * 0.66, z1};
+            const double ut[3] = {cx, cy, top};
+            add(u0, u1, ut, blend(leaf, rgb(0xFFFFFF), 0.05), 0, 0, soften);
+            if (rim)
+            {
+                const double tw = w * 0.1;
+                const double t0[3] = {cx - tx * tw, cy - ty * tw, -200}, t1[3] = {cx + tx * tw, cy + ty * tw, -200};
+                const double t2[3] = {cx + tx * tw, cy + ty * tw, z0 + 40}, t3[3] = {cx - tx * tw, cy - ty * tw, z0 + 40};
+                add(t0, t1, t2, trunk, 0, 0, soften);
+                add(t0, t2, t3, trunk, 0, 0, soften);
+            }
+        }
+        // Mostly short gaps between stands, sometimes a wide clearing.
+        a += width + (r.uniform() < 0.22 ? 7 + 9 * r.uniform() : 1 + 3 * r.uniform());
     }
     return out;
 }

@@ -12,6 +12,17 @@ class USkyLightComponent;
 class UStaticMeshComponent;
 class UWeatherFeature;
 
+namespace Weather
+{
+// Broad cloud shadows that keep crossing a level under a clear sky, 0 (none, the default) to about
+// 0.5. Cosmetic: call it on every rendering peer; each derives the same drift from server time.
+HORSEGAME_API void SetFairShade(const UWorld* World, float Amount);
+HORSEGAME_API float FairShade(const UWorld* World);
+// The material wind clock: advances faster in strong wind and starts from server time, so peers that
+// joined at different moments see the same cloud shadows and gust fronts.
+HORSEGAME_API float WindClockAt(double ServerTime, float Wind);
+} // namespace Weather
+
 // Rendered clients only. Turns the replicated cue into everything a rider sees: the Climate parameter
 // collection every weather-aware material reads, the level's sun, sky light, fog and grade, moving
 // cloud shade, and rain or snow that falls around the camera. Clear weather at the level's own hour
@@ -70,6 +81,6 @@ private:
 
     int32 Serial = -1;
     bool bCaptured = false;
-    float WindClock = 0;
+    float WindClock = -1, LastWind = -1;
     float SkyRecapture = 0;
 };

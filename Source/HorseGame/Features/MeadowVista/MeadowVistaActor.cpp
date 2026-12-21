@@ -145,6 +145,12 @@ void AMeadowLight::BeginPlay()
             {
                 auto* Atmosphere = NewObject<USkyAtmosphereComponent>(Sky);
                 Sky->SetRootComponent(Atmosphere);
+                // A brighter, bluer sky lifts the captured fill so shade reads cool instead of black.
+                Atmosphere->SkyLuminanceFactor = FLinearColor(1.5f, 1.65f, 1.9f);
+                // The backdrop is only 75 to 190 m out. Scale the air so it hazes like a few
+                // kilometres and the far ridge turns pale and cool, while the arena stays clear.
+                Atmosphere->AerialPespectiveViewDistanceScale = 40.f;
+                Atmosphere->AerialPerspectiveStartDepth = 0.04f;
                 Atmosphere->RegisterComponent();
             }
         // Native components register while the actor spawns, so settings go through the setters,
@@ -155,7 +161,8 @@ void AMeadowLight::BeginPlay()
             Light->SetMobility(EComponentMobility::Movable);
             Light->bRealTimeCapture = false; // The default; picked up by the setters below.
             Light->SetIntensity(Preset.skyIntensity);
-            Light->SetLowerHemisphereColor(FLinearColor(0.12f, 0.14f, 0.1f));
+            // Warm grass bounce from below, so bellies and shaded flanks keep some colour.
+            Light->SetLowerHemisphereColor(FLinearColor(0.26f, 0.27f, 0.17f));
         }
     }
     if (!TActorIterator<AExponentialHeightFog>(&World))
@@ -164,7 +171,13 @@ void AMeadowLight::BeginPlay()
             UExponentialHeightFogComponent* Haze = Fog->GetComponent();
             Haze->SetFogDensity(Preset.fogDensity);
             Haze->SetFogHeightFalloff(Preset.fogFalloff);
-            Haze->SetFogInscatteringColor(FLinearColor(0.55f, 0.65f, 0.8f));
+            // The fog paints the horizon sky and the distant air one clear blue. The bare
+            // atmosphere alone reads grey-green at this fixed exposure.
+            Haze->SetFogInscatteringColor(FLinearColor(0.6f, 0.98f, 1.8f));
+            // Clear around the riders; a warm glow gathers only close around the low sun.
+            Haze->SetStartDistance(2500.f);
+            Haze->SetDirectionalInscatteringExponent(12.f);
+            Haze->SetDirectionalInscatteringColor(FLinearColor(0.9f, 0.62f, 0.34f));
         }
     // The world sorts volumes by priority when they register, which happens during the spawn itself,
     // so after Priority is set the volume is removed and inserted again to take its sorted place.
@@ -180,8 +193,13 @@ void AMeadowLight::BeginPlay()
         S.AutoExposureBias = 0.f;
         S.bOverride_BloomIntensity = true;
         S.BloomIntensity = float(Preset.bloom);
+        // Open the toe and lift the darks toward blue, so shaded sides read instead of crushing.
+        S.bOverride_FilmToe = true;
+        S.FilmToe = 0.45f;
+        S.bOverride_ColorGammaShadows = true;
+        S.ColorGammaShadows = FVector4(1.04f, 1.07f, 1.14f, 1.f);
         World.RemovePostProcessVolume(Volume);
-        World.InsertPostProcessVolume(Volume);
+        World.AddPostProcessVolume(Volume);
     }
 }
 
@@ -286,7 +304,14 @@ void AMeadowBackdrop::BeginPlay()
     for (const vista::Tri& T : Tris)
     {
         const FVector P0(T.p[0][0], T.p[0][1], T.p[0][2]), P1(T.p[1][0], T.p[1][1], T.p[1][2]), P2(T.p[2][0], T.p[2][1], T.p[2][2]);
-        const FVector Face = FVector::CrossProduct(P1 - P2, P0 - P2).GetSafeNormal();
+        FVector Face = FVector::CrossProduct(P1 - P2, P0 - P2).GetSafeNormal();
+        if (T.soften > 0)
+        {
+            // Lean toward the sky and the arena: distant faces flatten like air-softened ridges.
+            const FVector Centre = (P0 + P1 + P2) / 3;
+            const FVector Calm = (FVector(-Centre.X, -Centre.Y, 0).GetSafeNormal() * 0.6 + FVector::UpVector * 0.8).GetSafeNormal();
+            Face = FMath::Lerp(Face, Calm, float(T.soften)).GetSafeNormal();
+        }
         for (const FVector& P : {P0, P1, P2})
         {
             Triangles.Add(Vertices.Num());

@@ -1,6 +1,10 @@
 #include "Features/PaddockExpression/PaddockExpressionProbe.h"
 #include "Features/PaddockExpression/PaddockExpression.h"
+#include "Features/PaddockMouth/PaddockControls.h"
+#include "Features/Neigh/Neigh.h"
 #include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "InputKeyEventArgs.h"
 #include "Pasture.h"
 
 void UPaddockExpressionProbe::Drive(AHorseRunner& Self, float DeltaTime)
@@ -16,6 +20,92 @@ void UPaddockExpressionProbe::Drive(AHorseRunner& Self, float DeltaTime)
         return;
     }
     const float T = Elapsed - Start;
+    const bool Gamepad = FParse::Param(FCommandLine::Get(), TEXT("PaddockGamepad"));
+    const bool Remapped = FParse::Param(FCommandLine::Get(), TEXT("PaddockRemap"));
+    if (Gamepad || Remapped)
+    {
+        using PaddockControls::EAction;
+        const auto& Keys = PaddockControls::Current();
+        if (Remapped && (Keys.Get(EAction::Call) != EKeys::Seven || Keys.Get(EAction::LookLeft) != EKeys::Five ||
+                         Keys.Get(EAction::LookRight) != EKeys::Six))
+            return Fail(TEXT("remapped call and gaze keys did not load"));
+        const FKey RightKey = Gamepad ? EKeys::Gamepad_RightTrigger : Keys.Get(EAction::LookRight);
+        const FKey LeftKey = Gamepad ? EKeys::Gamepad_LeftTrigger : Keys.Get(EAction::LookLeft);
+        const FKey Call = Gamepad ? EKeys::Gamepad_LeftShoulder : Keys.Get(EAction::Call);
+        auto* PC = CastChecked<APlayerController>(Self.GetController());
+        const auto Key = [PC](FKey K, EInputEvent E)
+        {
+            PC->InputKey(FInputKeyEventArgs::CreateSimulated(K, E, E == IE_Pressed ? 1 : 0));
+        };
+        if (Remapped && T > .2f && !bLegacyPressed)
+        {
+            Key(EKeys::N, IE_Pressed);
+            bLegacyPressed = true;
+        }
+        if (Remapped && T > .4f && !bLegacyReleased)
+        {
+            const auto* GeneralCall = Self.FindComponentByClass<UNeighCall>();
+            if (!GeneralCall || GeneralCall->IsHolding())
+                return Fail(TEXT("old N key triggered the general call during Paddock remapping"));
+            Key(EKeys::N, IE_Released);
+            bLegacyReleased = true;
+        }
+        if (Stage == 0 && T > .75f)
+        {
+            Key(RightKey, IE_Pressed);
+            Key(Call, IE_Pressed);
+            ++Stage;
+        }
+        else if (Stage == 1 && T > 1.45f)
+        {
+            PC->bShowMouseCursor = true; // Opening a menu cancels the held breath.
+            ++Stage;
+        }
+        else if (Stage == 2 && T > 1.7f)
+        {
+            Key(Call, IE_Released);
+            Key(RightKey, IE_Released);
+            PC->bShowMouseCursor = false;
+            Key(LeftKey, IE_Pressed);
+            ++Stage;
+        }
+        else if (Stage == 3 && T > 2.5f)
+        {
+            Key(Call, IE_Pressed);
+            ++Stage;
+        }
+        else if (Stage == 4 && T > 2.62f)
+        {
+            Key(Call, IE_Released);
+            ++Stage;
+        }
+        else if (Stage == 5 && T > 3.f)
+        {
+            Key(LeftKey, IE_Released);
+            ++Stage;
+        }
+        else if (Stage == 6 && T > 3.5f)
+        {
+            Key(Call, IE_Pressed);
+            ++Stage;
+        }
+        else if (Stage == 7 && T > 4.75f)
+        {
+            Key(Call, IE_Released);
+            ++Stage;
+        }
+        else if (Stage == 8 && T > 4.87f)
+        {
+            Key(Call, IE_Pressed); // Cooldown rejects a repeat.
+            ++Stage;
+        }
+        else if (Stage == 9 && T > 5.f)
+        {
+            Key(Call, IE_Released);
+            ++Stage;
+        }
+        return;
+    }
     if (Stage == 0 && T > .75f)
     {
         Actions->SetGaze(120);

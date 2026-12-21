@@ -170,10 +170,12 @@ void AHorseRunner::Tick(float DeltaSeconds)
             if (const auto* Key = PC->PlayerInput->GetKeyState(Keys[I]))
                 for (uint32 Order : Key->EventCounts[IE_Pressed])
                     Presses.Add({Order, I, false});
-        for (const auto& Pair : {TPair<FKey, int32>(EKeys::Gamepad_DPad_Up, 1), TPair<FKey, int32>(EKeys::Gamepad_DPad_Down, -1)})
-            if (const auto* Key = PC->PlayerInput->GetKeyState(Pair.Key))
-                for (uint32 Order : Key->EventCounts[IE_Pressed])
-                    Presses.Add({Order, Pair.Value, true});
+        // The held View button reserves the D-pad for field recovery and voting.
+        if (!PC->IsInputKeyDown(EKeys::Gamepad_Special_Left))
+            for (const auto& Pair : {TPair<FKey, int32>(EKeys::Gamepad_DPad_Up, 1), TPair<FKey, int32>(EKeys::Gamepad_DPad_Down, -1)})
+                if (const auto* Key = PC->PlayerInput->GetKeyState(Pair.Key))
+                    for (uint32 Order : Key->EventCounts[IE_Pressed])
+                        Presses.Add({Order, Pair.Value, true});
     }
     Presses.Sort([](const FGaitPress& A, const FGaitPress& B) { return A.Order < B.Order; });
     auto& Input = RidingInput;
@@ -188,12 +190,19 @@ void AHorseRunner::Tick(float DeltaSeconds)
     if (Active)
         PC->GetInputMouseDelta(MouseX, MouseY);
     if (!MoveStick.IsNearlyZero() || !LookStick.IsNearlyZero() || Pressed(EKeys::Gamepad_FaceButton_Bottom) ||
-        Pressed(EKeys::Gamepad_DPad_Up) || Pressed(EKeys::Gamepad_DPad_Down) || Pressed(EKeys::Gamepad_RightThumbstick))
+        Pressed(EKeys::Gamepad_DPad_Up) || Pressed(EKeys::Gamepad_DPad_Down) || Pressed(EKeys::Gamepad_RightThumbstick) ||
+        Pressed(EKeys::Gamepad_DPad_Left) || Pressed(EKeys::Gamepad_DPad_Right) || Pressed(EKeys::Gamepad_LeftThumbstick) ||
+        Pressed(EKeys::Gamepad_FaceButton_Left) || Pressed(EKeys::Gamepad_FaceButton_Right) || Pressed(EKeys::Gamepad_FaceButton_Top) ||
+        Pressed(EKeys::Gamepad_LeftShoulder) || Pressed(EKeys::Gamepad_RightShoulder) || Pressed(EKeys::Gamepad_Special_Left) ||
+        Pressed(EKeys::Gamepad_LeftTrigger) || Pressed(EKeys::Gamepad_RightTrigger))
         Input.Gamepad = true;
     else if (Down(EKeys::W) || Down(EKeys::A) || Down(EKeys::S) || Down(EKeys::D) ||
              Down(EKeys::LeftShift) || Down(EKeys::RightShift) || Down(EKeys::LeftControl) || Down(EKeys::RightControl) ||
              Pressed(EKeys::SpaceBar) || Pressed(EKeys::F5) || Pressed(EKeys::One) || Pressed(EKeys::Two) ||
-             Pressed(EKeys::Three) || Pressed(EKeys::Four) || !FMath::IsNearlyZero(MouseX) || !FMath::IsNearlyZero(MouseY) ||
+             Pressed(EKeys::Three) || Pressed(EKeys::Four) || Pressed(EKeys::G) || Pressed(EKeys::X) || Pressed(EKeys::V) ||
+             Pressed(EKeys::F) || Pressed(EKeys::T) || Pressed(EKeys::Y) || Pressed(EKeys::N) || Pressed(EKeys::R) ||
+             Pressed(EKeys::U) || Pressed(EKeys::F1) || Pressed(EKeys::Home) || Pressed(EKeys::End) ||
+             !FMath::IsNearlyZero(MouseX) || !FMath::IsNearlyZero(MouseY) ||
              (Active && PC->GetInputAnalogKeyState(EKeys::MouseWheelAxis) != 0))
         Input.Gamepad = false;
     const bool Mouse = !FRidingInput::Classic() || Input.Gamepad;

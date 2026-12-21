@@ -63,3 +63,14 @@ FEATURES="PaddockField,MeadowLight,MeadowBackdrop,GamepadRideProbe" CLIENT_ARGS=
 The optional last command captures views under `ValidationCaptures/Local/GamepadRide`.
 Screenshot readback can hitch, so measure gameplay performance separately without
 `-GamepadViews`.
+
+Local controller vibration accompanies landings with a meaningful downward speed.
+The Settings strength applies to the pulse and can be set to zero. Short movement
+correction echoes do not create new pulses, and losing input stops an active pulse.
+These probes check feedback requests on the local rider and absence on peers; they
+do not establish whether a particular physical controller supports vibration.
+
+```sh
+EXTRA_ARGS=-CheckRumble ./Tools/verify.sh --slice HorseGame.GameFeelFeedback --probe 'GamepadRideProbe' --probe '--listen GamepadRideProbe' --no-perf
+EXTRA_ARGS='-ini:GameUserSettings:[Feedback]:Rumble=0 -CheckRumbleOff' ./Tools/verify.sh --slice HorseGame.GameFeelFeedback --probe 'GamepadRideProbe' --probe '--listen GamepadRideProbe' --no-perf
+```

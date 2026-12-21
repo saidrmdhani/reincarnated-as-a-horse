@@ -192,6 +192,14 @@ c = lerp(c, c * float3(1.07, 1.0, 0.88), k.w * saturate(macro * 2.2));
 // Keep the meadow lush but never acid: pull the loudest greens and yellows toward their value.
 float lum = dot(c, float3(0.3, 0.59, 0.11));
 if (fam == 1 || fam == 8) c = lerp(lum.xxx, c, 0.86) * lerp(1.0, 0.78, cloud);
+// Ground grain: faint turf mottling and a finer, grittier tooth on soil and trail, in place of a
+// texture. Smooth noise only, so it never shimmers at riding distance.
+if (fam == 1 || fam == 2)
+{
+    float tuft = L.N(P.xy * 0.011 + 23.0) - 0.5;
+    float grit = L.N(P.xy * (fam == 2 ? 0.09 : 0.045) + 61.0) - 0.5;
+    c *= 1 + tuft * 0.1 + grit * (fam == 2 ? 0.14 : 0.08);
+}
 
 // Timber: directional grain along the face's long edge, darker end grain.
 if (fam == 3 || fam == 9)

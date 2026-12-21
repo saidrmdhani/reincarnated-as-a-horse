@@ -4,6 +4,7 @@ import unreal as u
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Weather"))
 import shading as sh  # noqa: E402
+import motion  # noqa: E402
 
 root = "/Game/Features/PineValley"
 tools = u.AssetToolsHelpers.get_asset_tools()
@@ -60,9 +61,7 @@ mpc = tools.create_asset(
     "Weather", root, u.MaterialParameterCollection, u.MaterialParameterCollectionFactoryNew()
 )
 vectors = []
-for key, value in [("Wind", (0.3, 0.95, 1, 0))] + [
-    ("Hoof%d" % i, (0, 0, -100000, 0)) for i in range(4)
-]:
+for key, value in motion.WEATHER_PARAMS:
     param = u.CollectionVectorParameter()
     param.set_editor_property("parameter_name", key)
     param.set_editor_property("default_value", u.LinearColor(*value))
@@ -128,87 +127,9 @@ s = sh.surface(mat, waterline=(-760, -40, -10))
 wire(mat, s["fill"], P.MP_EMISSIVE_COLOR)
 assets.save_loaded_asset(mat)
 
-# Foliage pays for vertex motion. Gust fronts sweep downwind across the valley: grass flicks first,
-# pine crowns lag behind and sway from a rigid base, and hooves part the low grass.
+# Foliage pays for vertex motion: Breeze lives in Tools/Weather/motion.py, shared with the meadows.
 wind = material("Breeze", tangent_space_normal=False, used_with_instanced_static_meshes=True)
-s = sh.surface(wind, normal_override=True)
-position, clock, normal = s["position"], s["clock"], s["normal"]
-view = node(wind, u.MaterialExpressionCameraVectorWS, -1800, 1000)
-sun = node(wind, u.MaterialExpressionSkyAtmosphereLightDirection, -1800, 1100)
-pins = {"P": position, "Seconds": clock, "Wind": s["pins"]["Wind"], "Gr": s["pins"]["Ground"]}
-pins.update({"H%d" % i: collection(wind, "Hoof%d" % i, -1800, 1200 + 60 * i) for i in range(4)})
-GUST = sh.LIB + """
-float2 dir = normalize(Wind.xy + 1e-4);
-float strength = Wind.z;
-float along = dot(P.xy, dir);
-// Fronts about 25 m apart travel downwind; a slow meander keeps them from reading as stripes.
-float front = sin(along * 0.0025 - Wind.w * 2.4 + L.N(P.xy * 0.0009) * 3.0);
-float gust = pow(saturate(front * 0.5 + 0.5), 3);
-"""
-bend = custom(
-    wind,
-    GUST + """
-float height = max(P.z, 0.0);
-bool low = height < 90;
-float flick = sin(Seconds * 5.3 + dot(P.xy, float2(.031, .027)));
-// Crowns answer the same front a moment later and more slowly than the grass beneath them.
-float lag = sin(Wind.w * 1.1 - along * 0.0025 + 1.2 + dot(P.xy, float2(.002, -.003)));
-float sway = low ? (strength * (0.3 + 1.4 * gust) + flick * strength * 0.35) * 6.5 * saturate(height / 30.0)
-                 : (strength * (0.35 + 0.9 * gust) + lag * 0.3 * strength) * 20.0 * pow(saturate(height / 1100.0), 1.6);
-float3 o = float3(dir * sway + float2(-dir.y, dir.x) * flick * (low ? 1.2 : 0.0) * strength, -abs(sway) * .08);
-float bendable = low ? saturate(height / 40.0) : 0;
-// Snow buries the meadow: tufts and flowers sink beneath the cover as it deepens.
-o.z -= low ? height * saturate(Gr.z * 1.25 - 0.25) * 0.85 : 0;
-float4 H[4] = {H0, H1, H2, H3};
-for (int i = 0; i < 4; i++)
-{
-    float2 d = P.xy - H[i].xy;
-    float dist = length(d);
-    float push = H[i].w * saturate(1 - dist / 120.0) * saturate(1 - abs(P.z - H[i].z) / 200.0);
-    push = push * push * (3 - 2 * push) * bendable;
-    o.xy += d / (dist + 1) * push * 40.0;
-    o.z -= push * height * 0.5;
-}
-return o;
-""",
-    pins,
-    y=-600,
-)
-wire(wind, bend, P.MP_WORLD_POSITION_OFFSET)
-wire(
-    wind,
-    custom(
-        wind,
-        """
-float low = P.z < 90 ? 0.88 : 0;
-return normalize(lerp(N, float3(0, 0, 1), low));
-""",
-        {"N": (s["shade"], "Nrm"), "P": position},
-        y=150,
-    ),
-    P.MP_NORMAL,
-)
-wire(
-    wind,
-    custom(
-        wind,
-        GUST + """
-float height = max(P.z, 0.0);
-float3 fill = F;
-fill += height < 90 ? C * 0.22 * lerp(0.3, 1.0, Sun.w) * (1 - Air.x * 0.65) : 0;
-float tip = height < 90 ? saturate(height / 35.0) : 0.4 * saturate((height - 200) / 700.0);
-float back = saturate(dot(-V, Ld)) * (1 - Air.x * 0.85);
-float glow = pow(back, 6) * 2.4 + pow(back, 2) * 0.25;
-// A passing gust turns the paler side of the blades toward the eye.
-float sheen = height < 90 ? gust * strength * 0.12 : 0;
-return fill + C * float3(1.25, 1.2, 0.45) * glow * tip * Sun.w + C * sheen;
-""",
-        {"F": s["fill"], "C": s["shade"], "P": position, "V": view, "Ld": sun, "Wind": s["pins"]["Wind"],
-         "Air": s["pins"]["Air"], "Sun": s["pins"]["Sun"]},
-        y=350,
-    ),
-    P.MP_EMISSIVE_COLOR,
-)
+motion.breeze(wind, mpc)
 assets.save_loaded_asset(wind, False)
 
 # The stream: a clear current that follows the channel, faster mid-stream than at the banks.

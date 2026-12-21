@@ -31,7 +31,31 @@ FLinearColor Mix(const FLinearColor& A, const FLinearColor& B, float T)
 {
     return FLinearColor::LerpUsingHSV(A, B, FMath::Clamp(T, 0.f, 1.f));
 }
+
+TMap<TObjectKey<UWorld>, float>& FairShades()
+{
+    static TMap<TObjectKey<UWorld>, float> Map;
+    return Map;
+}
+constexpr float WindClockWrap = 3600;
 } // namespace
+
+void Weather::SetFairShade(const UWorld* World, float Amount)
+{
+    if (World)
+        FairShades().Add(const_cast<UWorld*>(World), FMath::Clamp(Amount, 0.f, 1.f));
+}
+
+float Weather::FairShade(const UWorld* World)
+{
+    const float* Found = World ? FairShades().Find(const_cast<UWorld*>(World)) : nullptr;
+    return Found ? *Found : 0.f;
+}
+
+float Weather::WindClockAt(double ServerTime, float Wind)
+{
+    return float(FMath::Fmod(FMath::Max(ServerTime, 0.) * (0.5 + 1.5 * Wind), double(WindClockWrap)));
+}
 
 UClimateDirector::UClimateDirector()
 {
@@ -194,7 +218,18 @@ void UClimateDirector::TickComponent(float DeltaTime, ELevelTick TickType, FActo
     const float Gust = 0.8f + 0.3f * FMath::Sin(Time * 0.21) + 0.2f * FMath::Sin(Time * 0.53 + 1.3);
     Showing.WindDir = FVector2D(FMath::Cos(Heading), FMath::Sin(Heading));
     Showing.WindStrength = Showing.Air.Wind * Gust * 1.6f;
-    WindClock = FMath::Fmod(WindClock + DeltaTime * (0.5f + 1.5f * Showing.Air.Wind), 3600.f);
+    // Start from server time and ease back toward it while the wind holds steady, so every peer's
+    // cloud shadows and gust fronts line up. A change in the wind moves the clock smoothly instead.
+    const float Steady = Weather::WindClockAt(Time, Showing.Air.Wind);
+    if (WindClock < 0)
+        WindClock = Steady;
+    WindClock = FMath::Fmod(WindClock + DeltaTime * (0.5f + 1.5f * Showing.Air.Wind), WindClockWrap);
+    float Behind = Steady - WindClock;
+    const float WindNow = Showing.Air.Wind;
+    Behind -= WindClockWrap * FMath::RoundToFloat(Behind / WindClockWrap);
+    if (FMath::Abs(Behind) < 30 && WindNow == LastWind)
+        WindClock = FMath::Fmod(WindClock + Behind * FMath::Min(1.f, DeltaTime * 0.5f) + WindClockWrap, WindClockWrap);
+    LastWind = WindNow;
     Showing.Flash = Weather::Lightning(Time, Showing.Air.Storm) * (Riding::ReducedMotion() ? 0.3f : 1.f);
     bLive = true;
 
@@ -210,7 +245,9 @@ void UClimateDirector::TickComponent(float DeltaTime, ELevelTick TickType, FActo
                 FLinearColor(Showing.WindDir.X, Showing.WindDir.Y, Showing.WindStrength, WindClock));
             const FVector Toward = Sun.IsValid() ? -Sun->GetDirection() : FVector(0, 0, 1);
             Params->SetVectorParameterValue(TEXT("Sun"), FLinearColor(Toward.X, Toward.Y, Toward.Z, Showing.Daylight));
-            Params->SetVectorParameterValue(TEXT("Debug"), FLinearColor(float(CVarDebug.GetValueOnGameThread()), 0, 0, 0));
+            // y: fair-weather cloud shade the level asked for (Weather::SetFairShade).
+            Params->SetVectorParameterValue(TEXT("Debug"),
+                FLinearColor(float(CVarDebug.GetValueOnGameThread()), Weather::FairShade(World), 0, 0));
         }
     Adopt(DeltaTime);
     Light(Cue, Time, DeltaTime);

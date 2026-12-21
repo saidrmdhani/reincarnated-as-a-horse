@@ -17,6 +17,10 @@ For the empty physics field, omit the four interaction features and pass `-Paddo
 
 The first clear position in the four-start row wins. Each return checks the horse's full footprint against riders and props. A second row and spare grass positions allow recovery when players park on a start. The rail faces run continuously through the post joins. A horse that crosses the perimeter releases its grip and returns upright without resetting anyone else.
 
+## Motion
+
+The dressed field moves on every rendering peer without replicating anything (`PaddockMotion.cpp`). Gust fronts travel through the grass, flowers and broadleaf and fir crowns (Breeze, driven by the Weather slice's wind). Each of the four riders parts the grass at its feet and leaves a short trampled wake that springs back about a second after it passes. Fair-weather cloud shadows cross the field (`Weather::SetFairShade`), deterministic from server time. Now and then a petal leaves a flower patch or a leaf leaves a broadleaf crown near the camera and drifts downwind: a pool of 18 tiny instances, never more.
+
 ## Automated rides
 
 ```sh

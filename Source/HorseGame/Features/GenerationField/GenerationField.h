@@ -17,6 +17,13 @@ namespace GenerationFieldMesh
 // Paint colours (alpha 0, so nothing glows). Collision is cooked from the same arrays.
 HORSEGAME_API void ToSection(const genfield::Surface& Surface, TArray<FVector>& Vertices, TArray<int32>& Triangles,
                              TArray<FVector>& Normals, TArray<FColor>& Colours);
+// The Paint material's extra channels (Tools/Weather/shading.py): UV0 metres, UV1 (family / 16,
+// shelter 0), UV2 (drainage, baked contact darkness).
+HORSEGAME_API void ToPaintUVs(const genfield::Surface& Surface, TArray<FVector2D>& UV0, TArray<FVector2D>& UV1,
+                              TArray<FVector2D>& UV2);
+// Contact shade footprints for everything standing on the field in this world: rocks, trunks, posts
+// and buildings. Small cover such as grass, things that move and anything floating are skipped.
+HORSEGAME_API std::vector<genfield::Occluder> GatherOccluders(const UWorld& World, const genfield::Field& Field);
 
 // -FieldSeed=73 -FieldPreset=Hill|Flat -FieldPatches=2x1, read by the server.
 HORSEGAME_API genfield::Field FromCommandLine(const TCHAR* CommandLine);
@@ -86,10 +93,14 @@ private:
     void OnRep_Definition();
 
     void Rebuild();
+    // Repaints the built sections with contact shade around whatever stands on them now. Cover
+    // slices place their instances once the field is built, so this runs shortly after.
+    void BakeContact(int32 Pass);
 
     genfield::Field Field;
     bool bBuilt = false;
     uint64 BuiltChecksum = 0;
+    int32 BakedOccluders = -1;
     TArray<TFunction<void(AGenerationField&)>> Waiting;
 };
 

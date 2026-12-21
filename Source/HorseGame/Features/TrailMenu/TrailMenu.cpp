@@ -9,9 +9,11 @@
 #include "Engine/NetDriver.h"
 #include "Engine/PendingNetGame.h"
 #include "Engine/World.h"
+#include "Features/GameFeelFeedback/FeedbackPolicy.h"
 #include "Features/HorseStyles/HorseLookComponent.h"
 #include "Features/HorseStyles/HorseStyles.h"
 #include "Features/HorseStyles/RebirthOffice.h"
+#include "Features/PaddockMouth/PaddockControls.h"
 #include "Features/RideNaqeeb/RidingFeel.h"
 #include "Features/TrailMenu/FieldRides.h"
 #include "Fonts/CompositeFont.h"
@@ -201,6 +203,8 @@ class STrailMenu final : public SLeafWidget
             return;
         Page = Next;
         Selected = 0;
+        bCaptureKey = false;
+        bConfirmReset = false;
         Message.Empty();
         Rows.Reset();
         const bool bField = Feature->InField();
@@ -282,9 +286,18 @@ class STrailMenu final : public SLeafWidget
             Add(TEXT("STICK DEAD ZONE"), EKind::Field);
             Add(TEXT("STICK LOOK SPEED"), EKind::Field);
             Add(TEXT("INVERT STICK LOOK"), EKind::Field);
-            Add(TEXT("BACK"), EKind::Act, true);
+            Add(TEXT("CONTROLLER VIBRATION"), EKind::Field);
+            Add(TEXT("PADDOCK KEYS"), EKind::Act, true);
+            Add(TEXT("BACK"), EKind::Act);
             break;
         case EPage::Controls:
+            Add(TEXT("BACK"), EKind::Act);
+            break;
+        case EPage::PaddockKeys:
+            for (int32 I = KeyPage * 7; I < (KeyPage + 1) * 7; ++I)
+                Rows.Add({PaddockControls::Label(PaddockControls::EAction(I)), EKind::Field, false, I});
+            Add(KeyPage == 0 ? TEXT("MORE KEYS") : TEXT("FIRST KEYS"), EKind::Act, true);
+            Add(TEXT("RESET KEYS"), EKind::Act);
             Add(TEXT("BACK"), EKind::Act);
             break;
         }
@@ -300,6 +313,10 @@ class STrailMenu final : public SLeafWidget
     {
         switch (Page)
         {
+        case EPage::PaddockKeys:
+            bCaptureKey = false;
+            Show(EPage::Settings);
+            return;
         case EPage::Riding:
             Feature->CancelJoin();
             Show(TrailMenu::Attempt().bHosting ? EPage::Open : EPage::Join);
@@ -365,6 +382,12 @@ class STrailMenu final : public SLeafWidget
             GConfig->SetBool(TEXT("Riding"), TEXT("InvertStickLook"), !FRidingInput::InvertStickLook(), GGameUserSettingsIni);
             GConfig->Flush(false, GGameUserSettingsIni);
         }
+        else if (Id == TEXT("CONTROLLER VIBRATION"))
+        {
+            GConfig->SetFloat(TEXT("Feedback"), TEXT("Rumble"),
+                FMath::Clamp(GameFeelFeedback::Strength() + Delta * .25f, 0.f, 1.f), GGameUserSettingsIni);
+            GConfig->Flush(false, GGameUserSettingsIni);
+        }
         else if (auto* Settings = UGameUserSettings::GetGameUserSettings())
         {
             if (Id == TEXT("VSYNC"))
@@ -408,6 +431,42 @@ class STrailMenu final : public SLeafWidget
             return;
         const FRow Row = Rows[Selected];
         const FString& Id = Row.Id;
+        if (Page == EPage::PaddockKeys && Row.Kind == EKind::Field)
+        {
+            bCaptureKey = true;
+            bConfirmReset = false;
+            Message = TEXT("PRESS A KEY. ESC CANCELS.");
+            return;
+        }
+        if (Id != TEXT("RESET KEYS"))
+            bConfirmReset = false;
+        if (Id == TEXT("PADDOCK KEYS"))
+        {
+            KeyPage = 0;
+            Show(EPage::PaddockKeys);
+            return;
+        }
+        if (Id == TEXT("MORE KEYS") || Id == TEXT("FIRST KEYS"))
+        {
+            KeyPage = 1 - KeyPage;
+            Show(EPage::PaddockKeys);
+            return;
+        }
+        if (Id == TEXT("RESET KEYS"))
+        {
+            if (!bConfirmReset)
+            {
+                bConfirmReset = true;
+                Message = TEXT("PRESS RESET KEYS AGAIN TO RESTORE DEFAULTS.");
+            }
+            else
+            {
+                PaddockControls::Reset();
+                bConfirmReset = false;
+                Message = TEXT("DEFAULT KEYS RESTORED.");
+            }
+            return;
+        }
         if (Row.Kind == EKind::Field)
         {
             if (Id == TEXT("FIELD NAME"))
@@ -546,6 +605,31 @@ class STrailMenu final : public SLeafWidget
     FReply OnKeyDown(const FGeometry&, const FKeyEvent& Event) override
     {
         const auto Key = Event.GetKey();
+        if (bCaptureKey)
+        {
+            if (Event.IsRepeat())
+                return FReply::Handled();
+            if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Right)
+            {
+                bCaptureKey = false;
+                Message = TEXT("KEY CHANGE CANCELLED.");
+            }
+            else if (Event.IsControlDown() || Event.IsAltDown() || Event.IsShiftDown() || Event.IsCommandDown())
+                Message = TEXT("USE ONE KEY WITHOUT A MODIFIER.");
+            else if (Rows.IsValidIndex(Selected))
+            {
+                const auto Result = PaddockControls::Set(PaddockControls::EAction(Rows[Selected].Rider), Key);
+                if (Result == PaddockControls::EBindResult::Saved)
+                {
+                    bCaptureKey = false;
+                    Message = TEXT("KEY SAVED.");
+                }
+                else
+                    Message = Result == PaddockControls::EBindResult::InUse ? TEXT("THAT KEY IS IN USE. PICK ANOTHER.")
+                                                                            : TEXT("THAT KEY IS RESERVED. PICK ANOTHER.");
+            }
+            return FReply::Handled();
+        }
         const FString Id = Rows.IsValidIndex(Selected) ? Rows[Selected].Id : FString();
         FString* Text = Id == TEXT("TYPED") ? &Typed : Id == TEXT("FIELD NAME") ? &FieldName : nullptr;
         if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Right)
@@ -553,6 +637,7 @@ class STrailMenu final : public SLeafWidget
         else if (Key == EKeys::Up || Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Up || Key == EKeys::Gamepad_DPad_Down ||
                  Key == EKeys::Gamepad_LeftStick_Up || Key == EKeys::Gamepad_LeftStick_Down)
         {
+            bConfirmReset = false;
             if (Rows.Num())
                 Selected = (Selected + (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down || Key == EKeys::Gamepad_LeftStick_Down ? 1 : Rows.Num() - 1)) % Rows.Num();
         }
@@ -644,6 +729,8 @@ class STrailMenu final : public SLeafWidget
         case EPage::Join:
         case EPage::Settings:
             return 250;
+        case EPage::PaddockKeys:
+            return 230;
         case EPage::Riding:
             return 560;
         case EPage::Failed:
@@ -707,13 +794,21 @@ class STrailMenu final : public SLeafWidget
     }
     FReply OnMouseMove(const FGeometry& G, const FPointerEvent& E) override
     {
+        if (bCaptureKey)
+            return FReply::Handled();
         int I = Hit(G, E);
         if (I != INDEX_NONE && !E.GetCursorDelta().IsNearlyZero())
+        {
+            if (I != Selected)
+                bConfirmReset = false;
             Selected = I;
+        }
         return FReply::Handled();
     }
     FReply OnMouseButtonDown(const FGeometry& G, const FPointerEvent& E) override
     {
+        if (bCaptureKey)
+            return FReply::Handled();
         int I = Hit(G, E);
         if (I != INDEX_NONE && E.GetEffectingButton() == EKeys::LeftMouseButton)
         {
@@ -742,12 +837,15 @@ class STrailMenu final : public SLeafWidget
     EPage Root = EPage::Title, Page = EPage::Title, Entry = EPage::Title;
     int Selected = 0;
     int32 Place = 0, Horses = TrailMenu::MaxHorses;
-    bool bInviteCode = false, AddressNext = false;
+    int32 KeyPage = 0;
+    bool bInviteCode = false, AddressNext = false, bCaptureKey = false, bConfirmReset = false;
     FString Typed, Message, FieldName, Target, Retry, InviteText;
 };
 
 FString STrailMenu::RowText(const FRow& R) const
 {
+    if (Page == EPage::PaddockKeys && R.Kind == EKind::Field)
+        return PaddockControls::Display(PaddockControls::EAction(R.Rider));
     if (R.Id == TEXT("PLACE"))
         return TrailMenu::Places()[Place].Name;
     if (R.Id == TEXT("ROOM FOR"))
@@ -764,6 +862,8 @@ FString STrailMenu::RowText(const FRow& R) const
         return FString::Printf(TEXT("%.0f%%"), FRidingInput::StickLookSpeed() * 100.f);
     if (R.Id == TEXT("INVERT STICK LOOK"))
         return FRidingInput::InvertStickLook() ? TEXT("ON") : TEXT("OFF");
+    if (R.Id == TEXT("CONTROLLER VIBRATION"))
+        return FString::Printf(TEXT("%.0f%%"), GameFeelFeedback::Strength() * 100.f);
     if (auto* Settings = UGameUserSettings::GetGameUserSettings())
     {
         if (R.Id == TEXT("VSYNC"))
@@ -1001,6 +1101,10 @@ int32 STrailMenu::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRec
         Heading(TEXT("SETTINGS"));
         Keys(TEXT("[ LEFT / RIGHT OR D-PAD ]    CHANGE        [ ESC / RIGHT BUTTON ]    BACK"));
         break;
+    case EPage::PaddockKeys:
+        Heading(TEXT("PADDOCK KEYS"), Message.IsEmpty() ? (KeyPage == 0 ? TEXT("KEYBOARD  ·  PAGE 1 OF 2") : TEXT("KEYBOARD  ·  PAGE 2 OF 2")) : Message);
+        Keys(TEXT("[ ENTER / BOTTOM BUTTON ]    CHANGE        [ ESC / RIGHT BUTTON ]    BACK"));
+        break;
     case EPage::Controls:
     {
         Heading(TEXT("CONTROLS"));
@@ -1018,7 +1122,7 @@ int32 STrailMenu::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRec
         for (int I = 0; I < Lines.Num(); ++I)
             Label(57, 245 + I * Step, 26, Lines[I], I >= 6 ? Lime : FLinearColor::White);
         const float PanelX = FMath::Max(740.f, G.GetLocalSize().X / S - 490.f);
-        Box(PanelX, 225, 470, 350, FLinearColor(.001f, .005f, .004f, .8f));
+        Box(PanelX, 225, 470, 400, FLinearColor(.001f, .005f, .004f, .8f));
         Label(PanelX + 20, 245, 24, TEXT("CONTROLLER"), Lime);
         Label(PanelX + 20, 300, 21, TEXT("LEFT STICK    MOVE"));
         Label(PanelX + 20, 345, 21, TEXT("RIGHT STICK    LOOK"));
@@ -1026,6 +1130,7 @@ int32 STrailMenu::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRec
         Label(PanelX + 20, 435, 21, TEXT("BOTTOM BUTTON    JUMP"));
         Label(PanelX + 20, 480, 21, TEXT("RIGHT STICK CLICK    VIEW"));
         Label(PanelX + 20, 525, 21, TEXT("MENU BUTTON    MENU"));
+        Label(PanelX + 20, 570, 21, TEXT("LEFT STICK CLICK    PADDOCK GUIDE"));
         Keys(TEXT("[ ESC / RIGHT BUTTON ]    BACK"));
         break;
     }
@@ -1083,7 +1188,7 @@ int32 STrailMenu::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRec
             Label(75, At.Y + Centre(At.H, 17), 17, R.Id, bOn ? FLinearColor::Black : Dim);
             const bool bName = R.Id == TEXT("FIELD NAME");
             FString Value = RowText(R);
-            if (bOn && !bName)
+            if (bOn && !bName && Page != EPage::PaddockKeys)
                 Value = FString(TEXT("<  ")) + Value + TEXT("  >");
             Label(285, At.Y + Centre(At.H, 23), 23, Value, Ink);
             if (bName && bOn && bBlink)
@@ -1672,6 +1777,8 @@ void UTrailMenuFeature::RunJoinProbe()
     // A fresh subsystem is created on every travel. Advance only after possession.
     static int Stage = 0;
     static bool bOfficeChecked = false;
+    static bool bRumbleChecked = false;
+    static bool bKeysChecked = false;
     FTimerHandle Timer;
     GetWorld()->GetTimerManager().SetTimer(
         Timer,
@@ -1685,7 +1792,94 @@ void UTrailMenuFeature::RunJoinProbe()
                     FPlatformMisc::RequestExit(false);
                     return;
                 }
-                if (Stage == 0 && Menu && Menu->IsTitle() && TrailMenu::Flag(TEXT("TrailMenuGamepadProbe")) && !bOfficeChecked)
+                if (Stage == 0 && Menu && Menu->IsTitle() && TrailMenu::Flag(TEXT("TrailMenuRumbleProbe")) && !bRumbleChecked)
+                {
+                    Menu->Select(TEXT("SETTINGS"));
+                    PressKey(EKeys::Enter);
+                    if (!Menu || Menu->GetPage() != TrailMenu::EPage::Settings)
+                        return;
+                    for (int I = 0; I < 7; ++I)
+                        PressKey(EKeys::Down);
+                    PressKey(EKeys::Gamepad_DPad_Right);
+                    if (!FMath::IsNearlyEqual(GameFeelFeedback::Strength(), 1.f))
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("TrailMenuJoinProbe FAIL: vibration setting did not change"));
+                        FPlatformMisc::RequestExit(false);
+                        return;
+                    }
+                    PressKey(EKeys::Gamepad_FaceButton_Right);
+                    bRumbleChecked = true;
+                }
+                else if (Stage == 0 && Menu && Menu->IsTitle() && TrailMenu::Flag(TEXT("TrailMenuKeysProbe")) && !bKeysChecked)
+                {
+                    Menu->Select(TEXT("SETTINGS"));
+                    PressKey(EKeys::Enter);
+                    if (!Menu || Menu->GetPage() != TrailMenu::EPage::Settings)
+                        return;
+                    Menu->Select(TEXT("PADDOCK KEYS"));
+                    PressKey(EKeys::Enter);
+                    if (!Menu || Menu->GetPage() != TrailMenu::EPage::PaddockKeys)
+                        return;
+                    const FString Dir = FPaths::ProjectDir() / TEXT("ValidationCaptures/Local/TrailMenu");
+                    IFileManager::Get().MakeDirectory(*Dir, true);
+                    FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(Dir / TEXT("PaddockKeys1")), true, true);
+                    Stage = 11;
+                }
+                else if (Stage == 11 && Menu && Menu->GetPage() == TrailMenu::EPage::PaddockKeys)
+                {
+                    using PaddockControls::EAction;
+                    Menu->Select(TEXT("RELEASE"));
+                    PressKey(EKeys::Enter);
+                    PressKey(EKeys::W); // Reserved movement key.
+                    PressKey(EKeys::G); // Already used by bite.
+                    if (PaddockControls::Current().Get(EAction::Release) != EKeys::X)
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("TrailMenuJoinProbe FAIL: reserved or duplicate key accepted"));
+                        FPlatformMisc::RequestExit(false);
+                        return;
+                    }
+                    PressKey(EKeys::Z);
+                    Menu->Select(TEXT("BITE / DROP"));
+                    PressKey(EKeys::Enter);
+                    PressKey(EKeys::Escape); // Cancel without changing the binding.
+                    if (PaddockControls::Current().Get(EAction::Release) != EKeys::Z ||
+                        PaddockControls::Current().Get(EAction::Bite) != EKeys::G)
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("TrailMenuJoinProbe FAIL: key change or cancel"));
+                        FPlatformMisc::RequestExit(false);
+                        return;
+                    }
+                    Menu->Select(TEXT("MORE KEYS"));
+                    PressKey(EKeys::Enter);
+                    const FString Dir = FPaths::ProjectDir() / TEXT("ValidationCaptures/Local/TrailMenu");
+                    FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(Dir / TEXT("PaddockKeys2")), true, true);
+                    Stage = 12;
+                }
+                else if (Stage == 12 && Menu && Menu->GetPage() == TrailMenu::EPage::PaddockKeys)
+                {
+                    using PaddockControls::EAction;
+                    Menu->Select(TEXT("RESET KEYS"));
+                    PressKey(EKeys::Enter);
+                    const bool FirstPressKeptKeys = PaddockControls::Current().Get(EAction::Release) == EKeys::Z;
+                    PressKey(EKeys::Enter);
+                    const bool Reset = PaddockControls::Current().Get(EAction::Release) == EKeys::X;
+                    Menu->Select(TEXT("FIRST KEYS"));
+                    PressKey(EKeys::Enter);
+                    Menu->Select(TEXT("RELEASE"));
+                    PressKey(EKeys::Enter);
+                    PressKey(EKeys::Z); // Leave a non-default mapping in the isolated config.
+                    if (!FirstPressKeptKeys || !Reset || PaddockControls::Current().Get(EAction::Release) != EKeys::Z)
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("TrailMenuJoinProbe FAIL: key reset confirmation"));
+                        FPlatformMisc::RequestExit(false);
+                        return;
+                    }
+                    PressKey(EKeys::Escape);
+                    PressKey(EKeys::Escape);
+                    bKeysChecked = true;
+                    Stage = 0;
+                }
+                else if (Stage == 0 && Menu && Menu->IsTitle() && TrailMenu::Flag(TEXT("TrailMenuGamepadProbe")) && !bOfficeChecked)
                 {
                     if (!Restyle([this](bool) { ShowMenu(); }))
                     {

@@ -7,7 +7,7 @@ friends can reach. Without BIND the dedicated server uses loopback. Use
 `./Tools/Paddock/play.sh join` on the same machine. This opt-in layout uses
 Entry and leaves normal launches alone. Select the same FIELD_SEED on every machine.
 
-| Key | Action |
+| Default key | Action |
 | --- | --- |
 | F1 | Show or hide the controls |
 | Q / E | Turn the head left or right |
@@ -21,10 +21,29 @@ Entry and leaves normal launches alone. Select the same FIELD_SEED on every mach
 | U | Recover a nearby free prop |
 | Home / End | Ask for a field reset or agree / veto |
 
+On a controller, click the left stick to show or hide the Paddock guide. The
+triggers turn the head; the left shoulder calls (hold and release for a longer
+call), and the right shoulder flops or stands. The left face button bites or
+drops, the right face button releases or withdraws, and the top face button
+kicks. D-pad left offers the tail and D-pad right braces for launch. Hold the
+controller's View / Share button and press D-pad right to return to safety,
+left to recover a nearby toy, up to request or agree to a reset, or down to veto.
+The bottom face button remains jump and D-pad up/down change gait when View /
+Share is not held.
+
 The server checks a bite against the horse's body, the clear path to the grip
 and current ownership. The front cart grip pulls and the side grip brakes.
 A field reset has a ten-second window. A veto, timeout or change of riders
 cancels the request. Solo resets are immediate. No save data is involved.
+
+To change the Paddock keyboard bindings, open Settings → Paddock Keys, select
+an action, then press Enter and the new key. Escape cancels. Movement, menu,
+wardrobe and fullscreen keys are reserved; an action cannot share
+a key with another Paddock action. To swap two keys, first move one action to
+an unused key. Reset Keys requires a second confirmation. The guide and recovery
+prompts show the saved bindings. Riding and controller bindings are not yet
+remappable here. N remains reserved for calling, which also prevents a recovery
+binding from triggering the general neigh outside the Paddock.
 
 ## Friday night
 
@@ -48,3 +67,25 @@ bite, local rescue, veto, group reset and renewed movement. The second stress
 ride adds network delay and replacement. Inspect the gameplay frames in
 ValidationCaptures/Local and read the results in build/paddock-*. Automated
 sessions cannot establish whether four people enjoyed the game.
+
+To exercise controller events through the multiplayer actions and recovery
+checks, run the following after the normal build. The first check uses both a
+dedicated server and a listen host; the second stages four riders and includes
+a rendered gameplay performance measurement.
+
+```sh
+EXTRA_ARGS=-PaddockGamepad ./Tools/verify.sh --slice HorseGame.Paddock --probe 'PaddockExpression PaddockExpressionProbe' --probe 'PaddockField PaddockMouth PaddockFlop PaddockFlopProbe' --probe '--listen PaddockField PaddockMouth PaddockFlop PaddockFlopProbe' --no-perf
+python3 Tools/PaddockField/ride.py --stress --flags=-PaddockGamepad
+```
+
+`--views --flags=-PaddockGamepad` captures the guide and action views with UI
+under `ValidationCaptures/Local`; screenshot readback makes that run unsuitable
+for performance measurement. These checks simulate input and do not verify a
+physical controller.
+
+`python3 Tools/PaddockField/ride.py --stress --flags='-PaddockGamepad -CheckRumble'`
+also verifies that a successful kick requests vibration for its rider.
+
+`./Tools/Paddock/remap-check.sh` supplies a non-default set through temporary
+command-line overrides, checks recovery on dedicated and listen servers, and
+runs the four-player scenario with remapped keyboard events.

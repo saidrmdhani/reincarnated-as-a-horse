@@ -1,6 +1,11 @@
 #include "Features/GenerationField/GenerationField.h"
 
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "TimerManager.h"
+#include "UObject/UObjectIterator.h"
 #include "EngineUtils.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/CommandLine.h"
@@ -24,6 +29,71 @@ void GenerationFieldMesh::ToSection(const genfield::Surface& Surface, TArray<FVe
         Colours.Add(FColor(V.colour.r, V.colour.g, V.colour.b, 0));
         Triangles.Add(I);
     }
+}
+
+void GenerationFieldMesh::ToPaintUVs(const genfield::Surface& Surface, TArray<FVector2D>& UV0, TArray<FVector2D>& UV1,
+                                     TArray<FVector2D>& UV2)
+{
+    const int32 Count = static_cast<int32>(Surface.vertices.size());
+    UV0.Reset(Count);
+    UV1.Reset(Count);
+    UV2.Reset(Count);
+    for (const genfield::Vertex& V : Surface.vertices)
+    {
+        UV0.Add(FVector2D(V.x / 100.0, V.y / 100.0));
+        UV1.Add(FVector2D(V.family / 16.0, 0.0));
+        UV2.Add(FVector2D(V.drain, V.contact));
+    }
+}
+
+std::vector<genfield::Occluder> GenerationFieldMesh::GatherOccluders(const UWorld& World, const genfield::Field& Field)
+{
+    const genfield::Layout& L = Field.layout;
+    const FBox2D Area(FVector2D(L.originX, L.originY),
+                      FVector2D(L.originX + L.patchesX * L.patchSize, L.originY + L.patchesY * L.patchSize));
+    std::vector<genfield::Occluder> Out;
+    constexpr size_t MaxOccluders = 6000;
+    auto Consider = [&](const FBox& Box) {
+        const FVector Size = Box.GetSize();
+        if (Out.size() >= MaxOccluders || Size.Z < 45 || Size.X > 3000 || Size.Y > 3000)
+            return; // Grass and flowers, or backdrops and floors.
+        const FVector Centre = Box.GetCenter();
+        if (!Area.ExpandBy(200).IsInside(FVector2D(Centre)))
+            return;
+        // Only what stands on the ground: a crown or rail raised above it shades less, then not at all.
+        const double Gap = Box.Min.Z - genfield::surfaceHeight(Field, Centre.X, Centre.Y);
+        if (Gap > 140)
+            return;
+        genfield::Occluder O;
+        O.x = Centre.X, O.y = Centre.Y;
+        O.halfX = Size.X / 2, O.halfY = Size.Y / 2;
+        O.reach = FMath::Clamp(Size.Z * 0.45, 35.0, 180.0);
+        O.strength = 0.55 * FMath::SmoothStep(45.0, 160.0, Size.Z) * (1 - FMath::SmoothStep(0.0, 140.0, FMath::Max(Gap, 0.0)));
+        if (O.strength > 0.03)
+            Out.push_back(O);
+    };
+    for (TObjectIterator<UStaticMeshComponent> It; It; ++It)
+    {
+        const UStaticMeshComponent* Mesh = *It;
+        if (Mesh->GetWorld() != &World || !Mesh->IsRegistered() || !Mesh->IsVisible() || Mesh->bHiddenInGame ||
+            Mesh->IsSimulatingPhysics() || !Mesh->GetStaticMesh() || (Mesh->GetOwner() && Mesh->GetOwner()->IsA<APawn>()))
+            continue;
+        if (const auto* Instances = Cast<UInstancedStaticMeshComponent>(Mesh))
+        {
+            const FBox Local = Mesh->GetStaticMesh()->GetBoundingBox();
+            if (!Area.ExpandBy(200).Intersect(FBox2D(FVector2D(Instances->Bounds.GetBox().Min), FVector2D(Instances->Bounds.GetBox().Max))))
+                continue;
+            for (int32 I = 0, N = Instances->GetInstanceCount(); I < N; ++I)
+            {
+                FTransform T;
+                if (Instances->GetInstanceTransform(I, T, true))
+                    Consider(Local.TransformBy(T));
+            }
+        }
+        else
+            Consider(Mesh->Bounds.GetBox());
+    }
+    return Out;
 }
 
 genfield::Field GenerationFieldMesh::FromCommandLine(const TCHAR* CommandLine)
@@ -180,6 +250,7 @@ void AGenerationField::Rebuild()
     TArray<FVector> Vertices, Normals;
     TArray<int32> Triangles;
     TArray<FColor> Colours;
+    TArray<FVector2D> UV0, UV1, UV2;
     int32 Section = 0;
     for (int32 PY = 0; PY < Field.layout.patchesY; ++PY)
         for (int32 PX = 0; PX < Field.layout.patchesX; ++PX, ++Section)
@@ -192,7 +263,8 @@ void AGenerationField::Rebuild()
             }
             Digest = genfield::mix(Digest ^ genfield::checksum(Surface));
             GenerationFieldMesh::ToSection(Surface, Vertices, Triangles, Normals, Colours);
-            Ground->CreateMeshSection(Section, Vertices, Triangles, Normals, NoUVs, Colours, NoTangents, true);
+            GenerationFieldMesh::ToPaintUVs(Surface, UV0, UV1, UV2);
+            Ground->CreateMeshSection(Section, Vertices, Triangles, Normals, UV0, UV1, UV2, NoUVs, Colours, NoTangents, true);
             if (Paint)
                 Ground->SetMaterial(Section, Paint);
         }
@@ -204,6 +276,48 @@ void AGenerationField::Rebuild()
            Field.layout.patchesX, Field.layout.patchesY, BuiltChecksum, NetSide, Layout.Num() ? TEXT(", caller layout") : TEXT(""));
     for (auto& Callback : TArray<TFunction<void(AGenerationField&)>>(MoveTemp(Waiting)))
         Callback(*this);
+    BakedOccluders = 0; // Built with hollows only.
+    BakeContact(0);
+}
+
+void AGenerationField::BakeContact(int32 Pass)
+{
+    UWorld* World = GetWorld();
+    if (!World || !bBuilt || GetNetMode() == NM_DedicatedServer)
+        return;
+    const std::vector<genfield::Occluder> Occluders = GenerationFieldMesh::GatherOccluders(*World, Field);
+    // Cover that arrives later (a late WhenBuilt caller) gets a second look; stop once it settles.
+    if (Pass < 2)
+    {
+        FTimerHandle Next;
+        World->GetTimerManager().SetTimer(Next, FTimerDelegate::CreateWeakLambda(this, [this, Pass] { BakeContact(Pass + 1); }),
+                                          Pass == 0 ? 1.0f : 4.0f, false);
+    }
+    if (int32(Occluders.size()) == BakedOccluders)
+        return;
+    BakedOccluders = int32(Occluders.size());
+    TArray<FVector2D> UV0, UV1, UV2;
+    int32 Section = 0;
+    for (int32 PY = 0; PY < Field.layout.patchesY; ++PY)
+        for (int32 PX = 0; PX < Field.layout.patchesX; ++PX, ++Section)
+        {
+            FProcMeshSection* Mesh = Ground->GetProcMeshSection(Section);
+            const genfield::Surface Surface = genfield::build(Field, genfield::patchRegion(Field, PX, PY), Occluders);
+            if (!Mesh || !Surface.ok() || Mesh->ProcVertexBuffer.Num() != int32(Surface.vertices.size()))
+                return;
+            GenerationFieldMesh::ToPaintUVs(Surface, UV0, UV1, UV2);
+            // Colours and UVs only: positions and collision stay as cooked.
+            for (int32 I = 0; I < Mesh->ProcVertexBuffer.Num(); ++I)
+            {
+                const genfield::Vertex& V = Surface.vertices[I];
+                FProcMeshVertex& Out = Mesh->ProcVertexBuffer[I];
+                Out.Color = FColor(V.colour.r, V.colour.g, V.colour.b, 0);
+                Out.UV1 = UV1[I];
+                Out.UV2 = UV2[I];
+            }
+        }
+    Ground->MarkRenderStateDirty();
+    UE_LOG(LogTemp, Display, TEXT("GenerationField baked contact shade from %d occluders"), BakedOccluders);
 }
 
 void UGenerationFieldFeature::OnWorldBeginPlay(UWorld& World)

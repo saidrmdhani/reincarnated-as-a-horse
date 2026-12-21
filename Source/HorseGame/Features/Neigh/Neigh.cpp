@@ -1,5 +1,6 @@
 #include "Features/Neigh/Neigh.h"
 #include "Features/Neigh/Voice.h"
+#include "Features/PaddockExpression/PaddockExpression.h"
 #include "Features/RideNaqeeb/RideNaqeeb.h"
 #include "Foundation/LowPolyMesh.h"
 #include "Async/Async.h"
@@ -209,6 +210,14 @@ void UNeighCall::TickComponent(float Delta, ELevelTick Type, FActorComponentTick
 
 void UNeighCall::ReadKeys(AHorseRunner& Horse)
 {
+    // The Paddock expression owns calling and mouth-release rules while it is
+    // present. Do not also sound the general N-key call.
+    if (Horse.FindComponentByClass<UPaddockExpressionComponent>())
+    {
+        if (IsHolding())
+            LoseInput(TEXT("Paddock controls took over"));
+        return;
+    }
     auto* PC = Cast<APlayerController>(Horse.GetController());
     // Menus and text entry show the cursor. They take the breath away rather than release it.
     if (!PC || PC->bShowMouseCursor)
