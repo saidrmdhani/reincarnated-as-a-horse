@@ -1,6 +1,8 @@
 #include "Features/PaddockExpression/PaddockKickNudgeProbe.h"
+#include "Features/PaddockField/PaddockField.h"
 #include "Features/PaddockFlop/PaddockFlop.h"
 #include "Features/PaddockMouth/PaddockControls.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -10,6 +12,7 @@
 #include "InputKeyEventArgs.h"
 #include "Net/UnrealNetwork.h"
 #include "Pasture.h"
+#include "UnrealClient.h"
 
 void UPaddockKickNudgeProbe::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
@@ -19,17 +22,21 @@ void UPaddockKickNudgeProbe::GetLifetimeReplicatedProps(TArray<FLifetimeProperty
     DOREPLIFETIME(UPaddockKickNudgeProbe, bServerSawNudge);
     DOREPLIFETIME(UPaddockKickNudgeProbe, bProtected);
     DOREPLIFETIME(UPaddockKickNudgeProbe, bExpired);
+    DOREPLIFETIME(UPaddockKickNudgeProbe, ViewStart);
 }
 
-void UPaddockKickNudgeProbe::Ready_Implementation()
+void UPaddockKickNudgeProbe::Ready_Implementation(bool bWithView)
 {
     bReady = true;
+    bWantsView = bWithView;
     TArray<AHorseRunner*> Horses;
+    bool bView = false;
     for (TActorIterator<AHorseRunner> It(GetWorld()); It; ++It)
     {
         auto* Probe = It->FindComponentByClass<UPaddockKickNudgeProbe>();
         if (!Probe || !Probe->bReady || Probe->Start || !It->GetPlayerState())
             return;
+        bView |= Probe->bWantsView;
         Horses.Add(*It);
     }
     if (Horses.Num() != 2)
@@ -42,8 +49,11 @@ void UPaddockKickNudgeProbe::Ready_Implementation()
     {
         AHorseRunner& Horse = *Horses[Index];
         auto* Probe = Horse.FindComponentByClass<UPaddockKickNudgeProbe>();
+        const double X = Index * 240.;
+        const bool bField = bView && GetWorld()->GetSubsystem<UPaddockFieldFeature>();
+        const double Z = bField ? UPaddockFieldFeature::GroundZ(*GetWorld(), X, 0) + Horse.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 4 : 90.15;
         Horse.GetCharacterMovement()->StopMovementImmediately();
-        Horse.SetActorLocationAndRotation(FVector(Index * 240., 0, 90.15), FRotator::ZeroRotator,
+        Horse.SetActorLocationAndRotation(FVector(X, 0, Z), FRotator::ZeroRotator,
                                           false, nullptr, ETeleportType::TeleportPhysics);
         Probe->Lane = Index;
         Probe->Start = GetWorld()->GetTimeSeconds() + 4;
@@ -85,6 +95,77 @@ void UPaddockKickNudgeProbe::CheckExpiry_Implementation()
     }
 }
 
+void UPaddockKickNudgeProbe::ReadyForView_Implementation()
+{
+    bViewReady = true;
+    TArray<AHorseRunner*> Horses;
+    for (TActorIterator<AHorseRunner> It(GetWorld()); It; ++It)
+    {
+        auto* Probe = It->FindComponentByClass<UPaddockKickNudgeProbe>();
+        if (!Probe || !Probe->bViewReady || Probe->ViewStart || Probe->Lane == INDEX_NONE)
+            return;
+        Horses.Add(*It);
+    }
+    if (Horses.Num() != 2)
+        return;
+    const double When = GetWorld()->GetTimeSeconds() + 4.;
+    const bool bField = GetWorld()->GetSubsystem<UPaddockFieldFeature>() != nullptr;
+    for (AHorseRunner* Horse : Horses)
+    {
+        auto* Probe = Horse->FindComponentByClass<UPaddockKickNudgeProbe>();
+        const double X = Probe->Lane * 240.;
+        const double Z = bField ? UPaddockFieldFeature::GroundZ(*GetWorld(), X, 0) + Horse->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 4 : 90.15;
+        Horse->GetCharacterMovement()->ClearAccumulatedForces();
+        Horse->GetCharacterMovement()->StopMovementImmediately();
+        Horse->SetActorLocationAndRotation(FVector(X, 0, Z), FRotator::ZeroRotator,
+                                           false, nullptr, ETeleportType::TeleportPhysics);
+        Probe->ViewStart = When;
+        Horse->ForceNetUpdate();
+    }
+}
+
+void UPaddockKickNudgeProbe::CaptureView(AHorseRunner& Self)
+{
+    if (!bViewSent)
+    {
+        bViewSent = true;
+        ReadyForView();
+    }
+    if (!ViewStart)
+        return;
+    auto* PC = CastChecked<APlayerController>(Self.GetController());
+    const double Time = GetWorld()->GetGameState()->GetServerWorldTimeSeconds() - ViewStart;
+    // Use the existing gameplay views at a slight angle so both horses are readable.
+    Self.RidingInput.View = Lane == 1 ? FRidingInput::EView::Front : FRidingInput::EView::Chase;
+    Self.RidingInput.Orbit = 25;
+    if (Lane == 1)
+    {
+        Self.RidingInput.Facing = true;
+        PC->SetControlRotation(FRotator::ZeroRotator);
+        const FKey Key = PaddockControls::Current().Get(PaddockControls::EAction::Kick);
+        if (!bViewPressed && Time > .2)
+        {
+            PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1));
+            bViewPressed = true;
+        }
+        if (!bViewReleased && Time > .35)
+        {
+            PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Released, 0));
+            bViewReleased = true;
+        }
+    }
+    // Kick contact occurs .36 seconds after the input. Capture after assertions
+    // and after contact; screenshot readback may stall the rendered client.
+    if (!bViewCaptured && Time > .74 && FApp::CanEverRender())
+    {
+        bViewCaptured = true;
+        const FString Dir = FPaths::ProjectDir() / TEXT("ValidationCaptures/Local/KickNudge");
+        IFileManager::Get().MakeDirectory(*Dir, true);
+        const FString Name = FString::Printf(TEXT("ReactionLane%d.png"), Lane);
+        FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(Dir / Name), true, true);
+    }
+}
+
 void UPaddockKickNudgeProbe::TickComponent(float Delta, ELevelTick Type, FActorComponentTickFunction* Tick)
 {
     Super::TickComponent(Delta, Type, Tick);
@@ -107,13 +188,17 @@ void UPaddockKickNudgeProbe::TickComponent(float Delta, ELevelTick Type, FActorC
 void UPaddockKickNudgeProbe::Drive(AHorseRunner& Self, float Delta)
 {
     if (bDone)
+    {
+        if (FParse::Param(FCommandLine::Get(), TEXT("KickNudgeView")))
+            CaptureView(Self);
         return;
+    }
     if (Elapsed > 20)
         return Fail(FString::Printf(TEXT("nudge timed out lane %d, client %d, protection %d"), Lane, bClientSawNudge, bProtected));
     if (!bSent)
     {
         bSent = true;
-        Ready();
+        Ready(FParse::Param(FCommandLine::Get(), TEXT("KickNudgeView")));
     }
     if (!Start || Lane == INDEX_NONE)
         return;
