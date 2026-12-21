@@ -42,6 +42,8 @@ PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=5" ./Tools/verify.sh --slice HorseG
 PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=1" ./Tools/verify.sh --slice HorseGame.RideNaqeeb.CoyoteJump --probe "CoyoteProbe" --no-perf
 PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=5" ./Tools/verify.sh --slice HorseGame.SpinJump --probe "CoyoteProbe" --probe "SpinJump SpinJumpProbe" --no-perf
 PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=5 -CoyoteCorrections" ./Tools/verify.sh --slice HorseGame.RideNaqeeb.SpinMove --probe "CoyoteProbe" --no-perf
+./Tools/verify.sh --slice HorseGame.RideNaqeeb.JumpHeight --probe "JumpReliabilityProbe" --probe "--listen JumpReliabilityProbe" --no-perf
+PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=5 -JumpReliabilityCorrections -JumpReliabilityServerEarly" ./Tools/verify.sh --slice HorseGame.RideNaqeeb.JumpHeight --probe "JumpReliabilityProbe" --probe "--listen JumpReliabilityProbe" --no-perf
 python3 Tools/RideNaqeeb/protocol-check.py
 ```
 
@@ -66,6 +68,21 @@ landing and upward launches.
 The landing probe uses real simulated key events and verifies the predicted
 and server takeoffs, then checks that both the menu and ignored movement input
 cancel a queued jump. It runs on dedicated and listen servers.
+
+The jump-reliability probe sends four separate ordinary presses, then two more
+under a test ceiling. Each press must be sampled once and yield exactly one
+takeoff and landing on both owner and server, including a later fresh press.
+The ceiling clears the collision torso by 2 cm and the probe checks its trace
+on both peers and requires an early server landing. The `-JumpReliabilityServerEarly`
+variant intentionally leaves 15 cm clearance on a remote client while the
+server has 2 cm, exercising a possible earlier server landing; a listen host
+uses its authoritative 2 cm geometry. It logs each input edge and each local
+and server movement transition, counters, fixture clearance and observed
+movement-mode transitions during replay. `-JumpReliabilityCorrections` requests
+forced corrections and enables Unreal's correction logging on clients; inspect
+those logs for actual corrections. Random packet loss does not prove that a
+particular jump packet was dropped, and no replay-transition count proves that
+every correction caused a visible mode transition.
 
 Correction replay uses each saved move's gait, steering and facing, then
 restores the current controls before the next move. The ledge probe checks that
