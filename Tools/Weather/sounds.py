@@ -1,5 +1,6 @@
 """Edit CC0 field recordings. Run with uv run --with scipy python Tools/Weather/sounds.py."""
 import json
+import ride_audio
 import subprocess
 from functools import lru_cache
 from pathlib import Path
@@ -66,7 +67,7 @@ def hoofbeats():
             if surface == 'Snow':
                 crunch = cut('snow:0', [7.45, 8.32, 8.99][i], .215)
                 x = level(x, .65) + level(crunch, .85)
-            save(f'Hoof_{surface}_{i}', fade(x, .006, .098), .44)
+            save(f'Hoof_{surface}_{i}', ride_audio.impact(surface, i, fade(x, .006, .098)), .40 if surface not in ('Stone','Snow') else .44)
 
 
 def ambience():
@@ -76,7 +77,10 @@ def ambience():
         x = cut(key, start, seconds+2)
         a = np.linspace(0, np.pi/2, RATE*2)
         x[:len(a)] = x[:len(a)]*np.sin(a) + x[-len(a):]*np.cos(a)
-        save(name, x[:-len(a)], .2)
+        if name == 'Wind':
+            ride_audio.forest(x[:-len(a)], save)
+        else:
+            save(name, x[:-len(a)], .2)
     save('Thunder', fade(cut('rolling_thunder:0', 20.72, 10, 32), .14, 2.4), .62)
 
 
@@ -97,4 +101,7 @@ if __name__ == '__main__':
         folder.mkdir(parents=True, exist_ok=True)
     hoofbeats()
     ambience()
+    for i, start in enumerate((7.30, 8.0)):
+        save('Blow'+str(i), fade(cut('horse_breath:4', start, .43, 95, 5600), .025, .12), .36)
+    save('Recover', fade(cut('horse_snort:0', 0, .55, 95, 8500), .018, .09), .44)
     calls()

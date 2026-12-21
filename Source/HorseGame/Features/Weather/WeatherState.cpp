@@ -180,7 +180,8 @@ UWeatherFeature::UWeatherFeature()
     for (const TCHAR* Surface : {TEXT("Grass"), TEXT("Trail"), TEXT("Wood"), TEXT("Stone"), TEXT("Water"), TEXT("Snow")})
         for (int32 Take = 0; Take < 3; ++Take)
             Names.Add(FString::Printf(TEXT("Hoof_%s_%d"), Surface, Take));
-    Names.Append({TEXT("Wind"), TEXT("Rain"), TEXT("Thunder"), TEXT("Creek")});
+    Names.Append({TEXT("Wind"), TEXT("Rain"), TEXT("Thunder"), TEXT("Creek"), TEXT("Rush"),
+                  TEXT("Bird0"), TEXT("Bird1"), TEXT("Bird2"), TEXT("Blow0"), TEXT("Blow1"), TEXT("Recover")});
     for (const FString& Name : Names)
     {
         ConstructorHelpers::FObjectFinder<USoundBase> Sound(*FString::Printf(TEXT("/Game/Features/Weather/Sounds/%s.%s"), *Name, *Name));
@@ -229,13 +230,17 @@ void UWeatherFeature::OnWorldBeginPlay(UWorld& World)
     Wear->PrintMesh = Hoofprint;
     Wear->RegisterComponent();
     auto* Scape = NewObject<USoundscape>(World.GetWorldSettings(), TEXT("Soundscape"));
-    if (Sounds.Num() == 22)
+    if (Sounds.Num() == 29)
     {
         Scape->Hooves = TArray<TObjectPtr<USoundBase>>(Sounds.GetData(), 18);
         Scape->Wind = Sounds[18];
         Scape->Rain = Sounds[19];
         Scape->Thunder = Sounds[20];
         Scape->Creek = Sounds[21];
+        Scape->RushSound = Sounds[22];
+        Scape->Birds.Append(Sounds.GetData() + 23, 3);
+        Scape->Breaths.Append(Sounds.GetData() + 26, 2);
+        Scape->Recovery = Sounds[28];
     }
     Scape->RegisterComponent();
 }

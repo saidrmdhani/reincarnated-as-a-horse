@@ -2,6 +2,7 @@
 
 #include "Components/ActorComponent.h"
 #include "Features/Weather/HorseWeathering.h"
+#include "Features/Weather/RideAudio.h"
 #include "Soundscape.generated.h"
 
 class UAudioComponent;
@@ -31,6 +32,15 @@ public:
     UPROPERTY()
     TObjectPtr<USoundBase> Creek;
 
+    UPROPERTY()
+    TObjectPtr<USoundBase> RushSound;
+    UPROPERTY()
+    TArray<TObjectPtr<USoundBase>> Birds;
+    UPROPERTY()
+    TArray<TObjectPtr<USoundBase>> Breaths;
+    UPROPERTY()
+    TObjectPtr<USoundBase> Recovery;
+
     // Places a looping water bed (a creek, a weir) that fades with distance. Returns the playing
     // component (null without a soundscape or creek sound) so a caller can retune or stop it.
     static UAudioComponent* AddWater(UWorld* World, const FVector& Where, float Radius, float Volume = 0.7f, float Pitch = 1.f);
@@ -44,6 +54,13 @@ private:
     TObjectPtr<UAudioComponent> WindBed;
     UPROPERTY()
     TObjectPtr<UAudioComponent> RainBed;
+
+    UPROPERTY()
+    TObjectPtr<UAudioComponent> RushBed;
+    TWeakObjectPtr<AHorseRunner> Listener;
+    Weather::FRideAudio Ride;
+    int32 LastBird = INDEX_NONE;
+    int32 Breath = 0;
 
     FDelegateHandle Listening;
     float LastFlash = 0;

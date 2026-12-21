@@ -1,6 +1,7 @@
 #include "Features/Weather/Soundscape.h"
 #include "Components/AudioComponent.h"
 #include "Engine/World.h"
+#include "Pasture.h"
 #include "Features/Weather/WeatherState.h"
 #include "GameFramework/WorldSettings.h"
 #include "Kismet/GameplayStatics.h"
@@ -38,6 +39,7 @@ void USoundscape::OnRegister()
         Audio->Play();
         return Audio;
     };
+    RushBed = Bed(RushSound, TEXT("RideWind"));
     WindBed = Bed(Wind, TEXT("WindBed"));
     RainBed = Bed(Rain, TEXT("RainBed"));
     if (auto* Wear = UHorseWeathering::Find(GetWorld()))
@@ -83,6 +85,37 @@ void USoundscape::TickComponent(float DeltaTime, ELevelTick TickType, FActorComp
         WindBed->SetVolumeMultiplier(FMath::Max(0.001f, 0.12f + 0.55f * Now.Air.Wind + 0.25f * FMath::Clamp(Now.WindStrength - 1, 0.f, 1.f)));
     if (RainBed)
         RainBed->SetVolumeMultiplier(FMath::Max(0.001f, 0.9f * Now.Air.Rain + 0.15f * Now.Ground.Drip * (1 - Now.Air.Rain)));
+    // Each listener hears their own exertion. Other riders already emit spatial hoof contacts.
+    auto* Horse = Cast<AHorseRunner>(UGameplayStatics::GetPlayerPawn(GetWorld(), 0));
+    if (Horse != Listener.Get() || !Horse)
+    {
+        Listener = Horse;
+        Ride = {};
+    }
+    if (Horse)
+    {
+        const float Speed = Horse->GetVelocity().Size2D();
+        if (Ride.Step(Speed, DeltaTime) && Recovery)
+            UGameplayStatics::PlaySound2D(GetWorld(), Recovery, .42f, Random.FRandRange(.93f, 1.04f));
+        if (Ride.BreathIn <= 0 && Breaths.Num() == 2)
+        {
+            Breath = 1 - Breath;
+            const float Effort = Ride.Effort;
+            UGameplayStatics::PlaySound2D(GetWorld(), Breaths[Breath], .065f + .29f * Effort,
+                                         Random.FRandRange(.96f, 1.04f) + .13f * Effort);
+            Ride.BreathIn = Random.FRandRange(.95f, 1.05f) * (.49f + 3.1f * FMath::Square(1 - Effort));
+        }
+        if (Birds.Num() == 3 && Ride.CanSing(Now.Daylight, Now.Air.Rain, Now.Air.Snow))
+        {
+            LastBird = (LastBird + Random.RandRange(1, 2)) % 3;
+            const FVector Offset = FRotator(0, Random.FRandRange(0, 360), 0).Vector() * Random.FRandRange(850, 1950);
+            UGameplayStatics::PlaySoundAtLocation(GetWorld(), Birds[LastBird], Horse->GetActorLocation() + Offset + FVector(0,0,420),
+                                                 .29f, Random.FRandRange(.92f, 1.08f), 0, Near);
+            Ride.BirdIn = Random.FRandRange(4, 12);
+        }
+    }
+    if (RushBed)
+        RushBed->SetVolumeMultiplier(.001f + .37f * Ride.Rush);
     // Thunder follows each strike after the light has crossed the valley.
     if (Now.Flash > 0.5f && LastFlash <= 0.5f && ThunderIn < 0)
         ThunderIn = Random.FRandRange(0.7f, 2.6f);

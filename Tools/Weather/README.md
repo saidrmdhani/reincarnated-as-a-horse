@@ -56,9 +56,9 @@ The production record and the list of unfinished work live in [PRODUCTION.md](PR
 
 ### Sound bank
 
-Run `uv run --with scipy python Tools/Weather/sounds.py` to render the 22 mono WAVs under
+Run `uv run --with scipy python Tools/Weather/sounds.py` to render the 29 WAVs under
 `build/Weather/Sounds` before running the Weather asset build. Each ground material
-has three takes. Wind, rain and creek have equal-power loop joins. Thunder and
+has three takes. Stereo wind and riding rush, rain and creek have equal-power loop joins. Thunder and
 hoof impacts decay to silence. The horse voice previews live in `Tools/Neigh`.
 
 The [recording manifest](recordings.json) lists the CC0 Freesound files, source
@@ -66,5 +66,10 @@ pages and recordists. The editor script uses the high quality MP3 previews and
 requires curl and FFmpeg. It also writes the five 22.05 kHz mono signed 16-bit
 little-endian clips in `Content/Features/Neigh`. The game reads them locally.
 Trail uses a horse walking through brush, stone uses pavement, and snow layers
-a recorded footstep in snow over a horse trotting on grass. Clips are trimmed,
-filtered and faded. No generated sound is mixed in.
+a recorded footstep in snow over a horse trotting on grass. [Ride audio](ride_audio.py) layers grass rustle, grit, plank resonance and splashes
+into individual contacts. The horse bones still time each hit. The listener's speed
+drives rushing air and breathing. A sustained run followed by slowing triggers one
+recovery snort. Three bird phrases play from different directions during quiet daylight.
+
+Run the Unreal Python commandlet on `Tools/Weather/import_audio.py` to import just
+the WAVs in the build folder. Keep unchanged sounds outside that folder for partial imports.
