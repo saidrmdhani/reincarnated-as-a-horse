@@ -61,6 +61,7 @@ struct Layout
 };
 
 struct Sample;
+struct Rgb;
 
 struct Rgb
 {
@@ -79,6 +80,11 @@ struct Ground
     virtual void weights(double x, double y, Sample& out) const = 0;   // soil, wetness, path, exclusion.
     virtual Rgb colour(double, double, Rgb base) const { return base; }
     virtual bool allowsSolid(double, double, double) const { return true; }
+    // Optional: repaint one face of a built surface. build() calls it with the face centre, its
+    // sample and face normal Z, after surfaceColour has filled `colour`. Colour never changes a
+    // height, so collision and checksums are the same with or without it. The default keeps it.
+    virtual bool paintsFaces() const { return false; }
+    virtual void paint(double /*x*/, double /*y*/, const Sample& /*s*/, double /*faceNz*/, Rgb& /*colour*/) const {}
 };
 
 struct Field
@@ -516,13 +522,22 @@ inline Surface build(const Field& f, const Region& r, const std::vector<Occluder
             std::swap(b, c), n = normal(a, b, c);
         const double len = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
         n = {n.x / len, n.y / len, n.z / len};
+        const bool paintFace = f.ground && f.ground->paintsFaces();
+        Rgb face{};
+        if (paintFace)
+        {
+            const double cx = (a.x + b.x + c.x) / 3, cy = (a.y + b.y + c.y) / 3;
+            const Sample at = sample(f, cx, cy);
+            face = surfaceColour(at, n.z);
+            f.ground->paint(cx, cy, at, n.z, face);
+        }
         for (const P& p : {a, b, c})
         {
             const CornerPaint& corner = paintAt(p.x, p.y);
             const detail::Paint paint = detail::groundPaint(corner, n.z);
             const Rgb base = detail::paint(paint.rgb[0], paint.rgb[1], paint.rgb[2]);
             out.vertices.push_back({float(p.x), float(p.y), float(p.z), float(n.x), float(n.y), float(n.z),
-                                    f.ground ? f.ground->colour(p.x, p.y, base) : base, paint.family, float(paint.drain),
+                                    paintFace ? face : (f.ground ? f.ground->colour(p.x, p.y, base) : base), paint.family, float(paint.drain),
                                     float(corner.contact)});
         }
     };
