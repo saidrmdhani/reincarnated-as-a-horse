@@ -1,5 +1,6 @@
 #include "Features/PineValley/ValleyMotion.h"
 #include "Features/PineValley/HoofSpray.h"
+#include "Features/PineValley/ValleyCrossing.h"
 #include "Features/Weather/HorseWeathering.h"
 #include "Features/Weather/Soundscape.h"
 #include "TimerManager.h"
@@ -69,13 +70,27 @@ bool InStream(const FVector& Location)
     return Location.X > -700 && Location.X < -100;
 }
 
+Weather::ESurface HoofSurface(const FVector& Hoof)
+{
+    if (InStream(Hoof))
+    {
+        if (Hoof.Z < -10)
+            return Weather::ESurface::Water;
+        if (FMath::Abs(Hoof.Y) < 290)
+            return Weather::ESurface::Wood;
+    }
+    return FMath::Abs(Hoof.Y - TrailY(Hoof.X)) < 230 || OnCrossingTrail(FVector2D(Hoof), 195)
+        ? Weather::ESurface::Trail : Weather::ESurface::Grass;
+}
+
 TArray<FTransform> MeadowTufts()
 {
     const FVector2D Buildings[] = {{1700, 500}, {3000, -1300}, {-3600, -600}, {2200, -60}};
     FRandomStream Random(461);
     TArray<FTransform> Tufts;
     auto Place = [&](float X, float Y) {
-        if (FMath::Abs(Y - TrailY(X)) < 250 || (X > -760 && X < -40))
+        if (FMath::Abs(Y - TrailY(X)) < 250 || (X > -760 && X < -40) ||
+            OnCrossingTrail({X, Y}, 235))
             return;
         for (const FVector2D& B : Buildings)
             if (FVector2D::DistSquared(B, {X, Y}) < FMath::Square(450))
@@ -92,6 +107,9 @@ TArray<FTransform> MeadowTufts()
     }
     for (int32 I = 0; I < 6000; ++I)
         Place(Random.FRandRange(-6500, 5800), Random.FRandRange(-6000, 6000));
+    // Dense shoulders collect sunlight around the ford. Leave the ramps and near wheel tracks clear.
+    for (int32 I = 0; I < 2500; ++I)
+        Place(Random.FRandRange(-2100, 1250), Random.FRandRange(750, 3450));
     return Tufts;
 }
 } // namespace PineValley
@@ -120,11 +138,7 @@ void UValleyMotionFeature::OnWorldBeginPlay(UWorld& World)
     PineValley::InstallCollision(World);
     // Hooves sound and print according to what they land on: the stream, the bridge deck, the
     // worn trail or the meadow.
-    Weather::SetSurfaceClassifier(&World, [](const FVector& Hoof) {
-        if (PineValley::InStream(Hoof))
-            return FMath::Abs(Hoof.Y) < 290 && Hoof.Z > -20 ? Weather::ESurface::Wood : Weather::ESurface::Water;
-        return FMath::Abs(Hoof.Y - PineValley::TrailY(Hoof.X)) < 230 ? Weather::ESurface::Trail : Weather::ESurface::Grass;
-    });
+    Weather::SetSurfaceClassifier(&World, PineValley::HoofSurface);
     if (World.GetNetMode() == NM_DedicatedServer || !FApp::CanEverRender())
         return;
 

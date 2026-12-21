@@ -9,6 +9,12 @@ MAP=/Game/Features/PineValley/PineTrail ./Tools/server.sh run
 
 Run the join command in another terminal. Ride straight across the bridge, then follow the bend between the cabins. The stream is shallow solid scenery. Grass and pebbles stay passable. The camera retracts around tree crowns, and stream boulders block both the horse and camera. Add `-PastureFeatures=PinePostcard` after the client address for a gameplay screenshot five seconds after loading. Add `-PineTour` as well to gallop up the trail and canter back, capturing a frame every two seconds, or `-PineStream` to wade into the stream beside the bridge. `-PineRide` drives the tour route in a loop without capturing, for a second horse or a performance run.
 
+## Ford and high return
+
+From the normal Pine Valley start, ride toward the wooden bridge. Just past the end of the approach fence, turn right at the lantern and follow the pale fork beside the stream. The turquoise marker leads to the shallow ford beside the mill meadow. On the far bank, turn right and follow the creek through the pines to the stone arch. The raised path loops back to the starting side. Both crossings ship on the normal map and use its water, collision and hoof feedback.
+
+On a Pine Valley server, join with `-PastureFeatures=PinePostcard -PineCrossingTour` to ride that loop from a normal player start. The guide uses the horse’s movement, records a pass only after riding through shallow water and across the dry span, and takes chase-camera screenshots on a rendered client. Use `-PineCrossingRide` for repeated loops without screenshots.
+
 Check both riders crossing the bridge and clearing or hitting the optional test rail.
 
 ```sh
@@ -33,6 +39,8 @@ blender -b --python-exit-code 1 -P Tools/PineValley/model.py
   "$PWD/ReincarnatedAsAHorse.uproject" -run=pythonscript -script="$PWD/Tools/PineValley/import_scene.py" \
   -nullrhi -unattended -nosound -ini:Engine:[ConsoleVariables]:Interchange.FeatureFlags.Import.FBX=False
 ```
+
+For a crossing-only edit, export with the same Blender command and add `-PineCrossingMeshes` to the Unreal command. This reimports the Valley, Grove and Foliage meshes into the existing level and retains its materials and lighting.
 
 ## Look
 

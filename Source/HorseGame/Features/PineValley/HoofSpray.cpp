@@ -161,9 +161,7 @@ void UHoofSpray::TickComponent(float DeltaTime, ELevelTick TickType, FActorCompo
             const FVector Feet = Horse.GetActorLocation() - FVector(0, 0, Horse.GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
             const FVector Hoof = Feet + Horse.GetActorForwardVector() * Random.FRandRange(-90, 90) +
                                  Horse.GetActorRightVector() * (Random.FRand() < .5f ? -18 : 18);
-            const bool bWater = PineValley::InStream(Feet) && Feet.Z < -12;
-            const bool bTrail = FMath::Abs(Hoof.Y - PineValley::TrailY(Hoof.X)) < 260;
-            return TPair<FVector, uint8>(Hoof, uint8(bWater ? Weather::ESurface::Water : bTrail ? Weather::ESurface::Trail : Weather::ESurface::Grass));
+            return TPair<FVector, uint8>(Hoof, uint8(PineValley::HoofSurface(Hoof)));
         };
         if (bPlants)
             continue;

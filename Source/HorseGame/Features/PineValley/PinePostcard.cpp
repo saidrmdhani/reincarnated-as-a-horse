@@ -1,8 +1,11 @@
 #include "Features/PineValley/PinePostcard.h"
+#include "Features/PineValley/ValleyCrossing.h"
 #include "Features/PineValley/ValleyMotion.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Pasture.h"
 #include "TimerManager.h"
@@ -17,13 +20,16 @@ void UPinePostcardFeature::OnWorldBeginPlay(UWorld& World)
     const TCHAR* Line = FCommandLine::Get();
     const bool bTour = FParse::Param(Line, TEXT("PineTour")), bStream = FParse::Param(Line, TEXT("PineStream"));
     const bool bRide = FParse::Param(Line, TEXT("PineRide")), bShots = FParse::Param(Line, TEXT("PineShots"));
-    if (bTour || bStream || bRide || bShots)
+    const bool bCrossingTour = FParse::Param(Line, TEXT("PineCrossingTour"));
+    const bool bCrossingRide = FParse::Param(Line, TEXT("PineCrossingRide"));
+    if (bTour || bStream || bRide || bShots || bCrossingTour || bCrossingRide)
     {
         auto* Guide = NewObject<UPineGuide>(World.GetWorldSettings());
         Guide->bStream = bStream;
         Guide->bShots = bShots;
-        Guide->bCapture = FApp::CanEverRender() && !bRide;
-        Guide->bRepeat = bRide;
+        Guide->bCapture = FApp::CanEverRender() && !bRide && !bCrossingRide;
+        Guide->bCrossing = bCrossingTour || bCrossingRide;
+        Guide->bRepeat = bRide || bCrossingRide;
         Guide->RegisterComponent();
         return;
     }
@@ -67,10 +73,83 @@ UPineGuide::UPineGuide()
     PrimaryComponentTick.bCanEverTick = true;
 }
 
+void UPineGuide::RideCrossing(AHorseRunner& Horse, APlayerController& Controller, float DeltaTime)
+{
+    using PineValley::FordTrail;
+    using PineValley::HighTrail;
+    // From normal spawn, out through the ford and back to the original trail over the stone span.
+    static const FVector2D Points[] = {
+        FordTrail[0], FordTrail[1], FordTrail[2], FordTrail[3], {-410, 1200}, FordTrail[5], FordTrail[6],
+        HighTrail[10], HighTrail[9], HighTrail[8], HighTrail[7], {-400, 2700}, HighTrail[6], HighTrail[5],
+        HighTrail[4], HighTrail[3], HighTrail[2], HighTrail[1], HighTrail[0], FordTrail[1],
+        FordTrail[0],
+    };
+    const FVector At = Horse.GetActorLocation();
+    const float Foot = At.Z - Horse.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+    if (FMath::Abs(At.X + 400) < 90 && Horse.GetCharacterMovement()->IsMovingOnGround())
+    {
+        bWadedFord |= FMath::Abs(At.Y - 1200) < 140 && Foot > -39 && Foot < -15;
+        bCrossedHighSpan |= FMath::Abs(At.Y - 2700) < 140 && Foot > 155;
+    }
+    if (CrossingPoint >= UE_ARRAY_COUNT(Points))
+        return;
+    // Leave enough room at the shared finish for the second rider to return beside the first.
+    const float Arrival = CrossingPoint == UE_ARRAY_COUNT(Points) - 1 ? 215.f : 75.f;
+    if (FVector2D::Distance(FVector2D(At), Points[CrossingPoint]) < Arrival)
+    {
+        if (bCapture)
+        {
+            const TCHAR* Shot = nullptr;
+            switch (CrossingPoint)
+            {
+            case 2: Shot = TEXT("PineCrossing_Fork"); break;
+            case 4: Shot = TEXT("PineCrossing_Ford"); break;
+            case 9: Shot = TEXT("PineCrossing_HighApproach"); break;
+            case 11: Shot = TEXT("PineCrossing_HighReturn"); break;
+            }
+            if (Shot)
+                FScreenshotRequest::RequestScreenshot(Shot, true, true);
+        }
+        ++CrossingPoint;
+        if (CrossingPoint == UE_ARRAY_COUNT(Points))
+        {
+            UE_LOG(LogTemp, Display, TEXT("PineCrossing %s: ford=%d dry high return=%d"),
+                bWadedFord && bCrossedHighSpan ? TEXT("PASS") : TEXT("FAIL"), bWadedFord, bCrossedHighSpan);
+            if (!bRepeat)
+                return;
+            CrossingPoint = 0;
+            bWadedFord = bCrossedHighSpan = false;
+        }
+    }
+    if (FVector::Dist2D(At, LastAt) > 24)
+    {
+        LastAt = At;
+        Stuck = 0;
+    }
+    else if ((Stuck += DeltaTime) > 4)
+    {
+        UE_LOG(LogTemp, Error, TEXT("PineCrossing FAIL: blocked at waypoint %d (%s), foot %.1f"),
+            CrossingPoint, *At.ToCompactString(), Foot);
+        CrossingPoint = UE_ARRAY_COUNT(Points);
+        return;
+    }
+    const FVector Direction((Points[CrossingPoint] - FVector2D(At)).GetSafeNormal(), 0);
+    const FRotator Target = Direction.Rotation();
+    const FRotator Turn = FMath::RInterpConstantTo(Controller.GetControlRotation(), Target, DeltaTime, 160);
+    Controller.SetControlRotation(Turn);
+    if (Requested != int32(EHorseGait::Trot))
+    {
+        Requested = int32(EHorseGait::Trot);
+        Horse.RequestGait(EHorseGait::Trot);
+    }
+    if (FMath::Abs(FMath::FindDeltaAngleDegrees(Turn.Yaw, Target.Yaw)) < 55)
+        Horse.AddMovementInput(Direction);
+}
+
 void UPineGuide::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* Tick)
 {
     Super::TickComponent(DeltaTime, TickType, Tick);
-    const auto* PC = GetWorld()->GetFirstPlayerController();
+    auto* PC = GetWorld()->GetFirstPlayerController();
     auto* Horse = PC ? Cast<AHorseRunner>(PC->GetPawn()) : nullptr;
     if (!Horse)
         return;
@@ -80,6 +159,11 @@ void UPineGuide::TickComponent(float DeltaTime, ELevelTick TickType, FActorCompo
     if (T < 0)
         return;
 
+    if (bCrossing)
+    {
+        RideCrossing(*Horse, *PC, DeltaTime);
+        return;
+    }
     if (bShots)
     {
         Shoot(*Horse, T);

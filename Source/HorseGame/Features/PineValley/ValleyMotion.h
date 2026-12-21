@@ -7,6 +7,11 @@
 class UMaterialParameterCollection;
 class UStaticMesh;
 
+namespace Weather
+{
+enum class ESurface : uint8;
+}
+
 UCLASS()
 class UValleyMotionFeature : public UPastureFeature
 {
@@ -49,6 +54,7 @@ float TrailY(float X);
 void InstallCollision(UWorld& World);
 // The shallow channel under the bridge.
 bool InStream(const FVector& Location);
+Weather::ESurface HoofSurface(const FVector& Hoof);
 // Deterministic meadow tufts around the trail. Keeps the trail, stream and buildings clear.
 TArray<FTransform> MeadowTufts();
 } // namespace PineValley
