@@ -725,6 +725,17 @@ bool FRideCameraTeleport::RunTest(const FString&)
     Mesh->Follow.Step(Start, 0, 1.f / 60, false);
     Mesh->Follow.UpdateLead(FVector(0, 772, 0), FVector::ForwardVector, 1, true);
     TestTrue(TEXT("Lead exists before teleport"), Mesh->Follow.Lead.Size() > 50);
+    Scene.Move->Activate(true);
+    auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
+    const auto Saved = Data->AllocateNewMove();
+    Saved->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    Saved->TimeStamp = 1.f;
+    Data->SavedMoves.Add(Saved);
+    Scene.Move->ClientAdjustPosition_Implementation(1.f, Start + FVector(2, 0, 0), FVector::ZeroVector,
+        static_cast<FMovementBaseInterfaceData*>(nullptr), NAME_None, false, false,
+        Scene.Move->PackNetworkMovementMode(), TOptional<FRotator>());
+    TestTrue(TEXT("Correction moved the horse"), Data->bUpdatePosition && Scene.Horse->GetActorLocation().Equals(Start + FVector(2, 0, 0), .01));
+    TestFalse(TEXT("Small corrections preserve chase smoothing"), Mesh->Follow.Teleported);
     Scene.Horse->SetActorLocation(Start + FVector(60, 0, 0), false, nullptr, ETeleportType::TeleportPhysics);
     TestTrue(TEXT("Root reports a short teleport"), Mesh->Follow.Teleported);
     TestTrue(TEXT("Short teleport causes a cut"), Mesh->Follow.Step(Scene.Horse->GetActorLocation(), 0, 1.f / 60, false));

@@ -1,6 +1,7 @@
 #include "Features/RideNaqeeb/RideNaqeeb.h"
 #include "Features/RideNaqeeb/NaqeebAnim.h"
 #include "Foundation/LowPolyMesh.h"
+#include "Foundation/RidingMovement.h"
 #include "Animation/AnimSequence.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -52,12 +53,15 @@ void URideNaqeebFeature::HorseReady(AHorseRunner& Horse)
     if (Rim)
         Mesh->SetOverlayMaterial(Rim);
     Mesh->RegisterComponent();
-    // Movement corrections and gameplay recovery can teleport by less than
-    // the distance-based cut threshold. Never carry camera lag through one.
+    // Server adjustments use TeleportPhysics even for small position errors.
+    // Preserve the chase lead there. Large jumps still cut by distance.
     Horse.GetRootComponent()->TransformUpdated.AddWeakLambda(Mesh,
         [Mesh](USceneComponent*, EUpdateTransformFlags, ETeleportType Teleport)
         {
-            if (Teleport != ETeleportType::None)
+            if (Teleport == ETeleportType::None)
+                return;
+            const auto* Movement = Mesh->GetOwner()->FindComponentByClass<URidingMovement>();
+            if (horse::cameraTeleport(Teleport != ETeleportType::None, Movement && Movement->IsApplyingAdjustment()))
                 Mesh->Follow.Teleported = true;
         });
     Horse.MovementModeChangedDelegate.AddDynamic(Mesh, &UNaqeebMesh::MovementChanged);

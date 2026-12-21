@@ -45,6 +45,17 @@ inline constexpr Gait decodeGait(uint8_t flags) { return Gait((flags >> kGaitShi
 inline constexpr int decodeSteering(uint8_t flags) { return int(!!(flags & kSteerRight)) - int(!!(flags & kSteerLeft)); }
 inline constexpr bool decodeFaceController(uint8_t flags) { return (flags & kSteerLeft) && (flags & kSteerRight); }
 
+// Only resend a previous press. A pending move already travels in this packet.
+inline bool resendJump(bool fresh, bool alreadyPacked, bool beforeReset)
+{
+    return fresh && !alreadyPacked && !beforeReset;
+}
+
+inline bool cameraTeleport(bool teleport, bool correcting)
+{
+    return teleport && !correcting;
+}
+
 // UE clears its jump bit between frames even while the caller keeps holding.
 // Only the initiating saved move may replay a takeoff after a correction.
 struct JumpRequest

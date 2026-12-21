@@ -390,3 +390,17 @@ PROPERTY(gallopCameraTracksProjectedTravel, 200)
     CHECK(std::abs(riding_probe::gallopLead(projection, false) - 60. * projection) < 1.e-6);
     CHECK(std::abs(riding_probe::gallopLead(std::sin(16. * 3.14159265 / 180.), false) - 16.54) < .02);
 }
+
+PROPERTY(resendOnlyUnpackedJumpEdges, 200)
+{
+    const bool packed = g.chance(.5), reset = g.chance(.5);
+    CHECK(!horse::resendJump(false, packed, reset));
+    CHECK(horse::resendJump(true, packed, reset) == !(packed || reset));
+}
+
+PROPERTY(correctionsPreserveCameraLead, 100)
+{
+    const bool teleport = g.chance(.5);
+    CHECK(!horse::cameraTeleport(teleport, true));
+    CHECK(horse::cameraTeleport(teleport, false) == teleport);
+}

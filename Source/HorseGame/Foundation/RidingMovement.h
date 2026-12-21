@@ -33,6 +33,9 @@ class URidingMovement : public UCharacterMovementComponent
 public:
     URidingMovement();
     virtual bool ShouldUsePackedMovementRPCs() const override { return true; }
+    virtual void CallServerMovePacked(const FSavedMove_Character* NewMove, const FSavedMove_Character* PendingMove,
+                                      const FSavedMove_Character* OldMove) override;
+    bool IsApplyingAdjustment() const { return bApplyingClientAdjustment; }
     virtual float GetMaxAcceleration() const override;
     virtual void OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode) override;
     virtual bool DoJump(bool bReplayingMoves, float DeltaTime) override;

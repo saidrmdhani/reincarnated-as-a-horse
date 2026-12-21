@@ -248,6 +248,27 @@ void URidingMovement::UpdateFromCompressedFlags(uint8 Flags)
         }
 }
 
+void URidingMovement::CallServerMovePacked(const FSavedMove_Character* NewMove,
+                                            const FSavedMove_Character* PendingMove,
+                                            const FSavedMove_Character* OldMove)
+{
+    // UE skips the last saved move when choosing a resend in case it combines.
+    // A press cannot combine. Send it again before a newer timestamp can
+    // supersede it on the server, keeping its original timestamp for deduplication.
+    const auto& Saved = GetPredictionData_Client_Character()->SavedMoves;
+    for (int32 I = Saved.Num() - 1; I >= 0; --I)
+    {
+        const auto* Candidate = static_cast<const FRidingMove*>(Saved[I].Get());
+        if (horse::resendJump(Candidate->bSavedFreshJumpRequest, Candidate == NewMove || Candidate == PendingMove,
+                              Candidate->bOldTimeStampBeforeReset))
+        {
+            OldMove = Candidate;
+            break;
+        }
+    }
+    Super::CallServerMovePacked(NewMove, PendingMove, OldMove);
+}
+
 void URidingMovement::ReplicateMoveToServer(float Delta, const FVector& Input)
 {
     // The engine advances the timestamp by the whole frame but clamps the simulated

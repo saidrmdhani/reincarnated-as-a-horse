@@ -190,5 +190,27 @@
   "caught_by": [
    "unit:Foundation"
   ]
+ },
+ {
+  "id": "jump-resend",
+  "found_by": "Multiplayer correction review",
+  "what": "The immediately preceding jump was skipped when resending lost movement.",
+  "file": "Source/HorseGame/Foundation/HorseRules.h",
+  "find": "return fresh && !alreadyPacked && !beforeReset;",
+  "replace": "return fresh && !alreadyPacked && !beforeReset && false;",
+  "caught_by": [
+   "unit:Foundation"
+  ]
+ },
+ {
+  "id": "camera-correction",
+  "found_by": "Multiplayer correction review",
+  "what": "A server correction cleared the chase camera lead.",
+  "file": "Source/HorseGame/Foundation/HorseRules.h",
+  "find": "return teleport && !correcting;",
+  "replace": "return teleport || (correcting && false);",
+  "caught_by": [
+   "unit:Foundation"
+  ]
  }
 ]
