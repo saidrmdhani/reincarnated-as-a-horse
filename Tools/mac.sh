@@ -38,6 +38,6 @@ case "$cmd" in
     first_run_hint
     exec "$editor" "$project" "${MAP:-/Game/Features/PineValley/PineTrail}?listen?bUseIPSockets" -game "$mcp" -NoSteam -port="${PORT:-7777}" ${bind[@]+"${bind[@]}"} ${eos[@]+"${eos[@]}"} "${@:2}" ;;
   join) first_run_hint; exec "$editor" "$project" "${2:-127.0.0.1:${PORT:-7777}}" -game "$mcp" -NoSteam ${eos[@]+"${eos[@]}"} "${@:3}" ;;
-  progress) exec "$(dirname "$0")/mac-progress.sh" ;;
+  progress) exec "$PWD/Tools/mac-progress.sh" ;;
   *) die "Usage: $0 build | build-cold | play [flags] | host [flags] | join [host:port] [flags] | run [flags] | progress" ;;
 esac
