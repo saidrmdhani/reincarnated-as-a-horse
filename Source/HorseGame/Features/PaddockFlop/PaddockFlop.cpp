@@ -128,6 +128,25 @@ bool UPaddockFlop::TryLaunch(AHorseRunner* Kicker, FVector Direction)
     return true;
 }
 
+bool UPaddockFlop::TryNudge(AHorseRunner* Kicker, FVector Direction)
+{
+    auto& Horse = *CastChecked<AHorseRunner>(GetOwner());
+    auto* Move = Horse.GetCharacterMovement();
+    const double Now = GetWorld()->GetTimeSeconds();
+    // A nudge never overrides a rider's chosen body state or interferes with
+    // recovery. A target-wide cooldown also bounds a group of simultaneous kicks.
+    if (!Horse.HasAuthority() || IsDown() || !Move->IsActive() || !Move->HasValidData() || !Move->IsMovingOnGround() || !IsValid(Kicker) ||
+        Kicker == &Horse || Paddock::Down(*Kicker) || Horse.GetDistanceTo(Kicker) > 500 ||
+        Direction.ContainsNaN() || Now < ProtectedUntil || Now < NudgeProtectedUntil)
+        return false;
+    const FVector Aim = Direction.GetSafeNormal2D();
+    if (Aim.IsZero())
+        return false;
+    Move->AddImpulse(Aim * 280., true);
+    NudgeProtectedUntil = Now + 2.;
+    return true;
+}
+
 void UPaddockFlop::BreakContact()
 {
     if (!GetOwner()->HasAuthority() || !IsDown() || Posture == EPaddockPosture::Limp)
@@ -143,6 +162,9 @@ void UPaddockFlop::Rescue()
     if (!GetOwner()->HasAuthority())
         return;
     BreakContact();
+    // A rescue/reset must not carry a queued nudge into the new position.
+    CastChecked<AHorseRunner>(GetOwner())->GetCharacterMovement()->ClearAccumulatedForces();
+    NudgeProtectedUntil = GetWorld()->GetTimeSeconds() + .8;
     SlideVelocity = FVector::ZeroVector;
     NextPose = 0;
     Posture = EPaddockPosture::Standing;

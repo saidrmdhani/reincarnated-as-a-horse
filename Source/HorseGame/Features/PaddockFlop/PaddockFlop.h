@@ -42,6 +42,7 @@ public:
     // Authority only. The mouth owns reach and line of sight. This side owns consent.
     bool TryTow(AHorseRunner* Rider);
     bool TryLaunch(AHorseRunner* Kicker, FVector Direction);
+    bool TryNudge(AHorseRunner* Kicker, FVector Direction);
     void BreakContact();
     void Rescue();
 
@@ -69,6 +70,7 @@ private:
 
     FVector SlideVelocity = FVector::ZeroVector;
     double ProtectedUntil = 0, NextPose = 0;
+    double NudgeProtectedUntil = 0;
     float Roll = 0, Tail = 0, Brace = 0, Loose = 0;
     TWeakObjectPtr<UNaqeebMesh> Visual;
 };

@@ -1,4 +1,7 @@
 #include "Features/PaddockFlop/FlopMotion.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Pasture.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -26,6 +29,44 @@ bool FPaddockFlopRules::RunTest(const FString& Parameters)
     for (int32 Step = 0; Step < 450; ++Step)
         V = Advance(V, Up, Z, -980, Dt);
     TestTrue(TEXT("eventually settles"), V.IsZero());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddockNudge, "HorseGame.PaddockFlop.KickNudge",
+                                EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FPaddockNudge::RunTest(const FString& Parameters)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+    AHorseRunner* Target = World->SpawnActor<AHorseRunner>(FVector::ZeroVector, FRotator::ZeroRotator);
+    AHorseRunner* Kicker = World->SpawnActor<AHorseRunner>(FVector(220, 0, 0), FRotator::ZeroRotator);
+    AHorseRunner* Other = World->SpawnActor<AHorseRunner>(FVector(220, 150, 0), FRotator::ZeroRotator);
+    auto* Body = NewObject<UPaddockFlop>(Target);
+    Body->RegisterComponent();
+    auto* Move = Target->GetCharacterMovement();
+    Move->SetMovementMode(MOVE_Walking);
+
+    TestFalse(TEXT("A horse cannot nudge itself"), Body->TryNudge(Target, FVector::ForwardVector));
+    TestFalse(TEXT("A missing kicker cannot nudge"), Body->TryNudge(nullptr, FVector::ForwardVector));
+    TestFalse(TEXT("A vertical direction cannot nudge"), Body->TryNudge(Kicker, FVector::UpVector));
+    Kicker->SetActorLocation(FVector(800, 0, 0));
+    TestFalse(TEXT("A distant kicker cannot nudge"), Body->TryNudge(Kicker, FVector::ForwardVector));
+    Kicker->SetActorLocation(FVector(220, 0, 0));
+    TestFalse(TEXT("A standing rider has not consented to a launch"), Body->TryLaunch(Kicker, FVector::ForwardVector));
+    TestTrue(TEXT("A grounded standing rider receives a nudge"), Body->TryNudge(Kicker, FVector::ForwardVector));
+    TestTrue(TEXT("The impulse is horizontal and bounded"), Move->PendingImpulseToApply.Equals(FVector(280, 0, 0), .01));
+    TestTrue(TEXT("The rider stays standing and can move"), !Body->IsDown() && Move->IsMovingOnGround());
+    TestFalse(TEXT("A different kicker cannot bypass target protection"), Body->TryNudge(Other, FVector::ForwardVector));
+    TestTrue(TEXT("The second attempt added no impulse"), Move->PendingImpulseToApply.Equals(FVector(280, 0, 0), .01));
+
+    Body->RequestLaunch();
+    TestTrue(TEXT("The rider can still opt in to a launch"), Body->IsLaunchReady());
+    TestFalse(TEXT("A braced rider is not given the ordinary nudge"), Body->TryNudge(Kicker, FVector::ForwardVector));
+    TestTrue(TEXT("The opted-in launch remains available"), Body->TryLaunch(Kicker, FVector::ForwardVector));
+    Body->Rescue();
+    TestTrue(TEXT("Recovery clears queued forces"), Move->PendingImpulseToApply.IsZero());
+    Move->SetMovementMode(MOVE_Walking);
+    TestFalse(TEXT("Recovery protects against an immediate nudge"), Body->TryNudge(Kicker, FVector::ForwardVector));
+    World->DestroyWorld(false);
     return true;
 }
 #endif
