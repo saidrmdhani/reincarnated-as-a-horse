@@ -31,7 +31,7 @@ private:
     bool bServerRejected = false;
     int32 Stage = -1;
     float AirTime = 0.f, AfterJump = 0.f;
-    bool bPeerJumped = false, bPeerSpin = false, bLocalSpin = false;
+    bool bLocalJumped = false, bPeerJumped = false, bPeerSpin = false, bLocalSpin = false;
 };
 
 UCLASS()

@@ -107,6 +107,7 @@ void UCoyoteProbe::Drive(AHorseRunner& Self, float Dt)
     else if (Stage == 1)
     {
         AfterJump += Dt;
+        bLocalJumped |= Self.GetVelocity().Z > 100;
         if (AfterJump > .1f && AfterJump - Dt <= .1f)
             CastChecked<APlayerController>(Self.GetController())->InputKey(
                 FInputKeyEventArgs::CreateSimulated(EKeys::SpaceBar, IE_Released, 0));
@@ -120,7 +121,7 @@ void UCoyoteProbe::Drive(AHorseRunner& Self, float Dt)
             bLocalSpin = true;
         if (AfterJump > 1.2f)
         {
-            if (Self.GetVelocity().Z <= 0 && Self.GetActorLocation().Z < 1140)
+            if (!bLocalJumped)
                 return Fail(TEXT("late jump did not launch"));
             ServerRestart();
             Stage = 2;
