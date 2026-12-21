@@ -47,12 +47,16 @@ private:
     UPROPERTY(Replicated) float ServerAirTime = 0;
     UPROPERTY(Replicated) bool bServerCeilingVerified = false;
     int32 LocalEdges = 0, LocalTakeoffs = 0, LocalLandings = 0, ReplayTransitions = 0;
+    int32 CorrectionsObserved = 0, CorrectionsWithJumpMove = 0;
     int32 BaseEdges = 0, BaseLocalTakeoffs = 0, BaseLocalLandings = 0;
     int32 BaseServerTakeoffs = 0, BaseServerLandings = 0;
     int32 Round = 0, Stage = 0;
     float StageTime = 0, LocalTakeoffTime = 0, LocalAirTime = 0, LastCeilingRequest = -10;
     double ServerTakeoffTime = 0;
     bool bLocalFlight = false, bServerFlight = false, bReleased = false;
+    bool bOwnerJumpRequest = false, bBufferedEdge = false, bBufferedRequest = false, bBufferedJumpInactive = false;
+    bool bStarterReleased = false, bBufferedDone = false;
+    float BufferedGroundZ = 0;
     bool HasClearanceFixture(AHorseRunner& Horse) const;
     float FixtureClearance(AHorseRunner& Horse) const;
     FString State(AHorseRunner& Horse) const;
