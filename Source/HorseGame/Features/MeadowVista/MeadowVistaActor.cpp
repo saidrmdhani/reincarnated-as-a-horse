@@ -301,11 +301,34 @@ AMeadowBackdrop::AMeadowBackdrop()
     Ridge->SetCastShadow(false);
 }
 
+namespace
+{
+std::function<double(double, double, double)>& VistaSnowLine()
+{
+    static std::function<double(double, double, double)> Line;
+    return Line;
+}
+} // namespace
+
+void MeadowVistaArt::SetSnowLine(UWorld* World, std::function<double(double X, double Y, double Height)> Line)
+{
+    VistaSnowLine() = MoveTemp(Line);
+    if (World)
+        for (TActorIterator<AMeadowBackdrop> It(World); It; ++It)
+            It->Rebuild();
+}
+
 void AMeadowBackdrop::BeginPlay()
 {
     Super::BeginPlay();
+    Rebuild();
+}
+
+void AMeadowBackdrop::Rebuild()
+{
     const double Hour = MeadowVistaArt::HourFrom(FCommandLine::Get());
-    const std::vector<vista::Tri> Tris = vista::backdrop(69, vista::afternoon(Hour).sunAzimuth);
+    const std::vector<vista::Tri> Tris = vista::backdrop(69, vista::afternoon(Hour).sunAzimuth, VistaSnowLine());
+    Ridge->ClearAllMeshSections();
     TArray<FVector> Vertices, Normals;
     TArray<int32> Triangles;
     TArray<FColor> Colours;

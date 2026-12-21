@@ -9,6 +9,8 @@
 // The three parts stand alone: the light needs no farm, the farm no backdrop.
 #include "Features/GenerationField/Field.h"
 
+#include <functional>
+
 // Placement thresholds must round the same on every peer: no FMA contraction (DetMath.h).
 GENFIELD_EXACT_BEGIN
 
@@ -236,7 +238,11 @@ struct Tri
 inline constexpr double kRidgeRadius = 7600, kPeakRadius = 12500;
 inline constexpr double kForestDepth = 1600; // Pine stands lie between kRidgeRadius and this far behind it.
 
-inline std::vector<Tri> backdrop(uint64_t seed = 69, double sunAzimuth = afternoon(16).sunAzimuth)
+// capLine, when given, replaces each peak's random snow line with a share of its height (0.2-0.98)
+// from the peak's position and height, so a sibling such as AlpinePass (#41) can draw the snowline
+// it samples. Without it the backdrop is unchanged.
+inline std::vector<Tri> backdrop(uint64_t seed = 69, double sunAzimuth = afternoon(16).sunAzimuth,
+                                 const std::function<double(double x, double y, double height)>& capLine = {})
 {
     std::vector<Tri> out;
     genfield::Random r{genfield::mix(seed ^ 0x7669737461ull)};
@@ -287,9 +293,11 @@ inline std::vector<Tri> backdrop(uint64_t seed = 69, double sunAzimuth = afterno
             const double stretch = 1.0 + 1.1 * r.uniform();     // Wide massif or narrow spire.
             const double lean = (r.uniform() - 0.5) * 0.9;      // Apex drifts along the horizon.
             const int facets = 5 + int(r.uniform() * 3.999);    // 5 to 8 faces.
-            const double snowLine = L.snowLo + (L.snowHi - L.snowLo) * r.uniform();
+            double snowLine = L.snowLo + (L.snowHi - L.snowLo) * r.uniform();
             const double ca = genfield::dm::cos(az), sa = genfield::dm::sin(az);
             const double px = dist * ca, py = dist * sa;
+            if (capLine)
+                snowLine = std::clamp(capLine(px, py, height), 0.2, 0.98);
             const double peak[3] = {px - sa * lean * base * stretch, py + ca * lean * base * stretch, height};
             double foot[8][3], cap[8][3];
             const double spin = r.uniform() * 2 * kPi / facets;
