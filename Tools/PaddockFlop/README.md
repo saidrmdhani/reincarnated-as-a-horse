@@ -6,6 +6,10 @@ The server keeps one swept character capsule, preserves speed at collapse and pr
 
 Naqeeb rolls at the pelvis with delayed folding legs and a waving tail. This keeps the horizon steady and the animation independent of gameplay collision. A full skeletal simulation could make individual hooves conform to uneven ground, but would require joint constraints and cross-client pose correction. The prototype deliberately keeps a single body. Check hoof and shoulder contact on the steepest part of the hill before deciding whether to add terrain-dependent limb posing.
 
+The rapid-toggle change covers flop and stand. Tail and brace still choose their
+requested state from the owner's replicated posture, so repeated presses before
+that posture arrives can repeat the same request.
+
 ## Checks
 
 Check the ordinary and rapid interactions together:
@@ -26,7 +30,9 @@ Both riders hold the slower flop until each has acknowledged seeing the other.
 On the remote owner it temporarily changes only the local test copy of the mouth
 round to exercise both split-update orders: stale posture is rejected, and a fresh
 posture request works with an old round. It fails if the stale-view precondition
-is not met. The listen host checks ordinary rapid toggles; its remote peer also
+is not met. These controlled snapshots exercise the split states; they do not
+prove that network replication naturally delivered them in that order. The listen
+host checks ordinary rapid toggles; its remote peer also
 checks the stale cases and the standing fallback: the probe raises a down rider
 above floor-search range on the server, then sends two rapid standing inputs and
 checks that the actual fallback relocation invalidates the second input. Both
