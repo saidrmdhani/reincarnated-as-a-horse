@@ -13,6 +13,7 @@
 #include "Features/PaddockToys/PaddockToys.h"
 #include "Features/Passerby/Passerby.h"
 #include "Features/RideNaqeeb/RideNaqeeb.h"
+#include "Features/Weather/Soundscape.h"
 #include "Foundation/LowPolyMesh.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
@@ -164,11 +165,18 @@ void UPaddockExpressionComponent::KickRefused_Implementation()
 
 void UPaddockExpressionComponent::Contact_Implementation(bool Hit)
 {
+    ++Contacts;
+    Hits += Hit ? 1 : 0;
     LastContact = GetWorld()->GetTimeSeconds();
     Connected = Hit;
     if (Hit)
+    {
+        const auto* Horse = CastChecked<AHorseRunner>(GetOwner());
+        const FVector Feet = Horse->GetActorLocation() - FVector::UpVector * Horse->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+        USoundscape::KickContact(GetWorld(), Feet - Horse->GetActorForwardVector() * 120. + FVector::UpVector * 67.);
         if (auto* Feedback = GetOwner()->FindComponentByClass<UGameFeelFeedback>())
             Feedback->KickContact();
+    }
 }
 
 bool UPaddockExpressionComponent::Strike(AHorseRunner& Horse)

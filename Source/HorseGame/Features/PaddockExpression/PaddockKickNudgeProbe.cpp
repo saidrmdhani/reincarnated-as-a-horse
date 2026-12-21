@@ -1,4 +1,5 @@
 #include "Features/PaddockExpression/PaddockKickNudgeProbe.h"
+#include "Features/PaddockExpression/PaddockExpression.h"
 #include "Features/PaddockField/PaddockField.h"
 #include "Features/PaddockFlop/PaddockFlop.h"
 #include "Features/PaddockMouth/PaddockControls.h"
@@ -205,14 +206,21 @@ void UPaddockKickNudgeProbe::Drive(AHorseRunner& Self, float Delta)
     AHorseRunner* Target = nullptr;
     UPaddockKickNudgeProbe* TargetProbe = nullptr;
     UPaddockKickNudgeProbe* KickerProbe = nullptr;
+    UPaddockExpressionComponent* KickerExpression = nullptr;
     for (TActorIterator<AHorseRunner> It(GetWorld()); It; ++It)
         if (auto* Probe = It->FindComponentByClass<UPaddockKickNudgeProbe>())
         {
             if (Probe->Lane == 0) { Target = *It; TargetProbe = Probe; }
-            if (Probe->Lane == 1) KickerProbe = Probe;
+            if (Probe->Lane == 1)
+            {
+                KickerProbe = Probe;
+                KickerExpression = It->FindComponentByClass<UPaddockExpressionComponent>();
+            }
         }
-    if (!Target || !TargetProbe || !KickerProbe)
+    if (!Target || !TargetProbe || !KickerProbe || !KickerExpression)
         return;
+    if (KickerExpression->ContactsHeard() > 1 || (KickerExpression->ContactsHeard() && !KickerExpression->HitsHeard()))
+        return Fail(TEXT("kick contact event duplicated or reported a miss"));
     const double Time = GetWorld()->GetGameState()->GetServerWorldTimeSeconds() - Start;
     if (Time < 0)
     {
@@ -252,9 +260,9 @@ void UPaddockKickNudgeProbe::Drive(AHorseRunner& Self, float Delta)
     if (Lane == 0 && Time > 2 && Time < 2.6)
         Self.AddMovementInput(FVector::RightVector);
     if (Time > 3.2 && bClientSawNudge && TargetProbe->bServerSawNudge && KickerProbe->bProtected && KickerProbe->bExpired &&
-        Target->GetActorLocation().Y > 20)
+        Target->GetActorLocation().Y > 20 && KickerExpression->ContactsHeard() == 1 && KickerExpression->HitsHeard() == 1)
     {
         bDone = true;
-        Pass(TEXT("standing rider moved on the server and both clients, resisted a repeat, and rode away"));
+        Pass(TEXT("kick contact reached both clients once; rider moved, resisted a repeat, and rode away"));
     }
 }
