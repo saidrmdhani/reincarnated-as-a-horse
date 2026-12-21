@@ -75,11 +75,19 @@ for extra in $(seq 3 "${RIDERS:-2}"); do
   pids+=("$!")
 done
 
-# Wait for rendered client to finish its CSV capture (timeout 180s).
+# Wait for rendered client to finish its CSV capture (timeout 180s). A rendered client from another
+# checkout that starts meanwhile (one without this script's GPU queue) spoils the measurement.
+contended=""
 for _ in $(seq 1 360); do
   if ! kill -0 "$rendered_pid" 2>/dev/null; then break; fi
+  others=$(pgrep -a -x UnrealEditor | grep -- ' -game' | grep -v -- '-nullrhi' | awk -v me="$rendered_pid" '$1 != me {print $1}' || true)
+  [ -n "$others" ] && contended="$others"
   sleep 0.5
 done
+if [ -n "$contended" ]; then
+  echo "ERROR: rendered client(s) $contended shared the GPU during the capture; not measured." >&2
+  exit 2
+fi
 if kill -0 "$rendered_pid" 2>/dev/null; then
   echo "ERROR: Rendered client did not finish CSV capture within 180s. Logs: $logs" >&2
   exit 1
