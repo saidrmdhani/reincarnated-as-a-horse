@@ -16,6 +16,9 @@ public:
     virtual void Tick(float DeltaSeconds) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
     bool Build();
+    // Read-only access to the atlas' current simulation for opt-in observers.
+    const planet::World* GetModel() const { return Model.Get(); }
+    int32 GetCompletedStep() const { return CompletedStep; }
     UPROPERTY(Replicated)
     int32 Seed = 73;
     UPROPERTY(Replicated)
