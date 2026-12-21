@@ -288,6 +288,16 @@ void AHorseRunner::Tick(float DeltaSeconds)
         AddMovementInput(GetActorForwardVector().RotateAngleAxis(Turn * horse::kSteerDeg, FVector::UpVector));
     }
     Movement->FaceController = Mouse && Input.Facing;
+    SampleJump(Pressed(EKeys::SpaceBar) || Pressed(EKeys::Gamepad_FaceButton_Bottom),
+               Down(EKeys::SpaceBar) || Down(EKeys::Gamepad_FaceButton_Bottom), DeltaSeconds, Active);
+}
+
+void AHorseRunner::SampleJump(bool bJumpPressed, bool bJumpHeld, float DeltaSeconds, bool Active)
+{
+    auto* Movement = CastChecked<URidingMovement>(GetCharacterMovement());
+    // A correction can show the horse back on the ground it has since jumped from. A press spent
+    // there is lost, because the replay returns the horse to the air before the jump is tried.
+    Movement->ReplayPendingCorrection();
     if (bReleaseBufferedJump)
     {
         ForgivenJumpRepeat = FMath::Max(0.f, ForgivenJumpRepeat - DeltaSeconds);
@@ -300,8 +310,6 @@ void AHorseRunner::Tick(float DeltaSeconds)
         }
     }
     const bool bCoyote = Movement->CanUseCoyoteJump();
-    const bool bJumpPressed = Pressed(EKeys::SpaceBar) || Pressed(EKeys::Gamepad_FaceButton_Bottom);
-    const bool bJumpHeld = Active && (Down(EKeys::SpaceBar) || Down(EKeys::Gamepad_FaceButton_Bottom));
     Movement->bSustainJump &= bJumpHeld;
     if (bJumpPressed)
         JumpInputPressed.Broadcast();

@@ -41,6 +41,9 @@ public:
     virtual bool DoJump(bool bReplayingMoves, float DeltaTime) override;
     virtual void ControlledCharacterMove(const FVector& InputVector, float DeltaSeconds) override;
     virtual bool ClientUpdatePositionAfterServerUpdate() override;
+    // A correction first puts the rider where the server last saw them. Replays the moves made
+    // since, so input is sampled against the present and not that older place.
+    void ReplayPendingCorrection();
     virtual void ClientAdjustPosition_Implementation(float TimeStamp, FVector NewLoc, FVector NewVel,
         FMovementBaseInterfaceData* NewBase, FName NewBaseBoneName, bool bHasBase,
         bool bBaseRelativePosition, uint8 ServerMovementMode,
@@ -56,6 +59,7 @@ public:
     // Diagnostics may observe decoded authority moves without changing them.
     DECLARE_MULTICAST_DELEGATE_TwoParams(FServerMoveObserved, float, uint8);
     FServerMoveObserved ServerMoveObserved;
+    FSimpleMulticastDelegate CorrectionReplayObserved; // the unacknowledged moves are still saved
     FSimpleMulticastDelegate BeforeControlledMove;
     DECLARE_DELEGATE_OneParam(FGetSpinPrediction, FRidingSpinPrediction&);
     DECLARE_DELEGATE_OneParam(FSetSpinPrediction, const FRidingSpinPrediction&);

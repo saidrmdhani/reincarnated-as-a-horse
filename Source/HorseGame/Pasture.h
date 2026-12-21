@@ -80,6 +80,9 @@ public:
 
     FRidingInput RidingInput;
 
+    // Turns this frame's jump button into at most one jump. Tick calls it once, before movement.
+    void SampleJump(bool bJumpPressed, bool bJumpHeld, float DeltaSeconds, bool Active);
+
     // Visual integration points for Ride Naqeeb. Gameplay never reads these.
     USpringArmComponent* GetBoom() const { return Boom; }
     UStaticMeshComponent* GetPlaceholder() const { return Placeholder; }

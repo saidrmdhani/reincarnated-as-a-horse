@@ -40,6 +40,7 @@ private:
     void InputEdge();
     void InputConsumed(bool bBuffered, bool bCoyote);
     void AuthorityMove(float TimeStamp, uint8 Flags);
+    void CorrectionReplay();
     UFUNCTION(Server, Reliable)
     void ServerArmCeiling();
     UFUNCTION(Server, Reliable)

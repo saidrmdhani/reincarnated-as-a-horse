@@ -57,6 +57,7 @@ HORSETEST_MAIN()
 | `ue-log-unbraced` | #80 did not compile: `UE_LOG` was the unbraced body of an `if` with an `else`. |
 | `capsule-as-body`, `body-literal` | #76 and #79 measured contact with the 34 cm capsule, but the body reaches 156 cm. Use `horse::reach()` or `horse::sphereContact()`. |
 | `gait-literal` | A copied gallop speed stops matching after the gait is retuned. |
+| `stale-ground-press` | A jump pressed in the frame a server correction arrived was spent on ground the horse had already left. |
 | `fparse-separator` | #82 lost two of the three anchor numbers because `FParse::Value` stops at a comma. |
 | `manifest`, `key-conflict`, `undeclared-key` | Probes, features and input keys are declared per slice, not in shared lists. |
 

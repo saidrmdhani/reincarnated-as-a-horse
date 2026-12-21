@@ -422,6 +422,52 @@ bool FRidingJumpEdgeCorrection::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingPressDuringCorrection, "HorseGame.RideNaqeeb.PressDuringCorrection", RidingFlags)
+bool FRidingPressDuringCorrection::RunTest(const FString&)
+{
+    FRidingWorld Scene;
+    Scene.Move->Activate(true);
+    const FVector Ground = Scene.Horse->GetActorLocation();
+    const uint8 Walking = Scene.Move->PackNetworkMovementMode();
+    auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
+    int32 Consumed = 0;
+    bool bBuffered = false;
+    Scene.Horse->JumpInputConsumed.AddLambda([&](bool Buffered, bool) { ++Consumed; bBuffered = Buffered; });
+
+    // The rider has jumped, and the server has answered only the move before the jump.
+    const auto GroundMove = Data->AllocateNewMove();
+    GroundMove->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    GroundMove->TimeStamp = 1.f;
+    Scene.Horse->Jump();
+    Scene.Horse->CheckJumpInput(.01f);
+    const auto JumpMove = Data->AllocateNewMove();
+    JumpMove->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    JumpMove->TimeStamp = 2.f;
+    Data->SavedMoves.Add(GroundMove);
+    Data->SavedMoves.Add(JumpMove);
+    Scene.Horse->StopJumping();
+    Scene.Horse->SetRole(ROLE_AutonomousProxy);
+    Scene.Move->ClientAdjustPosition_Implementation(1.f, Ground, FVector::ZeroVector,
+        static_cast<FMovementBaseInterfaceData*>(nullptr), NAME_None, false, false,
+        Walking, TOptional<FRotator>());
+    if (!TestTrue(TEXT("The correction shows the horse on the ground with its jump still to replay"),
+                  Scene.Move->IsMovingOnGround() && Data->bUpdatePosition && Data->SavedMoves.Num() == 1))
+        return false;
+
+    // The next press lands in that same frame. The horse is really in the air.
+    Scene.Horse->SampleJump(true, true, .01f, true);
+    TestTrue(TEXT("The press is sampled after the jump is replayed"), Scene.Move->IsFalling() && !Data->bUpdatePosition);
+    TestEqual(TEXT("A press in the air is kept, not spent on the old ground"), Consumed, 0);
+
+    Scene.Horse->SetActorLocation(Ground, false, nullptr, ETeleportType::TeleportPhysics);
+    Scene.Move->SetMovementMode(MOVE_Walking);
+    Scene.Horse->SampleJump(false, true, .01f, true);
+    TestTrue(TEXT("The kept press jumps on landing"), Consumed == 1 && bBuffered && Scene.Horse->bPressedJump);
+    Scene.Horse->SampleJump(false, true, .01f, true);
+    TestEqual(TEXT("One press makes one jump"), Consumed, 1);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingRejectedDirectJumpCorrection, "HorseGame.RideNaqeeb.RejectedDirectJumpCorrection", RidingFlags)
 bool FRidingRejectedDirectJumpCorrection::RunTest(const FString&)
 {

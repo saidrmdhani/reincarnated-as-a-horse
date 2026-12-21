@@ -245,5 +245,16 @@
   "caught_by": [
    "unit:HorseGaze"
   ]
+ },
+ {
+  "id": "correction-lost-press",
+  "found_by": "JumpReliabilityProbe with forced corrections",
+  "what": "A jump pressed in the frame a server correction arrived was spent on ground the horse had already left, so it never jumped.",
+  "file": "Source/HorseGame/Pasture.cpp",
+  "find": "    Movement->ReplayPendingCorrection();\n",
+  "replace": "",
+  "caught_by": [
+   "lint:stale-ground-press"
+  ]
  }
 ]

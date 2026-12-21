@@ -154,12 +154,22 @@ bool URidingMovement::ClientUpdatePositionAfterServerUpdate()
     const int8 CurrentSteering = Steering;
     const bool CurrentFacing = FaceController;
     const bool CurrentSustain = bSustainJump;
+    if (GetPredictionData_Client_Character()->bUpdatePosition)
+        CorrectionReplayObserved.Broadcast();
     const bool Replayed = Super::ClientUpdatePositionAfterServerUpdate();
     Horse->RequestGait(CurrentGait);
     Steering = CurrentSteering;
     FaceController = CurrentFacing;
     bSustainJump = CurrentSustain;
     return Replayed;
+}
+
+void URidingMovement::ReplayPendingCorrection()
+{
+    // The movement tick would do this later in the frame; it finds nothing left to replay.
+    if (CharacterOwner && CharacterOwner->GetLocalRole() == ROLE_AutonomousProxy && HasPredictionData_Client() &&
+        GetPredictionData_Client_Character()->bUpdatePosition)
+        ClientUpdatePositionAfterServerUpdate();
 }
 
 void URidingMovement::ClientAdjustPosition_Implementation(float TimeStamp, FVector NewLoc, FVector NewVel,

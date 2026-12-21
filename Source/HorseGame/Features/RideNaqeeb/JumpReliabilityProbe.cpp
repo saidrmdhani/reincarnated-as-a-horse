@@ -84,8 +84,9 @@ void UJumpReliabilityProbe::BeginPlay()
     Horse->JumpInputConsumed.AddUObject(this, &UJumpReliabilityProbe::InputConsumed);
     if (Horse->HasAuthority())
         CastChecked<URidingMovement>(Horse->GetCharacterMovement())->ServerMoveObserved.AddUObject(this, &UJumpReliabilityProbe::AuthorityMove);
-    // Sample after the actor handles input, but before movement consumes it or
-    // replays a received correction. This is only a test fixture dependency.
+    CastChecked<URidingMovement>(Horse->GetCharacterMovement())->CorrectionReplayObserved.AddUObject(this, &UJumpReliabilityProbe::CorrectionReplay);
+    // Sample after the actor handles input, but before movement consumes it.
+    // This is only a test fixture dependency.
     AddTickPrerequisiteActor(Horse);
     Horse->GetCharacterMovement()->AddTickPrerequisiteComponent(this);
 }
@@ -114,6 +115,19 @@ void UJumpReliabilityProbe::InputConsumed(bool bBuffered, bool bCoyote)
         if (const auto* Data = Move->GetPredictionData_Client_Character())
             UE_LOG(LogTemp, Display, TEXT("JumpReliability owner consumed at client timestamp %.6f; saved moves %d"),
                    Data->CurrentTimeStamp, Data->SavedMoves.Num());
+}
+
+void UJumpReliabilityProbe::CorrectionReplay()
+{
+    const auto* Data = CastChecked<AHorseRunner>(GetOwner())->GetCharacterMovement()->GetPredictionData_Client_Character();
+    ++CorrectionsObserved;
+    bool bJumpMove = false;
+    for (const auto& Saved : Data->SavedMoves)
+        if (Saved.IsValid() && (Saved->GetCompressedFlags() & FSavedMove_Character::FLAG_JumpPressed))
+            bJumpMove = true;
+    CorrectionsWithJumpMove += bJumpMove;
+    UE_LOG(LogTemp, Display, TEXT("JumpReliability received correction %d with %d saved moves, jump flag %d stage %d"),
+           CorrectionsObserved, Data->SavedMoves.Num(), int(bJumpMove), Stage);
 }
 
 void UJumpReliabilityProbe::AuthorityMove(float TimeStamp, uint8 Flags)
@@ -301,22 +315,6 @@ FString UJumpReliabilityProbe::State(AHorseRunner& Horse) const
 void UJumpReliabilityProbe::TickComponent(float Delta, ELevelTick Type, FActorComponentTickFunction* Tick)
 {
     auto* Horse = Cast<AHorseRunner>(GetOwner());
-    if (Horse && Horse->IsLocallyControlled() && !Horse->HasAuthority())
-    {
-        const auto* Move = Horse->GetCharacterMovement();
-        if (Move->HasPredictionData_Client())
-            if (const auto* Data = Move->GetPredictionData_Client_Character(); Data && Data->bUpdatePosition)
-            {
-                ++CorrectionsObserved;
-                bool bJumpMove = false;
-                for (const auto& Saved : Data->SavedMoves)
-                    if (Saved.IsValid() && (Saved->GetCompressedFlags() & FSavedMove_Character::FLAG_JumpPressed))
-                        bJumpMove = true;
-                CorrectionsWithJumpMove += bJumpMove;
-                UE_LOG(LogTemp, Display, TEXT("JumpReliability received correction %d with %d saved moves, jump flag %d stage %d"),
-                       CorrectionsObserved, Data->SavedMoves.Num(), int(bJumpMove), Stage);
-            }
-    }
     Super::TickComponent(Delta, Type, Tick);
     const auto* State = GetWorld()->GetGameState();
     if (GetNetMode() == NM_ListenServer && Horse && Horse->IsLocallyControlled() && State && State->PlayerArray.Num() >= 2)
