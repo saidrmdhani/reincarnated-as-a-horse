@@ -119,10 +119,12 @@ bool FRidingLiveInputAfterReplay::RunTest(const FString&)
     Scene.Horse->RequestGait(EHorseGait::Gallop);
     Scene.Move->Steering = 1;
     Scene.Move->FaceController = true;
+    Scene.Move->bSustainJump = true;
     TestTrue(TEXT("A saved move was replayed"), Scene.Move->ClientUpdatePositionAfterServerUpdate());
     TestEqual(TEXT("Replay preserves the newly selected gait"), Scene.Horse->Gait, EHorseGait::Gallop);
     TestEqual(TEXT("Replay preserves the current steering"), Scene.Move->Steering, int8(1));
     TestTrue(TEXT("Replay preserves current facing mode"), Scene.Move->FaceController);
+    TestTrue(TEXT("Replay preserves the current jump hold"), Scene.Move->bSustainJump);
     TestEqual(TEXT("Current gait speed is restored"), Scene.Move->MaxWalkSpeed, AHorseRunner::GaitSpeed(EHorseGait::Gallop));
     return true;
 }
@@ -132,6 +134,7 @@ bool FRidingSpinMove::RunTest(const FString&)
 {
     FRidingWorld Scene;
     auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
+    Scene.Move->bSustainJump = true;
     const uint8 Request = Scene.Move->QueueSpinMove();
     const auto Saved = Data->AllocateNewMove();
     Saved->SetMoveFor(Scene.Horse, .04f, FVector::ForwardVector, *Data);
@@ -155,6 +158,7 @@ bool FRidingSpinMove::RunTest(const FString&)
     FRidingNetworkMove Read;
     TestTrue(TEXT("Spin movement deserializes"), Read.Serialize(*Scene.Move, Reader, nullptr, FCharacterNetworkMoveData::ENetworkMoveType::NewMove));
     TestEqual(TEXT("Spin identifier survives transmission"), Read.SpinRequest, Request);
+    TestEqual(TEXT("Jump hold survives transmission"), Read.bSustainJump, uint8(1));
     FRidingNetworkMove WithoutSpin = Payload;
     WithoutSpin.SpinRequest = 0;
     FBitWriter EmptyWriter(4096, true);
@@ -170,6 +174,53 @@ bool FRidingSpinMove::RunTest(const FString&)
     Idle->SetMoveFor(Scene.Horse, .01f, FVector::ForwardVector, *Data);
     Payload.ClientFillNetworkMoveData(*Idle.Get(), FCharacterNetworkMoveData::ENetworkMoveType::NewMove);
     TestEqual(TEXT("Redundant requests expire"), Payload.SpinRequest, uint8(0));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingJumpHeight, "HorseGame.RideNaqeeb.JumpHeight", RidingFlags)
+bool FRidingJumpHeight::RunTest(const FString&)
+{
+    auto Apex = [](int32 Rate, bool Held)
+    {
+        FRidingWorld Scene;
+        const double Ground = Scene.Horse->GetActorLocation().Z;
+        Scene.Horse->Jump();
+        Scene.Move->bSustainJump = Held;
+        double Top = Ground;
+        for (int32 Frame = 0; Frame < Rate; ++Frame)
+        {
+            Scene.Move->TickComponent(1.f / Rate, LEVELTICK_All, &Scene.Move->PrimaryComponentTick);
+            Scene.Horse->StopJumping();
+            Top = FMath::Max(Top, Scene.Horse->GetActorLocation().Z);
+        }
+        return Top - Ground;
+    };
+    const double ReferenceTap = Apex(240, false);
+    const double ReferenceHold = Apex(240, true);
+    AddInfo(FString::Printf(TEXT("Jump apex: tap %.2f cm, hold %.2f cm"), ReferenceTap, ReferenceHold));
+    TestTrue(TEXT("A tap keeps the ordinary jump"), ReferenceTap > 85 && ReferenceTap < 95);
+    TestTrue(TEXT("Holding adds a modest controllable rise"), ReferenceHold > ReferenceTap + 15 && ReferenceHold < ReferenceTap + 35);
+    for (const int32 Rate : {30, 60, 120})
+    {
+        TestEqual(TEXT("Tap apex is consistent across frame rates"), Apex(Rate, false), ReferenceTap, 1.0);
+        TestEqual(TEXT("Held apex is consistent across frame rates"), Apex(Rate, true), ReferenceHold, 1.0);
+    }
+    auto Launch = [](bool Held)
+    {
+        FRidingWorld Scene;
+        Scene.Move->SetMovementMode(MOVE_Falling);
+        Scene.Move->Velocity.Z = 300;
+        Scene.Move->bSustainJump = Held;
+        const double Start = Scene.Horse->GetActorLocation().Z;
+        double Top = Start;
+        for (int32 Frame = 0; Frame < 60; ++Frame)
+        {
+            Scene.Move->TickComponent(1.f / 60, LEVELTICK_All, &Scene.Move->PrimaryComponentTick);
+            Top = FMath::Max(Top, Scene.Horse->GetActorLocation().Z);
+        }
+        return Top - Start;
+    };
+    TestEqual(TEXT("Holding jump cannot extend an unrelated launch"), Launch(true), Launch(false), .1);
     return true;
 }
 

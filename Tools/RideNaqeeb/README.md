@@ -9,19 +9,27 @@ A Space press shortly before landing is queued for up to 0.15 seconds. Opening
 the menu or disabling movement input cancels the queued press. A fresh press is
 required after controls return.
 
+Holding Space or the controller's bottom button after an accepted jump adds a
+small amount of height; a quick tap keeps the original arc. Releasing ends the
+extra lift for that jump. Holds do not extend unrelated upward launches. The
+double-tap spin remains a separate, higher jump.
+
 The server checks its own movement history. The rider repeats a late jump input
 or buffered-landing jump input briefly across predicted moves to reduce the
 chance that a lost movement packet or a small difference in landing time
 erases it. Spin requests travel with packed movement and are checked against
 the server's simulated takeoff time. Unacknowledged spin moves are repeated,
-and a request can trigger only one boost. The packed data adds one bit to each
-movement and one byte to moves carrying a spin request.
+and a request can trigger only one boost. The packed data adds two bits to each
+movement and one byte to moves carrying a spin request. The hold bit is replayed
+with its move, while the server checks that the horse actually jumped.
 
 This movement protocol requires matching builds and packed Unreal movement RPCs.
 The project network version rejects clients using the earlier movement format.
 
 ```sh
 ./Tools/verify.sh --slice HorseGame.RideNaqeeb --probe "CoyoteProbe" --probe "SpinJump SpinJumpProbe" --no-perf
+./Tools/verify.sh --slice HorseGame.RideNaqeeb.JumpHeight --probe "JumpHeightProbe" --probe "--listen JumpHeightProbe" --no-perf
+PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=5" ./Tools/verify.sh --slice HorseGame.RideNaqeeb.JumpHeight --probe "JumpHeightProbe" --probe "JumpBufferProbe" --no-perf
 ./Tools/verify.sh --slice HorseGame.RideNaqeeb.LandingWindow --probe "JumpBufferProbe" --probe "--listen JumpBufferProbe" --no-perf
 PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=5" ./Tools/verify.sh --slice HorseGame.RideNaqeeb.LandingWindow --probe "JumpBufferProbe" --no-perf
 PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=1" ./Tools/verify.sh --slice HorseGame.RideNaqeeb.CoyoteJump --probe "CoyoteProbe" --no-perf
@@ -29,6 +37,14 @@ PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=5" ./Tools/verify.sh --slice HorseG
 PROBE_FPS=30 EXTRA_ARGS="-PktLag=80 -PktLoss=5 -CoyoteCorrections" ./Tools/verify.sh --slice HorseGame.RideNaqeeb.SpinMove --probe "CoyoteProbe" --no-perf
 python3 Tools/RideNaqeeb/protocol-check.py
 ```
+
+For an optional gameplay-camera image, run:
+
+```sh
+FEATURES=JumpHeightProbe CLIENT_ARGS=-JumpHeightView ./Tools/perf-check.sh
+```
+
+Screenshot readback can hitch; measure performance separately without `-JumpHeightView`.
 
 The ledge probe checks that each rider can jump after leaving the platform, the
 other rider sees the jump and spin, an expired input causes no server jump and
