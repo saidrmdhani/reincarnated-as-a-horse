@@ -344,21 +344,22 @@ void UHorseGazeMouseProbe::Drive(AHorseRunner& Self, float DeltaTime)
     auto MouseX = [&](float Units) { PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseX, IE_Axis, Units, 1)); };
 
     // Look right with the real button and mouse: three sweeps of 200 pixels, past the end of the arc.
-    if (Edge(.5f))
+    // Wait until the Trail Menu has finished letting the rider into the arena; it flushes held keys.
+    if (Edge(1.5f))
         Key(EKeys::RightMouseButton, IE_Pressed);
-    if (Edge(.7f) || Edge(.9f) || Edge(1.1f))
+    if (Edge(1.7f) || Edge(1.9f) || Edge(2.1f))
         MouseX(200);
-    if (Clock >= .5f && Clock < 2.5f)
+    if (Clock >= 1.5f && Clock < 3.5f)
     {
         MostAccepted = FMath::Max(MostAccepted, float(Gaze->Accepted().yaw));
         LookingDrift = FMath::Max(LookingDrift, HorseGazeDrift(StartYaw, Self.GetActorRotation().Yaw));
     }
-    if (Edge(2.5f))
+    if (Edge(3.5f))
         Key(EKeys::RightMouseButton, IE_Released);
     // Released: the same mouse movement steers again.
-    if (Edge(3.5f))
+    if (Edge(4.5f))
         MouseX(250);
-    if (!Edge(5.f))
+    if (!Edge(6.f))
         return;
     const float Turned = HorseGazeDrift(StartYaw, Self.GetActorRotation().Yaw);
     const FString Seen = FString::Printf(TEXT("server look %.0f, turn while looking %.1f, look after release %s, turn after release %.1f"),
@@ -397,6 +398,6 @@ void UHorseGazeMouseProbe::Watch(AHorseRunner& Peer, float DeltaTime)
         else
             Fail(Seen);
     }
-    else if (Elapsed > 10)
+    else if (Elapsed > 12)
         Fail(TEXT("incomplete: ") + Seen);
 }
