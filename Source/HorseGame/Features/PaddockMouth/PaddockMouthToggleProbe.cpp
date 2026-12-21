@@ -25,6 +25,8 @@ void UPaddockMouthToggleProbeFeature::HorseReady(AHorseRunner& Horse)
     {
         Toy->Kind = EPaddockToy::Bale;
         Toy->FinishSpawning(Home);
+        if (auto* Probe = Horse.FindComponentByClass<UPaddockMouthToggleProbe>())
+            Probe->SetFixture(Toy);
     }
 }
 
@@ -54,7 +56,21 @@ void UPaddockMouthToggleProbe::ServerSample_Implementation(uint8 Check)
     const bool Held = Grip->Held() != nullptr;
     const bool Expected = Check == 1 || Check == 3;
     if (Held == Expected)
+    {
+        // The spring can send the released bale rolling out of reach. Restore
+        // this fixture only after the server confirms that nobody holds it.
+        if (Check == 2)
+        {
+            if (!IsValid(Fixture) || Fixture->Holder(0))
+                return;
+            Fixture->ResetToy();
+        }
         Samples |= uint8(1u << Check);
+    }
+    else
+        UE_LOG(LogTemp, Warning, TEXT("Mouth probe sample %d: held %d expected %d; rider %s, fixture %s"),
+               int(Check), int(Held), int(Expected), *GetOwner()->GetActorLocation().ToString(),
+               IsValid(Fixture) ? *Fixture->GetActorLocation().ToString() : TEXT("missing"));
     GetOwner()->ForceNetUpdate();
 }
 

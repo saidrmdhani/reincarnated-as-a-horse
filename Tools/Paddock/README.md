@@ -111,7 +111,9 @@ runs the four-player scenario with remapped keyboard events.
 This focused probe gives each rider a reachable bale, verifies the server sees
 the first grip before the second tap and verifies that the second tap occurs
 before the delayed client receives the grip. It also checks simultaneous
-release and bite, re-gripping, and peer visibility on dedicated and listen hosts:
+release and bite, re-gripping, and peer visibility on dedicated and listen hosts.
+After the first release, the probe returns the unheld test bale to its start so
+its physics momentum cannot move it out of reach before the re-grip check:
 
 ```sh
 PROBE_FPS=60 EXTRA_ARGS="-PktLag=150" ./Tools/verify.sh --slice HorseGame.Paddock.Mouth --probe 'PaddockMouth PaddockMouthToggleProbe' --probe '--listen PaddockMouth PaddockMouthToggleProbe' --no-perf
