@@ -468,6 +468,61 @@ bool FRidingRejectedDirectJumpCorrection::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingHeldDirectJumpCorrection, "HorseGame.RideNaqeeb.HeldDirectJumpCorrection", RidingFlags)
+bool FRidingHeldDirectJumpCorrection::RunTest(const FString&)
+{
+    FRidingWorld Scene;
+    Scene.Move->Activate(true);
+    const FVector Ground = Scene.Horse->GetActorLocation();
+    const uint8 Walking = Scene.Move->PackNetworkMovementMode();
+    auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
+
+    // Existing direct callers may keep calling Jump() on consecutive frames
+    // while holding an input. The second call below represents that same held
+    // input; UE clears bPressedJump after each frame. One-shot callers can
+    // issue the same API sequence intending a new action, so movement alone
+    // cannot distinguish the two interpretations without an explicit contract.
+    ACharacter* Character = Scene.Horse;
+    Character->Jump();
+    Character->CheckJumpInput(.01f);
+    if (!TestTrue(TEXT("The held input really initiated the original takeoff"),
+                  Scene.Move->IsFalling() && Scene.Move->Velocity.Z > 0))
+        return false;
+    const auto Initial = Data->AllocateNewMove();
+    Initial->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    Initial->TimeStamp = 1.f;
+    Character->ClearJumpInput(.01f);
+    if (!TestFalse(TEXT("The engine cleared the input bit between held frames"), Character->bPressedJump))
+        return false;
+    Character->Jump();
+    Character->CheckJumpInput(.01f);
+    if (!TestTrue(TEXT("The next held call did not start a second local takeoff"),
+                  Scene.Move->IsFalling() && !Character->bWasJumping && Character->JumpCurrentCount == 1))
+        return false;
+    const auto Held = Data->AllocateNewMove();
+    Held->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
+    Held->TimeStamp = 2.f;
+    if (!TestTrue(TEXT("The unacknowledged held move carries the jump bit"),
+                  !!(Held->GetCompressedFlags() & FSavedMove_Character::FLAG_JumpPressed)))
+        return false;
+    Data->SavedMoves.Add(Initial);
+    Data->SavedMoves.Add(Held);
+    Character->StopJumping();
+
+    Scene.Move->ClientAdjustPosition_Implementation(1.f, Ground, FVector::ZeroVector,
+        static_cast<FMovementBaseInterfaceData*>(nullptr), NAME_None, false, false,
+        Walking, TOptional<FRotator>());
+    if (!TestTrue(TEXT("The real early-landing correction retained the held move"),
+                  Scene.Move->IsMovingOnGround() && Data->bUpdatePosition &&
+                  Data->SavedMoves.Num() == 1 && Data->SavedMoves[0] == Held))
+        return false;
+    if (!TestTrue(TEXT("The held move was actually replayed"), Scene.Move->ClientUpdatePositionAfterServerUpdate()))
+        return false;
+    TestTrue(TEXT("A held direct input cannot replay as a second takeoff"),
+             Scene.Move->IsMovingOnGround() && Scene.Horse->GetActorLocation().Z <= Ground.Z + .1);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRidingGround, "HorseGame.RideNaqeeb.Ground", RidingFlags)
 bool FRidingGround::RunTest(const FString&)
 {
