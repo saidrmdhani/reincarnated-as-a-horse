@@ -266,4 +266,11 @@ bool Now(const UWorld* World, FNow& Out)
     Out.WindStrength = Out.Air.Wind;
     return true;
 }
+
+void SetSkyInputs(const UWorld* World, const FSkyInputs& Inputs)
+{
+    if (const auto* Settings = World ? World->GetWorldSettings() : nullptr)
+        if (auto* Director = Settings->FindComponentByClass<UClimateDirector>())
+            Director->Inputs = Inputs;
+}
 } // namespace Weather

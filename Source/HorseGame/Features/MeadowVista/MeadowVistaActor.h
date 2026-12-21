@@ -43,7 +43,14 @@ public:
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
 
+    // Replaces the afternoon preset this light applies to the sun, for a feature that feeds the
+    // #69 inputs from its own sky (LocalSky), and applies it to the sun at once if there is one
+    // yet. Without a call nothing changes.
+    void SetPreset(const vista::Light& Light);
+    const vista::Light& GetPreset() const { return Preset; }
+
 private:
+    mutable TWeakObjectPtr<UDirectionalLightComponent> Applied; // The sun the preset was last applied to.
     void Apply(UDirectionalLightComponent& Sun) const;
     vista::Light Preset;
     float Waited = 0;

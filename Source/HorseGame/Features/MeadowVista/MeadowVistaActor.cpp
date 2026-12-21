@@ -205,6 +205,7 @@ void AMeadowLight::BeginPlay()
 
 void AMeadowLight::Apply(UDirectionalLightComponent& Sun) const
 {
+    Applied = &Sun;
     Sun.SetMobility(EComponentMobility::Movable);
     Sun.SetWorldRotation(FRotator(Preset.sunPitch, Preset.sunYaw, 0));
     Sun.SetIntensity(float(Preset.lux));
@@ -266,6 +267,13 @@ void AMeadowLight::Tick(float DeltaSeconds)
     // The sun is fixed for the session; keep checking only while the game state may still arrive.
     if (Waited > 10)
         SetActorTickEnabled(false);
+}
+
+void AMeadowLight::SetPreset(const vista::Light& Light)
+{
+    Preset = Light;
+    if (UDirectionalLightComponent* Sun = Applied.Get())
+        Apply(*Sun);
 }
 
 void AMeadowLight::RecaptureSky()
