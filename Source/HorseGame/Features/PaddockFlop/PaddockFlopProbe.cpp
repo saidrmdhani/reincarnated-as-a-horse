@@ -3,6 +3,19 @@
 #include "Features/PaddockMouth/PaddockMouth.h"
 #include "EngineUtils.h"
 #include "Pasture.h"
+#include "Net/UnrealNetwork.h"
+
+void UPaddockFlopProbe::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(UPaddockFlopProbe, bSawOffers);
+}
+
+void UPaddockFlopProbe::ServerSawOffers_Implementation()
+{
+    bSawOffers = true;
+    GetOwner()->ForceNetUpdate();
+}
 
 void UPaddockFlopProbe::Drive(AHorseRunner& Self, float DeltaTime)
 {
@@ -13,10 +26,14 @@ void UPaddockFlopProbe::Drive(AHorseRunner& Self, float DeltaTime)
     auto* Body = Self.FindComponentByClass<UPaddockFlop>();
     auto* Mouth = Self.FindComponentByClass<UPaddockMouth>();
     UPaddockFlop* Friend = nullptr;
+    UPaddockFlopProbe* FriendProbe = nullptr;
     for (TActorIterator<AHorseRunner> It(GetWorld()); It; ++It)
         if (*It != &Self)
+        {
             Friend = It->FindComponentByClass<UPaddockFlop>();
-    if (!Body || !Mouth || !Friend)
+            FriendProbe = It->FindComponentByClass<UPaddockFlopProbe>();
+        }
+    if (!Body || !Mouth || !Friend || !FriendProbe)
         return;
     const auto Advance = [this] { ++Phase; Since = Elapsed; };
     const float Age = Elapsed - Since;
@@ -30,7 +47,12 @@ void UPaddockFlopProbe::Drive(AHorseRunner& Self, float DeltaTime)
         }
         break;
     case 1:
-        if (Age > .7f && Body->IsOffered() && Friend->IsOffered())
+        if (!bOfferAckSent && Body->IsOffered() && Friend->IsOffered())
+        {
+            bOfferAckSent = true;
+            ServerSawOffers();
+        }
+        if (Age > .7f && bSawOffers && FriendProbe->bSawOffers)
             Advance();
         break;
     case 2:
