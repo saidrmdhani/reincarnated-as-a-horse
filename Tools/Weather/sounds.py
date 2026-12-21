@@ -1,227 +1,121 @@
-"""Synthesize the Weather slice's sounds as 16-bit mono WAV files in build/Weather/Sounds.
-
-python3 Tools/Weather/sounds.py
-
-Everything is generated from filtered noise and tuned resonators, seeded, so the set rebuilds
-identically. Hoofbeats: three takes for each surface. Beds: seamless loops of wind, rain and creek,
-and one roll of thunder.
-"""
-
-import math
-import random
-import struct
-import wave
-import zlib
+"""Rebuild the valley samples with uv run --with scipy Tools/Weather/sounds.py."""
 from pathlib import Path
+import zlib
+
+import numpy as np
+from scipy.io import wavfile
+from scipy.signal import butter, sosfilt
 
 RATE = 44100
-OUT = Path(__file__).resolve().parents[2] / "build" / "Weather" / "Sounds"
-OUT.mkdir(parents=True, exist_ok=True)
+OUT = Path(__file__).resolve().parents[2] / "build/Weather/Sounds"
 
 
-def save(name, samples, peak=0.5):
-    top = max(1e-6, max(abs(s) for s in samples))
-    gain = peak / top
-    with wave.open(str(OUT / (name + ".wav")), "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(RATE)
-        w.writeframes(b"".join(struct.pack("<h", int(max(-1, min(1, s * gain)) * 32767)) for s in samples))
+def noise(rng, n, low, high):
+    bands = butter(2, [low, high], btype="bandpass", fs=RATE, output="sos")
+    x = sosfilt(bands, rng.standard_normal(n + 4096))[4096:]
+    return x / x.std()
 
 
-class Filter:
-    """Chamberlin state-variable filter."""
-
-    def __init__(self, cutoff, q=0.7):
-        self.low = self.band = 0.0
-        self.set(cutoff, q)
-
-    def set(self, cutoff, q=None):
-        self.f = 2 * math.sin(math.pi * min(cutoff, RATE / 6) / RATE)
-        if q is not None:
-            self.q = 1 / q
-
-    def __call__(self, x):
-        self.low += self.f * self.band
-        high = x - self.low - self.q * self.band
-        self.band += self.f * high
-        return self.low, self.band, high
+def scatter(rng, x, count, span, band, decay, gain):
+    """Individual strikes of grains, blades, spray or drops on a resonant surface."""
+    for _ in range(count):
+        start = int(RATE * rng.uniform(*span))
+        tail = rng.uniform(.5, 1.6) * decay
+        part = x[start:start + int(7 * tail * RATE)]
+        t = np.arange(len(part)) / RATE
+        f = rng.uniform(*band)
+        pulse = np.sin(2 * np.pi * f * t * (1 + .035 * t / tail))
+        part += gain * rng.uniform(.15, 1) * pulse * np.exp(-t / tail)
 
 
-def env(t, attack, decay):
-    return (t / attack if t < attack else math.exp(-(t - attack) / decay))
+# Weight, hoof wall resonance, scuff band, scuff decay, debris density.
+GROUND = {
+    "Grass": (.86, 410, (460, 3100), .044, 65),
+    "Trail": (1., 560, (680, 3900), .029, 110),
+    "Wood": (.88, 720, (280, 1950), .026, 9),
+    "Stone": (.75, 980, (1100, 5400), .019, 22),
+    "Water": (.58, 360, (550, 4900), .081, 290),
+    "Snow": (.71, 290, (810, 2650), .061, 220),
+}
 
 
-def resonator(freqs, n, rnd):
-    """Struck modes: (frequency, decay seconds, gain)."""
-    out = [0.0] * n
-    for f, d, g in freqs:
-        f *= rnd.uniform(0.96, 1.04)
-        ph = rnd.random() * 6.28
-        for i in range(n):
-            t = i / RATE
-            out[i] += g * math.sin(2 * math.pi * f * t + ph) * math.exp(-t / d)
-    return out
+def hoof(rng, surface):
+    weight, cavity, band, decay, grains = GROUND[surface]
+    t = np.arange(RATE // 2) / RATE
+    x = np.zeros_like(t)
+    hard = surface in ("Wood", "Stone")
+    # Heel and toe close a few milliseconds apart. Short, noisy resonances
+    # keep the hoof hollow without leaving a pitched note between strides.
+    for start, force in [(0, .78), (rng.uniform(.009, .024), 1.)]:
+        age = np.maximum(0, t - start)
+        strike = force * (1 - np.exp(-age / .0009))
+        x += strike * weight * noise(rng, len(t), 76, 215) * np.exp(-age / .026)
+        f = cavity * rng.uniform(.83, 1.17)
+        x += strike * (.88 if hard else .49) * noise(rng, len(t), f*.78, f*1.25) * np.exp(-age/.012)
+        if hard:
+            for mode, ring in ([(195, .058), (435, .035)] if surface == "Wood"
+                               else [(1390, .011), (2670, .007)]):
+                x += .68 * strike * np.sin(2*np.pi*mode*age*rng.uniform(.95, 1.05)) * np.exp(-age/ring)
+    scuff = noise(rng, len(t), *band)
+    x += (.54 if surface == "Water" else .27) * scuff * (1-np.exp(-t/.009)) * np.exp(-t/decay)
+    scatter(rng, x, grains, (.004, decay*3), band, .0028, .19)
+    if surface == "Water":
+        scatter(rng, x, 42, (.03, .26), (360, 1500), .007, .28)
+    return np.tanh(x * .59)
 
 
-def hoof(surface, take):
-    rnd = random.Random(zlib.crc32(("%s%d" % (surface, take)).encode()))
-    n = int(RATE * 0.45)
-    out = [0.0] * n
-    # The weight of the horse: a short low thump that falls in pitch.
-    body = {"grass": 0.6, "trail": 0.9, "wood": 0.7, "stone": 0.8, "water": 0.35, "snow": 0.45}[surface]
-    f0 = rnd.uniform(95, 125)
-    ph = 0
-    for i in range(int(RATE * 0.12)):
-        t = i / RATE
-        ph += 2 * math.pi * f0 * (1 - 0.45 * min(1, t / 0.06)) / RATE
-        out[i] += body * math.sin(ph) * env(t, 0.002, 0.03)
-    lp = Filter(rnd.uniform(700, 1100))
-    bp = Filter(3000, 1.2)
-    if surface in ("grass", "trail"):
-        # Soft ground: a muffled scuff; the trail adds grit and small stones.
-        grit = surface == "trail"
-        for i in range(int(RATE * 0.16)):
-            t = i / RATE
-            x = rnd.uniform(-1, 1)
-            low, _, _ = lp(x)
-            out[i] += low * 0.8 * env(t, 0.003, 0.035 if grit else 0.05)
-            if grit:
-                _, band, _ = bp(x)
-                out[i] += band * 0.35 * env(t, 0.004, 0.05) * (1 if rnd.random() > 0.3 else 0.2)
-    elif surface == "wood":
-        # Hollow boards: a click and three plank modes that ring a little.
-        modes = resonator([(rnd.uniform(170, 200), 0.11, 0.9), (rnd.uniform(390, 450), 0.07, 0.6),
-                           (rnd.uniform(720, 820), 0.045, 0.4), (1650, 0.02, 0.25)], int(RATE * 0.35), rnd)
-        for i, m in enumerate(modes):
-            out[i] += m * 0.8
-        for i in range(int(RATE * 0.01)):
-            out[i] += rnd.uniform(-1, 1) * 0.7 * (1 - i / (RATE * 0.01))
-    elif surface == "stone":
-        modes = resonator([(rnd.uniform(1700, 2100), 0.03, 0.7), (rnd.uniform(3100, 3600), 0.018, 0.5),
-                           (rnd.uniform(5200, 6000), 0.01, 0.3)], int(RATE * 0.15), rnd)
-        for i, m in enumerate(modes):
-            out[i] += m * 0.6
-    elif surface == "water":
-        # Sharp splash, then bubbles rising in pitch.
-        hp = Filter(1500, 0.8)
-        for i in range(int(RATE * 0.3)):
-            t = i / RATE
-            _, band, high = hp(rnd.uniform(-1, 1))
-            out[i] += (band * 0.6 + high * 0.4) * env(t, 0.004, 0.07)
-        for _ in range(rnd.randint(4, 8)):
-            start = int(RATE * rnd.uniform(0.02, 0.2))
-            f = rnd.uniform(500, 1300)
-            d = rnd.uniform(0.02, 0.05)
-            ph = 0
-            for i in range(int(RATE * d * 4)):
-                t = i / RATE
-                ph += 2 * math.pi * f * (1 + t * 9) / RATE
-                if start + i < n:
-                    out[start + i] += 0.35 * math.sin(ph) * math.exp(-t / d)
-    elif surface == "snow":
-        # Packing snow: a muffled crunch of many tiny grains.
-        lp2 = Filter(2200, 0.6)
-        for i in range(int(RATE * 0.18)):
-            t = i / RATE
-            grain = rnd.uniform(-1, 1) if rnd.random() < 0.18 else 0
-            low, _, _ = lp2(grain)
-            out[i] += low * 2.2 * env(t, 0.01, 0.07)
-    return out
+def bed(rng, name, seconds):
+    # Generate an extra two seconds for a constant-power join.
+    n = RATE * (seconds + 2)
+    t = np.arange(n) / RATE
+    def layer(low, high):
+        return noise(rng, n, low, high)
+
+    def drift(speed):
+        return .5 + .5 * np.tanh(layer(speed, speed * 3))
+
+    if name == "Wind":
+        gust = drift(.11)
+        x = .38 * layer(85, 290) + (.19 + .47*gust) * layer(220, 740)
+        x += (.05 + .26*gust) * drift(.63) * layer(980, 4300)
+    elif name == "Rain":
+        x = .42*layer(220, 880) + .31*layer(840, 2900) + .16*layer(3200, 7700)
+        scatter(rng, x, 135*seconds, (0, seconds+2), (630, 3550), .004, 1.65)
+        scatter(rng, x, 18*seconds, (0, seconds+2), (240, 760), .009, 1.3)
+    else:
+        x = .34*layer(125, 485) + (.24+.23*drift(.41))*layer(510, 1800)
+        x += (.11+.13*drift(.79))*layer(2000, 6200)
+        scatter(rng, x, 115*seconds, (0, seconds+2), (390, 1950), .008, 1.55)
+    fade = np.linspace(0, np.pi/2, 2*RATE)
+    x[:len(fade)] = x[:len(fade)]*np.sin(fade) + x[-len(fade):]*np.cos(fade)
+    return x[:-len(fade)]
 
 
-def loop(name, seconds, make, peak):
-    n = int(RATE * seconds)
-    fade = int(RATE * 1.0)
-    data = make(n + fade)
-    # Crossfade the tail into the head so the loop has no seam.
-    for i in range(fade):
-        a = i / fade
-        data[i] = data[i] * a + data[n + i] * (1 - a)
-    save(name, data[:n], peak)
+def thunder(rng):
+    t = np.arange(9*RATE) / RATE
+    x = np.zeros_like(t)
+    # A distant report followed by progressively darker returns off the ridges.
+    for start, level, high, decay in [(0, 1, 1250, .11), (.07, .93, 340, .45),
+                                      (.34, .75, 165, .88), (1.12, .48, 121, 1.4),
+                                      (2.36, .33, 97, 1.6), (3.84, .15, 84, 1.35)]:
+        age = np.maximum(0, t-start)
+        x += level * noise(rng, len(t), 34, high) * (1-np.exp(-age/(.12*decay))) * np.exp(-age/decay)
+    return x
 
 
-def wind(n):
-    rnd = random.Random(7)
-    f = Filter(300, 1.5)
-    out, brown = [], 0.0
-    for i in range(n):
-        t = i / RATE
-        brown = brown * 0.995 + rnd.uniform(-1, 1) * 0.1
-        gust = 0.55 + 0.45 * math.sin(t * 0.7) * math.sin(t * 0.23 + 1) + 0.15 * math.sin(t * 1.9)
-        f.set(220 + 380 * gust, 2.0)
-        _, band, _ = f(brown)
-        out.append(band * (0.3 + 0.7 * gust))
-    return out
+def save(name, x, peak, loop=False):
+    if not loop:
+        x[-2205:] *= np.linspace(1, 0, 2205)
+    pcm = np.rint(x * (32767 * peak / np.max(np.abs(x)))).astype(np.int16)
+    wavfile.write(OUT / (name + ".wav"), RATE, pcm)
 
 
-def rain(n):
-    rnd = random.Random(11)
-    hp = Filter(900, 0.7)
-    lp = Filter(6000, 0.7)
-    b = [0.0] * 3
-    out = []
-    drops = []
-    for i in range(n):
-        # Pink-ish noise for the hiss of distant rain.
-        w = rnd.uniform(-1, 1)
-        b[0] = 0.99765 * b[0] + w * 0.099
-        b[1] = 0.963 * b[1] + w * 0.2965
-        b[2] = 0.57 * b[2] + w * 1.0527
-        _, _, high = hp(b[0] + b[1] + b[2] + w * 0.18)
-        low, _, _ = lp(high)
-        s = low * 0.25
-        if rnd.random() < 260 / RATE:
-            drops.append([rnd.uniform(2500, 6000), 0.0, rnd.uniform(0.2, 0.7)])
-        for d in drops:
-            s += d[2] * math.sin(2 * math.pi * d[0] * d[1]) * math.exp(-d[1] / 0.004)
-            d[1] += 1 / RATE
-        drops = [d for d in drops if d[1] < 0.03]
-        out.append(s)
-    return out
-
-
-def creek(n):
-    rnd = random.Random(23)
-    f = Filter(500, 1.2)
-    out, bubbles = [], []
-    for i in range(n):
-        t = i / RATE
-        f.set(380 + 160 * math.sin(t * 1.3) + 90 * math.sin(t * 3.1), 1.4)
-        _, band, _ = f(rnd.uniform(-1, 1))
-        s = band * 0.35
-        if rnd.random() < 55 / RATE:
-            bubbles.append([rnd.uniform(350, 1100), 0.0, rnd.uniform(0.015, 0.05), 0.0, rnd.uniform(0.1, 0.35)])
-        for b in bubbles:
-            b[3] += 2 * math.pi * b[0] * (1 + b[1] * 12) / RATE
-            s += b[4] * math.sin(b[3]) * math.exp(-b[1] / b[2])
-            b[1] += 1 / RATE
-        bubbles = [b for b in bubbles if b[1] < b[2] * 5]
-        out.append(s)
-    return out
-
-
-def thunder():
-    rnd = random.Random(31)
-    n = int(RATE * 6)
-    lp = Filter(140, 0.8)
-    crack = Filter(1800, 0.7)
-    out, brown = [], 0.0
-    for i in range(n):
-        t = i / RATE
-        brown = brown * 0.997 + rnd.uniform(-1, 1) * 0.08
-        low, _, _ = lp(brown)
-        rumble = low * (1 - math.exp(-t / 0.15)) * math.exp(-t / 1.9) * (0.8 + 0.4 * math.sin(t * 3.3) * math.sin(t * 1.1))
-        _, band, _ = crack(rnd.uniform(-1, 1))
-        out.append(rumble * 3 + band * 0.25 * math.exp(-t / 0.12))
-    save("Thunder", out, 0.7)
-
-
-for surface in ["grass", "trail", "wood", "stone", "water", "snow"]:
-    for take in range(3):
-        save("Hoof_%s_%d" % (surface.capitalize(), take), hoof(surface, take), 0.6)
-loop("Wind", 12, wind, 0.45)
-loop("Rain", 8, rain, 0.45)
-loop("Creek", 10, creek, 0.45)
-thunder()
-print("SOUNDS", sorted(p.name for p in OUT.iterdir()))
+if __name__ == "__main__":
+    OUT.mkdir(parents=True, exist_ok=True)
+    for surface in GROUND:
+        for take in range(3):
+            name = f"Hoof_{surface}_{take}"
+            save(name, hoof(np.random.default_rng(zlib.crc32(name.encode())), surface), .39)
+    for name, seconds, peak in [("Wind", 29, .19), ("Rain", 23, .23), ("Creek", 19, .21)]:
+        save(name, bed(np.random.default_rng(seconds), name, seconds), peak, loop=True)
+    save("Thunder", thunder(np.random.default_rng(31)), .59)

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds and runs the offline neigh tests, then writes the placeholder calls as WAV files.
+# Builds and runs the offline neigh tests, then writes the calls as WAV files.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 mkdir -p build/neigh

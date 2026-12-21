@@ -130,6 +130,8 @@ static void voice()
     CHECK(top > int16_t(.8 * 32767));
     // Audible through the middle and silent at the ends.
     CHECK(rms(full, full.size() / 4, full.size() / 2) > .1);
+    CHECK(tap.front() == 0 && tap.back() == 0);
+    CHECK(whinny(1, 1, length(1), 13) != full);
     CHECK(std::abs(full.front()) < 2000 && std::abs(full.back()) < 2000);
     // Pitch: count upward zero crossings in the loud part of two calls a fifth apart.
     auto crossings = [](const std::vector<int16_t>& w) {

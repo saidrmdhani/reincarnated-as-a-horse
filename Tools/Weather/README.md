@@ -53,3 +53,10 @@ MAP=/Game/Features/PineValley/PineTrail SERVER_ARGS=-Weather=Storm ./Tools/perf-
 Join with `-PastureFeatures=PinePostcard -PineShots` for the art-review views (riding camera on the bridge, bridge from the bank, stream at water level, meadow, darkest pines, the valley from above, the cabin bend and toward the sun).
 
 The production record and the list of unfinished work live in [PRODUCTION.md](PRODUCTION.md).
+
+### Sound bank
+
+Run `uv run --with scipy Tools/Weather/sounds.py` to render the 22 mono WAVs under
+`build/Weather/Sounds` before running the Weather asset build. Each ground material
+has three takes. Wind, rain and creek have equal-power loop joins. Thunder and
+hoof impacts decay to silence. The horse voice previews live in `Tools/Neigh`.

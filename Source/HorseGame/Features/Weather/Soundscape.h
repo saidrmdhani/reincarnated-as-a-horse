@@ -48,5 +48,6 @@ private:
     FDelegateHandle Listening;
     float LastFlash = 0;
     float ThunderIn = -1;
+    int32 LastHoof = INDEX_NONE;
     FRandomStream Random{29};
 };

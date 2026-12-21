@@ -54,15 +54,22 @@ void USoundscape::Hoofbeat(const UHorseWeathering::FPlant& Plant)
     // Snow muffles soft ground; the bridge and the stream keep their own voices.
     if (Now.Ground.Snow > 0.3f && (Surface == Weather::ESurface::Grass || Surface == Weather::ESurface::Trail))
         Surface = Weather::ESurface::Snow;
-    USoundBase* Sound = Hooves[int32(Surface) * 3 + Random.RandRange(0, 2)];
+    const int32 First = int32(Surface) * 3;
+    // Skip the last sample without biasing the other two.
+    const bool bSameSurface = LastHoof >= First && LastHoof < First + 3;
+    int32 Index = First + Random.RandRange(0, bSameSurface ? 1 : 2);
+    if (bSameSurface && Index >= LastHoof)
+        ++Index;
+    LastHoof = Index;
+    USoundBase* Sound = Hooves[Index];
     if (!Sound)
         return;
     const float Pace = FMath::Clamp(Plant.Speed / 900.f, 0.f, 1.f);
     // Wet ground is softer and duller; a landing hits harder.
-    float Volume = (0.3f + 0.7f * Pace) * (Plant.bHeavy ? 1.5f : 1.f);
+    float Volume = (0.44f + 0.42f * Pace) * (Plant.bHeavy ? 1.22f : 1.f) * Random.FRandRange(.89f, 1.f);
     if (Surface == Weather::ESurface::Trail || Surface == Weather::ESurface::Grass)
         Volume *= 1 - 0.3f * Now.Ground.Wet;
-    const float Pitch = Random.FRandRange(0.93f, 1.07f) * (Plant.bHeavy ? 0.9f : 1.f);
+    const float Pitch = Random.FRandRange(0.96f, 1.04f) * (Plant.bHeavy ? 0.9f : 1.f);
     UGameplayStatics::PlaySoundAtLocation(GetWorld(), Sound, Plant.Hoof, Volume, Pitch, 0, Near);
 }
 

@@ -1,11 +1,5 @@
 #pragma once
-// Neigh: a placeholder whinny and an indrawn breath, synthesised as 16-bit mono PCM. Plain C++20
-// with no Unreal types. Tools/Neigh/tests.cpp checks the levels and Tools/Neigh/main.cpp writes
-// WAV files to listen to. A recorded or designed horse call should replace this (see README).
-//
-// The call is a few harmonics through two broad formants. Its pitch jumps up, then falls through
-// a trill that quickens towards the end, which is what makes a whinny read as one. The head pose
-// shakes at the same trill rate, so a witness can see the rhythm with the sound off.
+// Shared horse voice. Tools/Neigh/build.sh renders the calls offline.
 #include "Features/Neigh/Call.h"
 #include <array>
 #include <cmath>
@@ -19,15 +13,6 @@ inline constexpr double kPeak = .89; // -1 dBFS
 
 // The trill rate at a point of a call, from 0 to 1. Shared by the voice and the head shake.
 inline double trillHz(double u) { return 8.5 + 4 * std::clamp(u, 0., 1.); }
-
-// Pitch of the call relative to its base, from 0 to 1 through it.
-inline double contour(double u)
-{
-    u = std::clamp(u, 0., 1.);
-    if (u < .12)
-        return .85 + .4 * u / .12;
-    return 1.25 - .7 * std::pow((u - .12) / .88, 1.3);
-}
 
 namespace detail
 {
@@ -46,26 +31,6 @@ inline float sine(uint32_t phase)
 }
 
 inline uint32_t turns(double hz) { return uint32_t(int64_t(hz / kSampleRate * 4294967296.)); }
-
-inline double formantExact(double hz)
-{
-    const double a = (hz - 1000) / 500, b = (hz - 2400) / 700;
-    return .35 + std::exp(-a * a) + .6 * std::exp(-b * b);
-}
-
-// The formant curve sampled every 12 Hz up to the Nyquist limit.
-inline double formant(double hz)
-{
-    static const std::array<float, 1024> table = [] {
-        std::array<float, 1024> t{};
-        for (size_t i = 0; i < t.size(); ++i)
-            t[i] = float(formantExact(double(i) * 12));
-        return t;
-    }();
-    const double f = std::clamp(hz / 12, 0., double(table.size() - 2));
-    const size_t i = size_t(f);
-    return table[i] + (table[i + 1] - table[i]) * (f - double(i));
-}
 
 struct Noise
 {
@@ -98,40 +63,34 @@ inline std::vector<int16_t> normalise(const std::vector<double>& wave, double pe
 inline std::vector<int16_t> whinny(double s, double pitch, double seconds, uint32_t seed = 7)
 {
     const int count = std::max(1, int(seconds * kSampleRate));
-    const double base = (s <= 0 ? 520 : 600 + 60 * s) * pitch;
     std::vector<double> wave(size_t(count), 0.);
-    detail::Noise breath{seed};
-    uint32_t phase = 0, trill = 0;
-    double weight[8] = {};
-    for (int k = 1; k <= 7; ++k)
-        weight[k] = 1 / std::pow(double(k), 1.1);
-    double gain[8] = {};
-    double glide = base;
-    uint32_t trillStep = 0;
+    detail::Noise breath{seed}, jitter{seed ^ 0xb47du};
+    uint32_t throat = 0, whistle = 0, trill = 0;
+    double dark = 0;
+    const double lift = s > 0 ? .55 + .45 * s : 0;
     for (int n = 0; n < count; ++n)
     {
-        const double t = double(n) / kSampleRate, u = double(n) / count;
-        // The contour and formants move slowly, so update them every 32 samples (1.5 ms).
-        if (n % 32 == 0)
-        {
-            glide = base * contour(u);
-            trillStep = detail::turns(trillHz(u));
-            for (int k = 1; k <= 7; ++k)
-                gain[k] = glide * 1.15 * k < kSampleRate * .45 ? detail::formant(glide * k) * weight[k] : 0;
-        }
-        trill += trillStep;
-        const double wobble = detail::sine(trill);
-        const double depth = .025 + .1 * u * (.5 + s);
-        phase += detail::turns(glide * (1 + depth * wobble));
-        double v = 0;
-        for (int k = 1; k <= 7; ++k)
-            v += detail::sine(phase * uint32_t(k)) * gain[k];
-        // Fast onset, a trembling middle and a breathy tail.
-        const double attack = std::min(1., t / .03);
-        const double release = std::min(1., (1 - u) / .25);
-        const double tremble = 1 - .35 * u * (.5 + .5 * wobble);
-        const double air = breath.next(.35) * (.1 + .3 * u * u);
-        wave[size_t(n)] = (v * tremble + air * 3) * attack * release;
+        const double t = double(n) / kSampleRate, u = double(n) / std::max(1, count - 1);
+        const double arc = std::min(1., u * 5) * (1 - u);
+        const double rough = jitter.next(.012);
+        trill += detail::turns(trillHz(u) * (1 + .35 * rough));
+        const double flutter = detail::sine(trill);
+        const double pulse = .5 + .5 * flutter;
+        // A low, uneven nicker continues under the descending upper register.
+        const double base = 142 - 38 * u + (41 + 185 * lift) * arc;
+        throat += detail::turns(pitch * base * (1 + .29 * rough + .084 * flutter));
+        const double chest = detail::sine(throat) + .62 * detail::sine(throat * 2)
+                           + .43 * detail::sine(throat * 3) + .22 * detail::sine(throat * 5)
+                           + .11 * detail::sine(throat * 7);
+        whistle += detail::turns(pitch * (480 + 675 * arc - 152 * u)
+                                * (1 + .21 * rough + .09 * u * flutter));
+        const double cry = detail::sine(whistle) + .27 * detail::sine(whistle * 2);
+        const double hiss = breath.next(.42);
+        dark += .09 * (hiss - dark);
+        const double air = (hiss - dark) * (.42 + 1.25 * u * u);
+        const double open = std::min(1., t * 19) * std::min(1., (1 - u) * 3.3);
+        const double voiced = chest * (.37 + .59 * pulse) + cry * lift * arc * 1.26;
+        wave[size_t(n)] = open * (voiced * (1 - .57 * u) + air * (.45 + .55 * pulse));
     }
     return detail::normalise(wave, kPeak);
 }
@@ -141,14 +100,18 @@ inline std::vector<int16_t> inhale(double seconds, uint32_t seed = 11)
 {
     const int count = std::max(1, int(seconds * kSampleRate));
     std::vector<double> wave(size_t(count), 0.);
-    detail::Noise air{seed};
+    detail::Noise air{seed}, turbulence{seed + 1};
+    double low = 0;
     for (int n = 0; n < count; ++n)
     {
-        const double u = double(n) / count;
-        const double swell = std::min(1., u * 1.5) * std::min(1., (1 - u) / .1);
-        wave[size_t(n)] = air.next(.08 + .12 * u) * swell;
+        const double u = double(n) / std::max(1, count - 1);
+        const double swell = std::min(1., u * 4) * std::min(1., (1 - u) * 4);
+        const double rush = air.next(.13 + .22 * swell);
+        low += .084 * (rush - low);
+        const double flutter = detail::sine(detail::turns(14 * u + 5 * u * u));
+        wave[size_t(n)] = (rush - low) * swell * (.77 + .13 * flutter + turbulence.next(.005));
     }
-    return detail::normalise(wave, kPeak * .5);
+    return detail::normalise(wave, kPeak * .38);
 }
 
 // Root-mean-square level of a buffer, 0 to 1 of full scale.

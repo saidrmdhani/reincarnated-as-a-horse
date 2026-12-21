@@ -42,7 +42,7 @@ The call carries its strength, kind (solo, cut in or harmony), time, pitch and l
 | File | Owns |
 | --- | --- |
 | `Call.h` | Tap or hold, reach, rate limit, cut and harmony, and when a peer may voice a call |
-| `Voice.h` | The placeholder whinny and indrawn breath, synthesised as 16-bit PCM |
+| `Voice.h` | The low nicker, rising whinny and indrawn breath, synthesised as 16-bit PCM |
 | `Breath.h` | The low-poly puffs, wisps and ring |
 | `Pose.h` | Turns of Naqeeb's neck, head and ears, for the caller and for listeners |
 | `Neigh.cpp` | The replicated component on each horse, the N key, sound and visuals |
@@ -53,7 +53,6 @@ The server replicates each release once as `FNeighRelease`, with a serial number
 
 These need real assets or a later slice. Everything else is final for the prototype.
 
-- **Recorded calls.** `Voice.h` synthesises a whinny from a few harmonics and two formants. Replace it with recorded or designed calls: a soft nicker for the tap, a rising whinny for the held call, an indrawn breath and a snort for a cut. Keep the trill near 8.5–12.5 Hz, which the head shake follows, or derive the shake from the recording.
 - **A jaw.** Naqeeb's rig has no jaw bone, so the head lifts against the neck to open the muzzle. A `Jaw` bone under `Head` would let the mouth open properly. Issue #8 needs one for biting too.
 - **A mixer.** Calls play on the default sound class. Add a Voice or SFX class, a volume slider in the Trail Menu settings and captions for important calls.
 
