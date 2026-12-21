@@ -85,6 +85,7 @@ private:
     UFUNCTION()
     void MovementChanged(ACharacter* Character, EMovementMode Previous, uint8 PreviousCustomMode);
     friend class URideNaqeebFeature;
+    friend class FRideCameraTeleport;
     bool bMoving = false;
     int32 LastGait = -1;
 };

@@ -52,6 +52,14 @@ void URideNaqeebFeature::HorseReady(AHorseRunner& Horse)
     if (Rim)
         Mesh->SetOverlayMaterial(Rim);
     Mesh->RegisterComponent();
+    // Movement corrections and gameplay recovery can teleport by less than
+    // the distance-based cut threshold. Never carry camera lag through one.
+    Horse.GetRootComponent()->TransformUpdated.AddWeakLambda(Mesh,
+        [Mesh](USceneComponent*, EUpdateTransformFlags, ETeleportType Teleport)
+        {
+            if (Teleport != ETeleportType::None)
+                Mesh->Follow.Teleported = true;
+        });
     Horse.MovementModeChangedDelegate.AddDynamic(Mesh, &UNaqeebMesh::MovementChanged);
     Horse.GaitSelected.AddWeakLambda(Mesh, [Mesh](EHorseGait Gait)
     {
@@ -278,6 +286,7 @@ void UNaqeebMesh::PositionCamera(AHorseRunner& Horse, Riding::FFollow& State, fl
     else
         Boom->SetRelativeRotation(FRotator(-16, 28 + State.YawOffset, 0));
     const FQuat Rotation = Boom->GetComponentQuat();
+    State.UpdateLead(Horse.GetVelocity(), Rotation.GetForwardVector(), Delta, !Eyes && !Front);
     FVector Origin = Boom->GetComponentLocation() + Boom->TargetOffset;
     const FVector Pivot = Origin;
     const FVector Arm = -Rotation.GetForwardVector() * Boom->TargetArmLength;
@@ -286,7 +295,7 @@ void UNaqeebMesh::PositionCamera(AHorseRunner& Horse, Riding::FFollow& State, fl
     // At close zoom, lateral lag can push the horse out of frame.
     const float LagScale = Input.Mouse ? FMath::Clamp(Input.Distance / 570.f, .4f, 1.f) : 1.f;
     const FVector Ray = Eyes ? Horse.GetActorForwardVector() * 22 + FVector(0, 0, 134)
-                             : Arm + State.Offset * LagScale + FVector(0, 0, Dip);
+                             : Arm + (State.Offset + State.Lead) * LagScale + FVector(0, 0, Dip);
     if (!Eyes)
     {
         // When looking up, the backward arm points toward the ground. Raise

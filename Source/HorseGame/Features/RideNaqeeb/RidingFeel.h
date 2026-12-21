@@ -123,23 +123,28 @@ inline double FollowError(double Error, double Travel, double Rate, double Dt)
 struct FFollow
 {
     FVector Last = FVector::ZeroVector, Offset = FVector::ZeroVector;
+    FVector Lead = FVector::ZeroVector;
     double LastYaw = 0, YawOffset = 0;
     FVector LastTravel = FVector::ZeroVector;
     double LastTurn = 0;
     bool Ready = false;
+    bool Teleported = false, AllowLead = false;
     float Reach = 1, CameraLift = 0;
 
     bool Step(FVector At, double Yaw, float Dt, bool Reduced)
     {
         const FVector Travel = At - Last;
         const double Turn = FMath::FindDeltaAngleDegrees(LastYaw, Yaw);
-        const bool Cut = !Ready || (Travel.IsNearlyZero() && FMath::Abs(Turn) > 90) || Travel.Size() > 100 + 1100 * Dt || FMath::Abs(Turn) > 15 + 280 * Dt;
+        const bool Cut = Teleported || !Ready || (Travel.IsNearlyZero() && FMath::Abs(Turn) > 90) || Travel.Size() > 100 + 1100 * Dt || FMath::Abs(Turn) > 15 + 280 * Dt;
+        Teleported = false;
+        AllowLead = !Cut && !Reduced;
         Ready = true;
         Last = At;
         LastYaw = Yaw;
         if (Cut || Reduced)
         {
             Offset = FVector::ZeroVector;
+            Lead = FVector::ZeroVector;
             YawOffset = 0;
             LastTravel = FVector::ZeroVector;
             if (Cut)
@@ -185,6 +190,25 @@ struct FFollow
             YawOffset = FollowError(YawOffset, Turn, 6, Dt);
         }
         return Cut;
+    }
+
+    void UpdateLead(FVector Velocity, FVector ViewForward, float Dt, bool Chase)
+    {
+        if (!AllowLead || !Chase)
+        {
+            Lead = FVector::ZeroVector;
+            return;
+        }
+        // Pan only across the image plane: moving along the view ray is a
+        // dolly, not a reveal of the projected direction of travel.
+        const FVector Forward = ViewForward.GetSafeNormal();
+        Velocity.Z = 0;
+        const double Speed = Velocity.Size();
+        const double Amount = FMath::Clamp((Speed - 120.) * (60. / 652.), 0., 60.);
+        FVector Desired = Velocity.GetSafeNormal() * Amount;
+        Desired -= Forward * FVector::DotProduct(Desired, Forward);
+        Lead -= Forward * FVector::DotProduct(Lead, Forward);
+        Lead = FMath::Lerp(Lead, Desired, 1. - FMath::Exp(-4. * FMath::Max(0.f, Dt)));
     }
 
     float Limit(float Safe, float Dt, float Approach = 1)

@@ -117,6 +117,64 @@ bool FRideCuts::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRideLookAhead, "HorseGame.RideNaqeeb.LookAhead", FeelFlags)
+bool FRideLookAhead::RunTest(const FString&)
+{
+    const float Dt = 1.f / 60;
+    for (double Pitch : {0., -16.})
+    {
+        const FQuat Rotation = FRotator(Pitch, 0, 0).Quaternion();
+        const FVector Forward = Rotation.GetForwardVector();
+        const FVector Right = Rotation.GetRightVector();
+        const FVector Up = Rotation.GetUpVector();
+        Riding::FFollow State;
+        State.Step(FVector::ZeroVector, 0, Dt, false);
+        State.Step(FVector(1, 0, 0), 0, Dt, false);
+        for (int I = 0; I < 180; ++I)
+            State.UpdateLead(FVector(772, 500, 0), Forward, Dt, true);
+        // Test perspective projection, not just the internal offset. The
+        // subject moves away from projected travel while depth stays fixed.
+        const FVector SubjectFromCamera = Forward * 570 - State.Lead;
+        const double Depth = FVector::DotProduct(SubjectFromCamera, Forward);
+        const double ScreenX = .5 + FVector::DotProduct(SubjectFromCamera, Right) / (2 * Depth);
+        const double ScreenY = .5 - FVector::DotProduct(SubjectFromCamera, Up) / (2 * Depth * .5625);
+        TestTrue(TEXT("Projected lateral travel gains view ahead"), ScreenX < .485 && ScreenX > .44);
+        TestTrue(TEXT("Depth does not dolly during lead"), FMath::Abs(Depth - 570) < .001);
+        TestTrue(TEXT("Lead keeps subject near the centre"), ScreenY > .45 && ScreenY < .56);
+        TestTrue(TEXT("Lead is bounded"), State.Lead.Size() <= 60.001);
+        State.UpdateLead(FVector(772, 500, 0), Forward, Dt, false);
+        TestTrue(TEXT("Front and eye views clear lead"), State.Lead.IsZero());
+    }
+    Riding::FFollow State;
+    State.Step(FVector::ZeroVector, 0, Dt, false);
+    State.Step(FVector(1, 0, 0), 0, Dt, false);
+    State.UpdateLead(FVector(772, 0, 0), FVector::ForwardVector, 1, true);
+    TestTrue(TEXT("Travel along a level view ray does not dolly"), State.Lead.IsNearlyZero());
+    State.UpdateLead(FVector(0, 772, 0), FVector::ForwardVector, 1, true);
+    TestTrue(TEXT("Lateral lead develops"), State.Lead.Y > 50);
+    State.Teleported = true;
+    TestTrue(TEXT("Short same-heading teleport cuts"), State.Step(FVector(61, 0, 0), 0, Dt, false));
+    State.UpdateLead(FVector(0, 772, 0), FVector::ForwardVector, Dt, true);
+    TestTrue(TEXT("Cut clears and holds lead for the cut frame"), State.Lead.IsZero());
+    State.Step(FVector(62, 0, 0), 0, Dt, true);
+    State.UpdateLead(FVector(0, 772, 0), FVector::ForwardVector, Dt, true);
+    TestTrue(TEXT("Reduced motion disables lead"), State.Lead.IsZero());
+    FVector Reference = FVector::ZeroVector;
+    for (int Rate : {30, 144})
+    {
+        Riding::FFollow Other;
+        Other.Step(FVector::ZeroVector, 0, Dt, false);
+        Other.Step(FVector(1, 0, 0), 0, Dt, false);
+        for (int Frame = 0; Frame < Rate; ++Frame)
+            Other.UpdateLead(FVector(0, 772, 0), FVector::ForwardVector, 1.f / Rate, true);
+        if (Rate == 30)
+            Reference = Other.Lead;
+        else
+            TestTrue(TEXT("Lead smoothing is frame rate independent"), Other.Lead.Equals(Reference, .001));
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRideTransitions, "HorseGame.RideNaqeeb.InterruptedBlends", FeelFlags)
 bool FRideTransitions::RunTest(const FString&)
 {
