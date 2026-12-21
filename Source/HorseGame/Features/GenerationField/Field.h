@@ -62,6 +62,12 @@ struct Layout
 
 struct Sample;
 
+struct Rgb
+{
+    uint8_t r = 0, g = 0, b = 0;
+    bool operator==(const Rgb&) const = default;
+};
+
 // An outside source of ground, such as a planet snapshot (PlanetGround). When a Field has one, the
 // source supplies every height and weight, and the preset, runout and fixture features are unused.
 // Surfaces, colours and placement candidates still come from Field.h, so callers do not change.
@@ -71,6 +77,7 @@ struct Ground
     virtual ~Ground() = default;
     virtual double height(double x, double y) const = 0;               // World Z, cm.
     virtual void weights(double x, double y, Sample& out) const = 0;   // soil, wetness, path, exclusion.
+    virtual Rgb colour(double, double, Rgb base) const { return base; }
 };
 
 struct Field
@@ -80,12 +87,6 @@ struct Field
     Preset preset = Preset::Hill;
     Layout layout;
     std::shared_ptr<const Ground> ground; // Optional. Null uses the preset.
-};
-
-struct Rgb
-{
-    uint8_t r = 0, g = 0, b = 0;
-    bool operator==(const Rgb&) const = default;
 };
 
 struct Sample
@@ -286,6 +287,12 @@ inline Rgb surfaceColour(const Sample& s, double faceNz = 1)
     return detail::paint(col[0], col[1], col[2]);
 }
 
+inline Rgb surfaceColour(const Field& f, double x, double y, double faceNz)
+{
+    const Rgb base = surfaceColour(sample(f, x, y), faceNz);
+    return f.ground ? f.ground->colour(x, y, base) : base;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Surfaces. Collision and rendering both use these triangles, so they cannot disagree.
 
@@ -374,7 +381,7 @@ inline Surface build(const Field& f, const Region& r)
             std::swap(b, c), n = normal(a, b, c);
         const double len = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
         n = {n.x / len, n.y / len, n.z / len};
-        const Rgb colour = surfaceColour(sample(f, (a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3), n.z);
+        const Rgb colour = surfaceColour(f, (a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3, n.z);
         for (const P& p : {a, b, c})
             out.vertices.push_back({float(p.x), float(p.y), float(p.z), float(n.x), float(n.y), float(n.z), colour});
     };

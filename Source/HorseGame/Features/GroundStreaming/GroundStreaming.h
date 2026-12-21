@@ -177,7 +177,7 @@ inline void emit(const genfield::Field& f, std::vector<genfield::Vertex>& out, P
         std::swap(b, c), n = normal(a, b, c);
     const double len = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
     n = {n.x / len, n.y / len, n.z / len};
-    const genfield::Rgb colour = genfield::surfaceColour(genfield::sample(f, (a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3), n.z);
+    const genfield::Rgb colour = genfield::surfaceColour(f, (a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3, n.z);
     for (const P& p : {a, b, c})
         out.push_back({float(p.x), float(p.y), float(p.z), float(n.x), float(n.y), float(n.z), colour});
 }
