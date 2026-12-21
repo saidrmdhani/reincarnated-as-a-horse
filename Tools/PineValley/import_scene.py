@@ -3,7 +3,9 @@ from pathlib import Path
 import unreal as u
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Weather"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "StreamFord"))
 import shading as sh  # noqa: E402
+from apply_flow import apply_stream_flow  # noqa: E402
 
 root = "/Game/Features/PineValley"
 tools = u.AssetToolsHelpers.get_asset_tools()
@@ -343,6 +345,7 @@ wire(water, custom(water, "return 0.05 + Air.y * 0.12 + saturate(length(P - Cam)
                    {"Air": cp["Air"], "P": position, "Cam": npins["Cam"]}, u.CustomMaterialOutputType.CMOT_FLOAT1, y=450), P.MP_ROUGHNESS)
 wire(water, const(water, 0.9, -300, 510), P.MP_SPECULAR)
 wire(water, const(water, 1.03, -300, 570), P.MP_REFRACTION)
+apply_stream_flow(water)
 assets.save_loaded_asset(water, False)
 
 # Cut-paper clouds: cream where the sun reaches, sky blue underneath. Gathering weather turns them

@@ -38,6 +38,11 @@ private:
     double DeepestWade = 0;
     double LowestGap = TNumericLimits<double>::Max();
     double HighestGap = TNumericLimits<double>::Lowest();
+    int32 BankStart = INDEX_NONE;
+    int32 SeamCrossings = 0;
+    int32 LastSeamSide = 0;
+    float AirAtSeam = 0;
+    bool bCapturedImpact = false;
 };
 
 UCLASS()

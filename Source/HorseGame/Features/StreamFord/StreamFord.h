@@ -655,6 +655,13 @@ inline uint64_t digest(const Ground& g)
             const Water w = g.water(x, y);
             add(g.height(x, y));
             add(w.wet ? w.level : 0);
+            if (w.wet)
+            {
+                add(100 * w.currentX);
+                add(100 * w.currentY);
+                add(w.speed);
+                add(100 * w.foam);
+            }
         }
     return h;
 }

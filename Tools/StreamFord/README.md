@@ -75,9 +75,9 @@ Use `-PastureFeatures=GenerationField,StreamFord` on the server and every client
 | `-StreamClosed` | Keeps the ford at the full channel depth, too deep to wade |
 | `-StreamFlood=cm` | Raises the water, 0 to 35 |
 
-**What crosses the network.** Only those four values replicate, once. Every peer carves the same channel into the same field ground. The server also replicates a digest of its water and ground; a client whose digest differs logs `StreamFord desync`, and the probe fails.
+**What crosses the network.** Only those four values replicate, once. Every peer carves the same channel into the same field ground. The server also replicates a digest of ground height, water level, current direction and speed, and foam. A client whose digest differs logs `StreamFord desync`, and the probe fails.
 
-**Water.** It is client-local: one translucent section per patch with Pine Valley's `Stream` material, falling back to vertex colours. It has no collision; the ground is the field's. Horses moving through the water leave ripple rings using Pine Valley's `Ring` mesh. `UStreamFordFeature::WaterAt` gives depth and current for movement and effects.
+**Water.** It is client-local: one translucent section per patch with Pine Valley's `Stream` material, falling back to vertex colours. The material uses the downstream orientation and the sheet's foam weights. It has no collision. Grounded horses moving through the water leave ripple rings that drift in the sampled current. `UStreamFordFeature::WaterAt` gives depth and current for movement and effects.
 
 ### Probe
 
@@ -96,6 +96,23 @@ EXTRA_ARGS="-FieldPatches=3x2 -StreamClosed -StreamFlood=35" ./Tools/test-server
 - each rider checks its footing against the built ground and the depth against the wade limit;
 - each client confirms that its digest matches the server's;
 - the watching copy checks the other horse.
+
+### Rendered channel review
+
+Start an open regional ford and join with two rendering clients. Use different user directories so both clients keep their own screenshots. Use the same commands again after either rider disconnects, or reconnect one client while the other stays on the server to verify the replicated ford digest on the replacement.
+
+```bash
+MAP=/Engine/Maps/Entry Tools/server.sh run -PastureFeatures=GroundStreaming,GlobeEntry,StreamFordProbe \
+  -GlobeFord -StreamFordShift=240 -GroundNoSave
+Tools/server.sh join 127.0.0.1:7777 -PastureFeatures=GroundStreaming,GlobeEntry,StreamFordProbe \
+  -StreamChannelReview -UserDir=build/stream-review-one
+Tools/server.sh join 127.0.0.1:7777 -PastureFeatures=GroundStreaming,GlobeEntry,StreamFordProbe \
+  -StreamChannelReview -UserDir=build/stream-review-two
+```
+
+After the ford rides, both riders follow the bank across the longitudinal tile seam and back. The probe checks footing, the water material's downstream direction, and matching positions, depth tint and foam on both rendered mesh sections at the seam. Each renderer must observe hoof impacts from both horses. Compare the `StreamFord_Impact` and the two `StreamFord_Along*` screenshots under each client's `Saved/Screenshots/`. A headless run cannot substitute for this check.
+
+To refresh the material alone, run `Tools/StreamFord/apply_flow.py` with Unreal's Python commandlet. The full Pine Valley import applies the same material changes.
 
 ## Offline
 

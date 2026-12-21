@@ -9,7 +9,10 @@
 #include "Features/StreamFord/StreamFordActor.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerState.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Pasture.h"
+#include "UnrealClient.h"
 
 namespace
 {
@@ -171,6 +174,20 @@ void UStreamFordProbe::Drive(AHorseRunner& Self, float DeltaTime)
         if (!Mine || !Theirs)
             return;
         Plan(G, Mine->GetPlayerId() < Theirs->GetPlayerId(), bRegional);
+        if (FParse::Param(FCommandLine::Get(), TEXT("StreamChannelReview")))
+        {
+            if (!bRegional || G.design().fordClosed || !FApp::CanEverRender())
+                return Fail(TEXT("Channel review needs an open regional ford and two rendered clients"));
+            const bool bFirst = Mine->GetPlayerId() < Theirs->GetPlayerId();
+            BankStart = Route.Num();
+            const double BankX = bFirst ? -445 : -735;
+            const double StartY = bFirst ? 390 : -390;
+            for (const double Y : {StartY, -StartY, StartY})
+            {
+                Route.Add({BankX, Y});
+                RouteRaised.Add(false);
+            }
+        }
         Next = 0;
         Self.RequestGait(EHorseGait::Trot);
     }
@@ -178,6 +195,43 @@ void UStreamFordProbe::Drive(AHorseRunner& Self, float DeltaTime)
         return;
     const FVector At = Self.GetActorLocation();
     const stream::Water W = G.water(At.X, At.Y);
+    AStreamWater* VisualWater = nullptr;
+    if (BankStart != INDEX_NONE)
+    {
+        TActorIterator<AStreamWater> Water(GetWorld());
+        if (Water)
+            VisualWater = *Water;
+        const double Across = (At.X - G.fordX()) * G.acrossX() + (At.Y - G.fordY()) * G.acrossY();
+        if (VisualWater && !bCapturedImpact && VisualWater->ImpactCount(Self) && W.wet &&
+            W.depth > 5 && FMath::Abs(Across) < 70)
+        {
+            bCapturedImpact = true;
+            FScreenshotRequest::RequestScreenshot(TEXT("StreamFord_Impact"), true, true);
+        }
+        if (Next > BankStart && Next < Route.Num())
+        {
+            if (FMath::Abs(At.Y) < 115 && Self.GetCharacterMovement()->IsFalling())
+            {
+                AirAtSeam += DeltaTime;
+                if (AirAtSeam > 0.08f)
+                    return Fail(TEXT("lost footing at the channel tile seam"));
+            }
+            else
+                AirAtSeam = 0;
+            // Require stable observations on both sides, outside a small dead band.
+            const int32 Side = At.Y > 24 ? 1 : At.Y < -24 ? -1 : 0;
+            if (Side)
+            {
+                if (LastSeamSide && LastSeamSide != Side)
+                {
+                    ++SeamCrossings;
+                    FScreenshotRequest::RequestScreenshot(
+                        Side > 0 ? TEXT("StreamFord_AlongPositiveY") : TEXT("StreamFord_AlongNegativeY"), true, true);
+                }
+                LastSeamSide = Side;
+            }
+        }
+    }
     if (Next < Route.Num() && RouteRaised[Next] && W.wet)
         return Fail(FString::Printf(TEXT("on the raised route but in %.1f cm of water at (%.0f, %.0f)"), W.depth, At.X, At.Y));
     if (W.wet)
@@ -221,6 +275,17 @@ void UStreamFordProbe::Drive(AHorseRunner& Self, float DeltaTime)
                     Fail(TEXT("the peer's streamed crossings were not observed"));
                 return;
             }
+        }
+        if (BankStart != INDEX_NONE)
+        {
+            if (!VisualWater || !VisualWater->HasContinuousWaterAt(0))
+                return Fail(TEXT("rendered water height, depth tint or foam differs at the tile boundary"));
+            if (SeamCrossings != 2 || !bCapturedImpact || !VisualWater->ImpactCount(*Peer))
+                return Fail(FString::Printf(TEXT("missing rendered impacts or a bank traversal: %d seam crossings, %d own impacts, %d peer impacts"),
+                    SeamCrossings, bCapturedImpact, VisualWater->ImpactCount(*Peer)));
+            UE_LOG(LogTemp, Display, TEXT("StreamFord review: %d bank crossings; wet seam paint matches; %d own impacts, %d peer impacts"),
+                SeamCrossings, VisualWater->ImpactCount(Self), VisualWater->ImpactCount(*Peer));
+            SetComponentTickEnabled(false);
         }
         return Pass(FString::Printf(TEXT("%s: %d wades, %d dry high-trail crossings, deepest %.1f cm (limit %.0f); footing %.1f to %.1f cm; digest matches the server"),
                                    bClosed ? TEXT("raised route both ways, ford closed") : bFirst ? TEXT("ford out and back") : TEXT("ford out, raised route home"),

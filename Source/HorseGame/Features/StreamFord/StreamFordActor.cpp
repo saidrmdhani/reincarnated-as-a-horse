@@ -1,11 +1,14 @@
 #include "Features/StreamFord/StreamFordActor.h"
 
+#include "Components/CapsuleComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "EngineUtils.h"
 #include "Features/PlanetGround/PlanetGroundActor.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -133,7 +136,14 @@ void AStreamWater::Build(std::shared_ptr<const stream::Ground> Ground, const gen
     SetActorTickEnabled(true);
     Water->ClearAllMeshSections();
     UMaterialInterface* Surface = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Features/PineValley/Stream.Stream"));
-    if (!Surface)
+    if (Surface)
+    {
+        auto* Flow = UMaterialInstanceDynamic::Create(Surface, Water);
+        Flow->SetVectorParameterValue(TEXT("RegionalFlow"),
+            FLinearColor(BuiltGround->downX(), BuiltGround->downY(), 1, 0));
+        Surface = Flow;
+    }
+    else
         Surface = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineDebugMaterials/VertexColorMaterial.VertexColorMaterial"));
     int32 Section = 0, Triangles = 0;
     for (int32 J = 0; J < Field.layout.patchesY; ++J)
@@ -162,12 +172,50 @@ void AStreamWater::Build(std::shared_ptr<const stream::Ground> Ground, const gen
     UE_LOG(LogTemp, Display, TEXT("StreamFord water: %d sections, %d triangles"), Section, Triangles);
 }
 
+bool AStreamWater::HasContinuousWaterAt(double Y) const
+{
+    FLinearColor Flow;
+    const UMaterialInterface* Surface = Water->GetMaterial(0);
+    if (!BuiltGround || !Surface || !Surface->GetVectorParameterValue(FMaterialParameterInfo(TEXT("RegionalFlow")), Flow)
+        || !FMath::IsNearlyEqual(Flow.R, float(BuiltGround->downX()))
+        || !FMath::IsNearlyEqual(Flow.G, float(BuiltGround->downY())) || Flow.B < 0.99f)
+        return false;
+    TMap<int32, FProcMeshVertex> Banks[2];
+    for (int32 Index = 0; Index < Water->GetNumSections(); ++Index)
+    {
+        const FProcMeshSection* Section = Water->GetProcMeshSection(Index);
+        const int32 Side = Section->SectionLocalBox.GetCenter().Y < Y ? 0 : 1;
+        for (const FProcMeshVertex& Vertex : Section->ProcVertexBuffer)
+            if (FMath::IsNearlyEqual(Vertex.Position.Y, Y, 0.01) &&
+                BuiltGround->water(Vertex.Position.X, Y).depth > 0.5)
+                Banks[Side].Add(FMath::RoundToInt(Vertex.Position.X), Vertex);
+    }
+    if (Banks[0].Num() < 2 || Banks[0].Num() != Banks[1].Num())
+        return false;
+    for (const auto& Entry : Banks[0])
+    {
+        const FProcMeshVertex* Other = Banks[1].Find(Entry.Key);
+        if (!Other || !Entry.Value.Position.Equals(Other->Position, 0.01) || Entry.Value.Color != Other->Color)
+            return false;
+    }
+    return true;
+}
+
+int32 AStreamWater::ImpactCount(const AActor& Horse) const
+{
+    const FRiderImpact* Impact = Beat.Find(&Horse);
+    return Impact ? Impact->Count : 0;
+}
+
 void AStreamWater::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     if (!BuiltGround || !Rings->GetStaticMesh())
         return;
-    // A ring at the hooves of each horse moving through the water, about three a second at a trot.
+    for (auto It = Beat.CreateIterator(); It; ++It)
+        if (!It.Key().IsValid())
+            It.RemoveCurrent();
+    // First contact and then about three hoof impacts per second at a trot.
     const genfield::Layout& L = BuiltGround->layout();
     for (TActorIterator<AHorseRunner> It(GetWorld()); It; ++It)
     {
@@ -176,16 +224,26 @@ void AStreamWater::Tick(float DeltaSeconds)
             At.Y < L.originY || At.Y > L.originY + genfield::detail::depth(L))
             continue;
         const stream::Water W = BuiltGround->water(At.X, At.Y);
-        float& Time = Beat.FindOrAdd(*It);
-        Time += DeltaSeconds;
-        if (!W.wet || It->GetVelocity().Size2D() < 40 || Time < 0.33f)
+        FRiderImpact& Impact = Beat.FindOrAdd(*It);
+        const double Foot = At.Z - It->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+        if (!W.wet || Foot > W.level || !It->GetCharacterMovement()->IsMovingOnGround() || It->GetVelocity().Size2D() < 40)
+        {
+            Impact.bWading = false;
             continue;
-        Time = 0;
+        }
+        Impact.Time += DeltaSeconds;
+        if (Impact.bWading && Impact.Time < 0.33f)
+            continue;
+        Impact.bWading = true;
+        Impact.Time = 0;
+        ++Impact.Count;
+        const FRing Ring{FVector(At.X, At.Y, W.level + 1),
+                         FVector(W.currentX, W.currentY, 0) * W.speed};
         if (Live.Num() < 24)
-            Live.Add({FVector(At.X, At.Y, W.level + 1), 0});
+            Live.Add(Ring);
         else
         {
-            Live[NextRing] = {FVector(At.X, At.Y, W.level + 1), 0};
+            Live[NextRing] = Ring;
             NextRing = (NextRing + 1) % 24;
         }
     }
@@ -203,7 +261,8 @@ void AStreamWater::Tick(float DeltaSeconds)
             const float Life = R.Age / 1.2f;
             if (Life < 1)
             {
-                T = FTransform(FQuat::Identity, R.Location, FVector(0.6f + 1.8f * Life) * (1 - Life * Life));
+                T = FTransform(FQuat::Identity, R.Location + R.Current * R.Age,
+                               FVector(0.6f + 1.8f * Life) * (1 - Life * Life));
                 bAnyAlive = true;
             }
         }

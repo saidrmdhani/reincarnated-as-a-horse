@@ -81,6 +81,8 @@ public:
     AStreamWater();
     void Build(std::shared_ptr<const stream::Ground> Ground, const genfield::Field& Field);
     virtual void Tick(float DeltaSeconds) override;
+    bool HasContinuousWaterAt(double Y) const;
+    int32 ImpactCount(const AActor& Horse) const;
 
 private:
     UPROPERTY()
@@ -91,11 +93,18 @@ private:
     struct FRing
     {
         FVector Location;
+        FVector Current;
         float Age = 0;
     };
     TArray<FRing> Live;
     int32 NextRing = 0;
-    TMap<TWeakObjectPtr<AActor>, float> Beat;
+    struct FRiderImpact
+    {
+        float Time = 0;
+        int32 Count = 0;
+        bool bWading = false;
+    };
+    TMap<TWeakObjectPtr<const AActor>, FRiderImpact> Beat;
     std::shared_ptr<const stream::Ground> BuiltGround;
 };
 
