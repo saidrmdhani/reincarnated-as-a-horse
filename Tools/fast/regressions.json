@@ -218,8 +218,8 @@
   "found_by": "JumpReliabilityProbe at 30 FPS with corrections",
   "what": "A press queued during descent was sampled after the corrected landing.",
   "file": "Source/HorseGame/Features/RideNaqeeb/JumpProbeTiming.h",
-  "find": "|| corrections ||",
-  "replace": "|| (corrections && false) ||",
+  "find": "corrections ? airTime >= 0.060",
+  "replace": "corrections ? false",
   "caught_by": [
    "unit:Foundation"
   ]

@@ -437,7 +437,8 @@ void UJumpReliabilityProbe::Drive(AHorseRunner& Self, float Delta)
         // Simulated input is sampled next frame. Under forced corrections
         // waiting for descent can put that sample after the server landing.
         const bool Ready = riding_probe::queueBufferPress(Self.HasAuthority(), DivergentCeiling(),
-            FParse::Param(FCommandLine::Get(), TEXT("JumpReliabilityCorrections")), Move->Velocity.Z);
+            FParse::Param(FCommandLine::Get(), TEXT("JumpReliabilityCorrections")), Move->Velocity.Z,
+            GetWorld()->GetTimeSeconds() - LocalTakeoffTime);
         if (bStarterReleased && Move->IsFalling() && Ready)
         {
             Key(IE_Pressed);

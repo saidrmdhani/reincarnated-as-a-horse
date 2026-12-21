@@ -2,10 +2,12 @@
 
 namespace riding_probe
 {
-// With a short ceiling or forced corrections the first airborne frame
-// can be the only opportunity to queue input before a corrected landing.
-inline bool queueBufferPress(bool authority, bool higherCeiling, bool corrections, double verticalSpeed)
+// The 15 cm fixture can keep the owner airborne for 200 ms. Queue
+// near the apex so next frame's sample fits the 150 ms input buffer.
+inline bool queueBufferPress(bool authority, bool higherCeiling, bool corrections, double verticalSpeed, double airTime)
 {
-    return authority || !higherCeiling || corrections || verticalSpeed <= 0;
+    if (authority || !higherCeiling)
+        return true;
+    return corrections ? airTime >= 0.060 : verticalSpeed <= 0;
 }
 }
