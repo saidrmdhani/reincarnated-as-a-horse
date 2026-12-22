@@ -108,6 +108,8 @@ def main():
     if subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=ROOT).returncode:
         parser.error("Commit the tracked changes before building a revision-labelled download.")
     name = f"{PROJECT}-{args.target}-{architecture}-{revision[:10]}"
+    if args.configuration == "Development":
+        name += "-development"
     output = (args.output or ROOT / "build" / "packages" / name).resolve()
     output.mkdir(parents=True, exist_ok=False)
     uat_archive = output / "uat"
@@ -124,11 +126,15 @@ def main():
     print(f"Unreal packaging log: {log}", flush=True)
     with log.open("wb") as file:
         subprocess.run(command, cwd=ROOT, stdout=file, stderr=subprocess.STDOUT, check=True)
-    staged = list(uat_archive.iterdir())
-    if len(staged) != 1 or not staged[0].is_dir():
-        raise ValueError("Expected one platform directory in the UAT archive.")
-    validate_launchers(staged[0], args.target)
-    stage = staged[0].rename(output / name)
+    # UAT may archive straight into the destination or add a platform directory.
+    suffix = {"win64": ".exe", "linux": ".sh", "mac": ".app"}[args.target]
+    launcher_glob = "*.app" if args.target == "mac" else f"{PROJECT}{suffix}"
+    candidates = [uat_archive, *(path for path in uat_archive.iterdir() if path.is_dir())]
+    stages = [path for path in candidates if any(path.glob(launcher_glob))]
+    if len(stages) != 1:
+        raise ValueError("Expected one platform launcher in the UAT archive.")
+    validate_launchers(stages[0], args.target)
+    stage = stages[0].rename(output / name)
     shutil.copyfile(Path(__file__).with_name("PLAYTEST.txt"), stage / "PLAYTEST.txt")
     (stage / "BUILD-REVISION.txt").write_text(
         f"{revision}\n{unreal_target} {architecture} {args.configuration}\n", encoding="ascii"
