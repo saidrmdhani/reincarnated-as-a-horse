@@ -484,7 +484,18 @@
   ]
  },
   {
-    "id": "24-grip-swings",
+  "id": "date-grove-cooked-joint-case",
+  "found_by": "Packaged Win64 ride and direct IP join",
+  "what": "Packaged Unreal builds can change the case of FName spellings, stopping Date Grove from finding its dance joints.",
+  "file": "Source/HorseGame/Features/DateGrove/BellyDance.h",
+  "find": "if (cmdline::sameIgnoringCase(joints[i].name, name))",
+  "replace": "if (joints[i].name == name)",
+  "caught_by": [
+   "unit:DateGrove"
+  ]
+ },
+ {
+  "id": "24-grip-swings",
     "pr": 24,
     "found_by": "GeorgeProbe holding an apple on a 30 Hz server",
     "what": "The bale spring ignored the one-tick delay before its force landed, so a held bale swung wider and wider beside a still horse.",

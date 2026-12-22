@@ -148,6 +148,13 @@ static void dance()
     Dancer d;
     CHECK(d.setup(rest));
     CHECK(d.pose(3, 0, 0, {}).empty()); // an idle horse is left alone
+    auto cookedRest = rest;
+    for (auto& joint : cookedRest)
+        for (char& c : joint.name)
+            c = char(std::tolower(static_cast<unsigned char>(c)));
+    Dancer cooked;
+    CHECK(cooked.setup(cookedRest));
+    CHECK(!cooked.pose(3, 1, 0, {}).empty());
     auto find = [&](const char* name) {
         for (size_t i = 0; i < rest.size(); ++i)
             if (rest[i].name == name)

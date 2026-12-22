@@ -5,6 +5,7 @@
 // Space   Unreal component space of the Naqeeb mesh: cm, the horse faces -X, +Y is lateral, +Z up.
 // Hooves  The body moves over planted hooves. Each leg is solved from the shoulder or hip down to
 //         the pastern, which keeps its rest place and rotation.
+#include "Foundation/CommandLine.h"
 #include "Foundation/LowPoly.h"
 #include <algorithm>
 #include <array>
@@ -193,7 +194,7 @@ private:
     int find(std::string_view name) const
     {
         for (size_t i = 0; i < joints.size(); ++i)
-            if (joints[i].name == name)
+            if (cmdline::sameIgnoringCase(joints[i].name, name))
                 return int(i);
         return -1;
     }
