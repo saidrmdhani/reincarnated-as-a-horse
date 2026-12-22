@@ -51,6 +51,11 @@ TArray<FScene> Scenes()
     // Trot through the ford.
     All.Add({TEXT("ford"), {-1050, 1200}, 0, 6.5f, EView::Side,
              {{.1f, EKeys::Two, true}, {.2f, EKeys::Two, false}, {.3f, W, true}, {4.6f, W, false}}, Ahead});
+    // Gallop through it.
+    All.Add({TEXT("charge"), {-1500, 1200}, 0, 4, EView::Side,
+             {{.1f, Fast, true}, {.1f, W, true}, {3.2f, W, false}, {3.2f, Fast, false}}, Ahead});
+    // Walk in, stop where it is deepest and let the current run past.
+    All.Add({TEXT("wade"), {-880, 1200}, 0, 8, EView::Side, {{.3f, W, true}, {2.6f, W, false}}, Ahead});
     // Nothing but the weather.
     All.Add({TEXT("breeze"), {4300, 800}, 0, 9, EView::Wide, {}, Ahead});
     // Gallop, jump, land, keep going, stop.
