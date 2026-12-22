@@ -1,5 +1,9 @@
 #include "Features/RideFilm/RideFilm.h"
 #include "Features/RideNaqeeb/RideNaqeeb.h"
+#if __has_include("Features/MeadowLife/MeadowLife.h")
+#include "Features/MeadowLife/MeadowLife.h"
+#define RIDEFILM_CREATURES 1
+#endif
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -58,6 +62,11 @@ TArray<FScene> Scenes()
              {{.4f, W, true}, {1, Fast, true}, {7, Fast, false}, {7, Slow, true}, {9, Slow, false}, {9, Fast, true},
               {10.6f, Fast, false}, {10.6f, W, false}},
              [](float T) { return 40 * Hold(T, 1.6f, 2.4f) - 75 * Hold(T, 3.4f, 4.4f) + 100 * Hold(T, 5.4f, 6.6f); }});
+    // Watch a creature go about its business, then canter straight at it.
+    const TArray<FCue> Charge = {{.1f, EKeys::Three, true}, {.2f, EKeys::Three, false}, {6, W, true}, {9.5f, W, false}};
+    int32 Kind = 0;
+    for (const TCHAR* Name : {TEXT("birds"), TEXT("hare"), TEXT("butterflies"), TEXT("perch")})
+        All.Add({Name, {-4600, 0}, 0, 11, EView::Creature, Charge, Ahead, Kind++});
     return All;
 }
 } // namespace RideFilm
@@ -78,18 +87,44 @@ URideFilm::URideFilm()
     PrimaryComponentTick.TickGroup = TG_PostUpdateWork;
 }
 
+// Finds a creature with a clear run up to it.
+bool URideFilm::FindQuarry(const FVector& From, int32 Kind)
+{
+#ifdef RIDEFILM_CREATURES
+    const auto* Life = GetWorld()->GetWorldSettings()->FindComponentByClass<UMeadowLife>();
+    if (Kind < 0 || !Life || !Life->Nearest(Kind, From, Stage))
+        return false;
+    for (Yaw = 0; Yaw < 360; Yaw += 15)
+    {
+        const FVector Back = Yaw == 0 ? FVector(-1, 0, 0) : -FRotator(0, Yaw, 0).Vector();
+        FHitResult Hit;
+        const FVector Lift(0, 0, 110);
+        if (!GetWorld()->SweepSingleByChannel(Hit, Stage + Back * 1700 + Lift, Stage - Back * 700 + Lift, FQuat::Identity, ECC_Pawn,
+                                              FCollisionShape::MakeSphere(70)))
+            break;
+    }
+    return true;
+#else
+    return false;
+#endif
+}
+
 void URideFilm::Begin(AHorseRunner& Horse, APlayerController& Controller)
 {
     const auto& Scene = Scenes[Index];
     Clock = -RideFilm::Warmup;
     Horse.GetCharacterMovement()->StopMovementImmediately();
+    FVector2D Start = Scene.Start;
+    Yaw = Scene.Yaw;
+    if (FindQuarry(Horse.GetActorLocation(), Scene.Quarry))
+        Start = FVector2D(Stage - FRotator(0, Yaw, 0).Vector() * 1700);
     FHitResult Floor;
-    const FVector Above(Scene.Start, 600);
+    const FVector Above(Start, 600);
     FCollisionQueryParams Query(SCENE_QUERY_STAT(RideFilm), false, &Horse);
     GetWorld()->LineTraceSingleByChannel(Floor, Above, Above - FVector(0, 0, 1200), ECC_Pawn, Query);
     const double Z = (Floor.bBlockingHit ? Floor.ImpactPoint.Z : 0) + Horse.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 3;
-    Horse.SetActorLocationAndRotation(FVector(Scene.Start, Z), FRotator(0, Scene.Yaw, 0), false, nullptr, ETeleportType::TeleportPhysics);
-    Controller.SetControlRotation(FRotator(0, Scene.Yaw, 0));
+    Horse.SetActorLocationAndRotation(FVector(Start, Z), FRotator(0, Yaw, 0), false, nullptr, ETeleportType::TeleportPhysics);
+    Controller.SetControlRotation(FRotator(0, Yaw, 0));
     Horse.RequestGait(EHorseGait::Walk);
     Asked = 0;
     Focus = Horse.GetActorLocation();
@@ -106,7 +141,7 @@ void URideFilm::Begin(AHorseRunner& Horse, APlayerController& Controller)
         }
         Controller.SetViewTarget(Camera);
     }
-    UE_LOG(LogTemp, Display, TEXT("RideFilm scene %s"), Scene.Name);
+    UE_LOG(LogTemp, Display, TEXT("RideFilm scene %s at %s facing %.0f"), Scene.Name, *Horse.GetActorLocation().ToCompactString(), Yaw);
 }
 
 void URideFilm::Aim(AHorseRunner& Horse, APlayerController& Controller, float DeltaTime)
@@ -119,7 +154,7 @@ void URideFilm::Aim(AHorseRunner& Horse, APlayerController& Controller, float De
     constexpr double Stiff = 5;
     FocusVelocity += ((Horse.GetActorLocation() - Focus) * (Stiff * Stiff) + (Velocity - FocusVelocity) * (2 * Stiff)) * DeltaTime;
     Focus += FocusVelocity * DeltaTime;
-    const FRotator Heading(0, Scene.Yaw, 0);
+    const FRotator Heading(0, Yaw, 0);
     FVector Eye, Look;
     float Fov = 48;
     // Follow slopes slowly and jumps hardly at all, so height reads against the ground.
@@ -146,6 +181,12 @@ void URideFilm::Aim(AHorseRunner& Horse, APlayerController& Controller, float De
         Eye = At + Heading.RotateVector(FVector(-620, 330, 130));
         Look = At + Heading.RotateVector(FVector(400, 60, 130));
         Fov = 65;
+        break;
+    case RideFilm::EView::Creature:
+        // Lies in the grass beside it, and stays there as the horse goes by.
+        Eye = Stage + Heading.RotateVector(FVector(60, 260, 120));
+        Look = Stage + Heading.RotateVector(FVector(-20, 0, 12 + 60 * FMath::SmoothStep(6.f, 8.f, Clock)));
+        Fov = FMath::Lerp(34.f, 75.f, FMath::SmoothStep(6.f, 7.5f, Clock));
         break;
     default:
         Eye = At + Heading.RotateVector(FVector(0, 620, 60));

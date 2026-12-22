@@ -19,7 +19,7 @@ public:
 
 namespace RideFilm
 {
-enum class EView : uint8 { Game, Side, Hooves, Front, Meadow, Wide };
+enum class EView : uint8 { Game, Side, Hooves, Front, Meadow, Wide, Creature };
 
 struct FCue
 {
@@ -38,6 +38,8 @@ struct FScene
     TArray<FCue> Cues;
     // Degrees the rider has steered away from the starting heading by this time.
     TFunction<float(float)> Look;
+    // Start in front of the nearest creature of this MeadowLife kind instead, on builds that have them.
+    int32 Quarry = -1;
 };
 
 TArray<FScene> Scenes();
@@ -54,6 +56,7 @@ public:
 
 private:
     void Begin(class AHorseRunner& Horse, APlayerController& Controller);
+    bool FindQuarry(const FVector& From, int32 Kind);
     void Aim(AHorseRunner& Horse, APlayerController& Controller, float DeltaTime);
     void Measure(AHorseRunner& Horse);
     void Finish();
@@ -66,6 +69,9 @@ private:
     // Eye and focus follow with matched velocity, so a hard stop reads against a steady frame.
     FVector Focus = FVector::ZeroVector, FocusVelocity = FVector::ZeroVector;
     float FloorZ = 0;
+    // Where a creature scene is staged: the creature's place, and the way the horse comes at it.
+    FVector Stage = FVector::ZeroVector;
+    float Yaw = 0;
 
     UPROPERTY()
     TObjectPtr<ACameraActor> Camera;
