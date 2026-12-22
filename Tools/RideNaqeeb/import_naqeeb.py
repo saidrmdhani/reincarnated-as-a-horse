@@ -89,3 +89,5 @@ for name in (("Naqeeb",) if mesh_only else ("Naqeeb", *clips)):
         asset.set_editor_property("materials", slots)
         assert all(slot.material_interface == paint for slot in asset.materials)
         assert u.EditorAssetLibrary.save_loaded_asset(asset, only_if_is_dirty=False)
+        # New bones merge into the skeleton the clips and the Classic share.
+        assert u.EditorAssetLibrary.save_loaded_asset(skeleton, only_if_is_dirty=False)

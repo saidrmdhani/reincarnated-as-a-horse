@@ -8,7 +8,10 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
+#include "Foundation/HorseWeight.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/GameStateBase.h"
+#include "GameFramework/PlayerState.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "Pasture.h"
@@ -17,6 +20,26 @@
 namespace
 {
 constexpr float BoomHeight = 38;
+
+lowpoly::Vec Plain(const FVector& V) { return {V.X, V.Y, V.Z}; }
+
+// Which part of the body another slice is posing.
+enum class EPart : uint8 { Trunk, Leg, Head, Other };
+EPart PartOf(FName Bone)
+{
+    static const TMap<FName, EPart> Parts = [] {
+        TMap<FName, EPart> All;
+        for (int32 I = 0; I < ride::kBones; ++I)
+            All.Add(FName(ANSI_TO_TCHAR(ride::kName[I])),
+                    I <= ride::Chest ? EPart::Trunk
+                    : I <= ride::EarR ? EPart::Head
+                    : I >= ride::Tail1 && I <= ride::Tail5 ? EPart::Other
+                                                           : EPart::Leg);
+        return All;
+    }();
+    const EPart* Part = Parts.Find(Bone);
+    return Part ? *Part : EPart::Other;
+}
 }
 
 URideNaqeebFeature::URideNaqeebFeature()
@@ -130,22 +153,28 @@ void UNaqeebMesh::TickComponent(float Delta, ELevelTick TickType, FActorComponen
         TakeoffZ = Z;
         bKnowTakeoff = true;
     }
-    if (!bFalling && Speed > 1)
+    // The horse works up to the chosen gait through the strides its speed calls for.
+    Stride = !bFalling && Speed > 1 ? ride::strideFor(Speed, int32(Horse->Gait), Stride, -Carriage.decel) : -1;
+    StrideRate = 0;
+    if (Stride >= 0)
     {
-        Want = Feature->Clips[static_cast<int32>(Horse->Gait)];
-        const float Rate = Riding::FBlend::PlayRate(Speed, AHorseRunner::GaitSpeed(Horse->Gait));
+        Want = Feature->Clips[Stride];
+        const float Rate = Riding::FBlend::PlayRate(Speed, AHorseRunner::GaitSpeed(EHorseGait(Stride)));
         const bool Backing = FVector::DotProduct(Velocity, Horse->GetActorForwardVector()) < -.3f * Speed;
-        Phase = FMath::Frac(Phase + (Backing ? -Rate : Rate) * Delta / Want->GetPlayLength());
+        StrideRate = Backing ? -Rate : Rate;
+        Phase = FMath::Frac(Phase + StrideRate * Delta / Want->GetPlayLength());
         if (Phase < 0)
             Phase += 1;
         Position = Phase * Want->GetPlayLength();
     }
     Clip = Want;
     Time = Position;
-    Blend.Step(bFalling ? 4 : Want ? int32(Horse->Gait) : 5, Delta, Time, Height);
+    // A braking horse stops striding. Its hooves catch the weight from the standing pose instead.
+    Blend.Step(bFalling ? 4 : Want && !Carriage.braking ? Stride : 5, Delta, Time, Height);
     Feel(*Horse, Delta, bFalling, Speed);
     const float Feet = Horse->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
     SetRelativeLocation(FVector(0, 0, -Feet - Blend.Offset() * GetRelativeScale3D().Z));
+    Carry(*Horse, Delta, bFalling);
     if (auto* Anim = Cast<UNaqeebAnim>(GetAnimInstance()))
     {
         auto& Pose = Anim->Pose;
@@ -159,26 +188,9 @@ void UNaqeebMesh::TickComponent(float Delta, ELevelTick TickType, FActorComponen
         Pose.TailLift = Lift + Cue;
         Pose.HeadSpin = HeadSpin;
         Pose.Turns.Reset();
-        // Steer the poll ahead of the chest while the body catches up.
-        if (Horse->IsLocallyControlled() && Horse->RidingInput.Facing && !HeadSpin)
-        {
-            const double Lead = FMath::FindDeltaAngleDegrees(Horse->GetActorRotation().Yaw, Horse->GetControlRotation().Yaw);
-            const double Angle = FMath::Clamp(Lead * .35, -18., 18.);
-            Pose.Turns.Add({TEXT("Neck"), FQuat(FVector::UpVector, FMath::DegreesToRadians(Angle * .4))});
-            Pose.Turns.Add({TEXT("Head"), FQuat(FVector::UpVector, FMath::DegreesToRadians(Angle * .6))});
-        }
-        if (!bFalling && Speed > 1)
-        {
-            // Shift the diagonal pairs in opposition, blending with the authored
-            // stride for oblique travel. Apply at the shoulder and hip.
-            const float Side = FVector::DotProduct(Velocity, Horse->GetActorRightVector()) / Speed;
-            const float SwingAngle = .14f * Side * FMath::Sin(Phase * 2 * UE_PI);
-            const FQuat Step(FVector::ForwardVector, SwingAngle);
-            Pose.Turns.Add({TEXT("UpperArm_L"), Step});
-            Pose.Turns.Add({TEXT("UpperArm_R"), Step.Inverse()});
-            Pose.Turns.Add({TEXT("Thigh_L"), Step.Inverse()});
-            Pose.Turns.Add({TEXT("Thigh_R"), Step});
-        }
+        Pose.Moment = Moment;
+        Pose.bRide = true;
+        Pose.bCut = bCut;
         for (const auto& Slice : Turns)
             Pose.Turns.Append(Slice.Value);
     }
@@ -218,7 +230,6 @@ std::vector<lowpoly::Joint> UNaqeebMesh::RestJoints(const USkeletalMesh& Model)
 
 void UNaqeebMesh::Feel(AHorseRunner& Horse, float Delta, bool bFalling, float Speed)
 {
-    const auto* Movement = Horse.GetCharacterMovement();
     const double Yaw = Horse.GetActorRotation().Yaw;
     const double Turn = FMath::FindDeltaAngleDegrees(Follow.LastYaw, Yaw);
     const bool Reduced = Riding::ReducedMotion();
@@ -228,26 +239,24 @@ void UNaqeebMesh::Feel(AHorseRunner& Horse, float Delta, bool bFalling, float Sp
         Swing = {};
         Impact = {};
         Impact.Air = bFalling;
-        Roll = Pitch = Lift = Cue = 0;
+        Lift = Cue = 0;
         Fov = 90;
     }
     const float YawRate = Cut ? 0 : Turn / FMath::Max(Delta, 1.e-5f);
     const float Pace = FMath::Clamp(Speed / AHorseRunner::GaitSpeed(EHorseGait::Gallop), 0.f, 1.f);
-    Roll = Riding::Ease(Roll, bFalling ? 0 : FMath::Clamp(YawRate * Pace * .1f, -13.f, 13.f), 5, Delta);
-    float Ground = 0;
-    if (!bFalling && Movement->CurrentFloor.IsWalkableFloor())
+    // The body feels the ride from where the mesh really is, smoothed for horses on other machines.
+    bCut = Cut;
+    if (Cut)
     {
-        const float Rise = FVector::DotProduct(Movement->CurrentFloor.HitResult.ImpactNormal, Horse.GetActorForwardVector());
-        Ground = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(Rise, -1.f, 1.f)));
+        Body.reset();
+        Rise = Cross = 0;
     }
-    Pitch = Riding::Ease(Pitch, Ground, 6, Delta);
+    else if (Impact.Air && !bFalling)
+        Body.land(FMath::Max(Impact.FallSpeed, 200.f));
     Impact.Step(Delta, bFalling, Horse.GetVelocity().Z, bTookOff && !Cut);
     bTookOff = false;
     const float Squash = Impact.Squash.Value;
     SetRelativeScale3D(FVector(1 - Squash * .5f, 1 - Squash * .5f, 1 + Squash));
-    const FQuat Lean = FQuat(FVector::ForwardVector, FMath::DegreesToRadians(-Roll)) *
-                       FQuat(FVector::RightVector, FMath::DegreesToRadians(Pitch));
-    SetRelativeRotation(Lean * FRotator(0, 180, 0).Quaternion());
 
     // A single swish on returning to idle, then leave the tail at exact rest.
     if (!Cut && bMoving && Speed <= 1 && !bFalling)
@@ -272,6 +281,122 @@ void UNaqeebMesh::Feel(AHorseRunner& Horse, float Delta, bool bFalling, float Sp
         Camera->SetFieldOfView(Fov);
 
     PositionCamera(Horse, Follow, Reduced ? 0 : Impact.Dip.Value, Delta);
+}
+
+const std::array<ride::Hoof, ride::kLegs>& UNaqeebMesh::GetHooves() const
+{
+    static const std::array<ride::Hoof, ride::kLegs> None{};
+    const auto* Anim = Cast<UNaqeebAnim>(GetAnimInstance());
+    return Anim ? Anim->Hooves : None;
+}
+
+// The ground under a hoof. A ledge or another horse is no footing, so the hoof keeps to the slope.
+ride::Ground UNaqeebMesh::FindGround(const AHorseRunner& Horse, const lowpoly::Vec& Near, double Feet) const
+{
+    const FVector Ahead = Horse.GetActorForwardVector(), Right = Horse.GetActorRightVector();
+    const FVector Out = FVector(Near.x, Near.y, Feet) - FVector(GetComponentLocation().X, GetComponentLocation().Y, Feet);
+    const double Slope = FMath::Tan(FMath::DegreesToRadians(Rise)), Tilt = FMath::Tan(FMath::DegreesToRadians(Cross));
+    const double Expected = Feet + (Out | Ahead) * Slope - (Out | Right) * Tilt;
+    constexpr double Reach = 28;
+    const FVector At(Near.x, Near.y, Expected);
+    FHitResult Hit;
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(NaqeebHoof), false, &Horse);
+    const bool bHit = GetWorld()->LineTraceSingleByChannel(Hit, At + FVector(0, 0, 60), At - FVector(0, 0, 60), ECC_Pawn, Params);
+    const bool bFooting = bHit && !Hit.bStartPenetrating && Hit.ImpactNormal.Z > .55 && !Cast<APawn>(Hit.GetActor()) &&
+                          FMath::Abs(Hit.ImpactPoint.Z - Expected) < Reach;
+    if (bFooting)
+        return {Plain(Hit.ImpactPoint), Plain(Hit.ImpactNormal), true};
+    const FVector Normal = (FVector::UpVector - Ahead * Slope + Right * Tilt).GetSafeNormal();
+    return {Plain(At), Plain(Normal), true};
+}
+
+// Works out how the horse carries its weight this frame. NaqeebAnim poses the bones from it.
+void UNaqeebMesh::Carry(AHorseRunner& Horse, float Delta, bool bFalling)
+{
+    const FTransform& Place = GetComponentTransform();
+    const FVector Ahead = -Place.GetUnitAxis(EAxis::X), Right = -Place.GetUnitAxis(EAxis::Y);
+    const FVector Velocity = Horse.GetVelocity();
+    const float Speed = Velocity.Size2D();
+
+    ride::Ride Feels;
+    Feels.dt = Delta;
+    Feels.velocity = Plain(Velocity);
+    Feels.yaw = Ahead.Rotation().Yaw;
+    Feels.air = bFalling;
+    Feels.relayed = !Horse.IsLocallyControlled();
+    if (Horse.IsLocallyControlled() && Horse.RidingInput.Facing)
+        Feels.look = FMath::FindDeltaAngleDegrees(Horse.GetActorRotation().Yaw, Horse.GetControlRotation().Yaw);
+    Feels.rise = Rise;
+    Feels.cross = Cross;
+    Feels.top = AHorseRunner::GaitSpeed(EHorseGait::Gallop);
+    const auto* State = GetWorld()->GetGameState();
+    Feels.clock = State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+    const auto* Player = Horse.GetPlayerState();
+    Feels.seed = Player ? uint32(Player->GetPlayerId()) : 0;
+
+    // Another slice may hold the head, the legs or the whole body.
+    bool bHead = !FMath::IsNearlyZero(HeadSpin), bBody = false;
+    for (const auto& Slice : Turns)
+        for (const FNaqeebBoneTurn& Bone : Slice.Value)
+        {
+            if (Bone.Still <= 0 && Bone.Shift.IsNearlyZero(.01) && Bone.Turn.IsIdentity(.002))
+                continue;
+            const EPart Part = PartOf(Bone.Bone);
+            bHead |= Part == EPart::Head;
+            bBody |= Part == EPart::Trunk || Part == EPart::Leg || Bone.Still > 0;
+        }
+    HeadFree = Riding::Ease(HeadFree, bHead ? 0 : 1, 5, Delta);
+    Feels.free = HeadFree;
+    Carriage = Body.step(Feels);
+
+    Moment.carriage = Carriage;
+    Moment.wind = Plain(Wind);
+    Moment.clock = Feels.clock;
+    Moment.lift = Lift + Cue;
+    Moment.swing = Swing.Value;
+    Moment.body = bBody ? 0 : 1;
+    ride::Footing& Footing = Moment.footing;
+    Footing.dt = Delta;
+    Footing.frame = {Plain(Place.GetLocation()), {Place.GetRotation().X, Place.GetRotation().Y, Place.GetRotation().Z, Place.GetRotation().W}, Plain(Place.GetScale3D())};
+    Footing.velocity = Plain(Velocity);
+    Footing.yawRate = Carriage.yawRate;
+    Footing.stopping = horse::stopping(Speed);
+    Footing.air = bFalling;
+    Footing.weight = bBody ? 0 : 1;
+    Footing.stride = Speed > 30 && !Carriage.braking;
+    if (Stride >= 0)
+    {
+        Footing.clipSpeed = StrideRate * AHorseRunner::GaitSpeed(EHorseGait(Stride));
+        Footing.stance = FMath::Min(.8, ride::kStance[Stride] * Feature->Clips[Stride]->GetPlayLength() / FMath::Max(FMath::Abs(StrideRate), .05f));
+    }
+
+    const std::array<ride::Hoof, ride::kLegs>& Hooves = GetHooves();
+    double High[2] = {}, Along[2] = {};
+    FVector Normal = FVector::ZeroVector;
+    for (int32 I = 0; I < ride::kLegs; ++I)
+    {
+        ride::Ground& Ground = Footing.ground[I];
+        const lowpoly::Vec Next = Hooves[I].next;
+        const FVector Near = FVector(Next.x, Next.y, Next.z);
+        const bool bKnown = !bCut && !bFalling && FVector::DistSquared2D(Near, Place.GetLocation()) < FMath::Square(260.);
+        Ground = bKnown ? FindGround(Horse, Next, Place.GetLocation().Z) : ride::Ground{};
+        if (!bKnown)
+            continue;
+        High[I / 2] += Ground.at.z * .5;
+        Along[I / 2] += ((Near - Place.GetLocation()) | Ahead) * .5;
+        Normal += FVector(Ground.normal.x, Ground.normal.y, Ground.normal.z);
+    }
+    // The body follows the slope between the fore and hind hooves.
+    if (!Normal.IsNearlyZero())
+    {
+        const double Length = Along[0] - Along[1];
+        const FVector Up = Normal.GetSafeNormal();
+        const double Facing = -(Up | Ahead) / FMath::Max(Up.Z, .2), Measured = Length > 40 ? (High[0] - High[1]) / Length : Facing;
+        Rise = FMath::RadiansToDegrees(FMath::Atan(FMath::Clamp(FMath::Lerp(Facing, Measured, .7), -.9, .9)));
+        Cross = FMath::RadiansToDegrees(FMath::Atan(FMath::Clamp((Up | Right) / FMath::Max(Up.Z, .2), -.6, .6)));
+    }
+    else
+        Rise = Cross = 0;
 }
 
 void UNaqeebMesh::PositionCamera(AHorseRunner& Horse, Riding::FFollow& State, float Dip, float Delta)

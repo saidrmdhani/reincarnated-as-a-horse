@@ -80,4 +80,11 @@ inline float slowed(float speed, float dt, float rise = 0, bool opposed = false)
     const float left = (speed + floor / k) * std::exp(-k * dt) - floor / k;
     return left < 1.f ? 0.f : left;
 }
+
+// Ground the horse still covers if it lets go at this speed.
+inline float stopping(float speed)
+{
+    const float k = kBrakePerSpeed, floor = kBrakeFloor;
+    return speed > 0.f ? (speed - floor / k * std::log1p(speed * k / floor)) / k : 0.f;
+}
 } // namespace horse

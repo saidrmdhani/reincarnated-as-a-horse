@@ -5,6 +5,7 @@
 #include "Foundation/LowPoly.h"
 #include "Foundation/PastureFeature.h"
 #include "Features/RideNaqeeb/NaqeebAnim.h"
+#include "Features/RideNaqeeb/Pace.h"
 #include "Features/RideNaqeeb/RidingFeel.h"
 #include "RideNaqeeb.generated.h"
 
@@ -55,6 +56,13 @@ public:
     // children. Each slice sets only its own, every frame before this mesh ticks.
     TMap<FName, TArray<FNaqeebBoneTurn>> Turns;
 
+    // The air around the horse in the world, cm/s. It moves the tail and mane. The weather sets it.
+    FVector Wind = FVector(60, 190, 0);
+
+    // How the horse carries itself, and its hooves at the last pose.
+    const ride::Carriage& GetCarriage() const { return Carriage; }
+    const std::array<ride::Hoof, ride::kLegs>& GetHooves() const;
+
     // Replaces one slice's list. An empty pose removes it. Joints are numbered as in RestJoints.
     void SetTurns(FName Slice, const std::vector<lowpoly::BoneTurn>& Bones);
 
@@ -66,6 +74,8 @@ public:
 
 private:
     void Feel(class AHorseRunner& Horse, float Delta, bool bFalling, float Speed);
+    void Carry(AHorseRunner& Horse, float Delta, bool bFalling);
+    ride::Ground FindGround(const AHorseRunner& Horse, const lowpoly::Vec& Near, double Feet) const;
 
     UPROPERTY()
     TObjectPtr<UAnimSequence> Clip;
@@ -77,7 +87,15 @@ private:
     Riding::FSpring Swing;
     Riding::FFollow Follow;
     float Phase = 0, Time = 0;
-    float Roll = 0, Pitch = 0, Lift = 0, Fov = 90;
+    float Lift = 0, Fov = 90;
+    ride::Body Body;
+    ride::Carriage Carriage;
+    ride::Moment Moment;
+    int32 Stride = -1;
+    float StrideRate = 0;
+    double Rise = 0, Cross = 0; // the ground under the hooves, degrees
+    double HeadFree = 1;
+    bool bCut = false;
     float Cue = 0;
     TArray<int32, TInlineAllocator<8>> GaitCues;
     bool bTookOff = false;

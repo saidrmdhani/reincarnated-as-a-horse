@@ -16,7 +16,7 @@ scene = bpy.context.scene
 rig = scene.objects["NAQEEB • Pose controls"]
 body = scene.objects["Naqeeb • warmblood"]
 bones = {bone.name for bone in rig.data.bones}
-assert len(bones) == 36
+assert len(bones) == 44
 
 materials = set()
 triangles = 0
