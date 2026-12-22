@@ -37,6 +37,8 @@ def validate_launchers(stage, target):
         ).strip()
         if actual_arch != "arm64":
             raise ValueError(f"The Mac executable must be arm64. Found: {actual_arch}")
+        if not list((contents / "UE" / PROJECT / "Content" / "Paks").glob("*.utoc")):
+            raise ValueError("The Mac app has no cooked game content.")
     if target == "win64" and not (stage / f"{PROJECT}.exe").is_file():
         raise ValueError("The Win64 launcher is missing from the UAT archive.")
     if target == "linux":
@@ -122,6 +124,9 @@ def main():
     ]
     if args.target == "win64":
         command.append("-prereqs")
+    if args.target == "mac":
+        # Without the package step, UAT archives the app before Xcode adds the game content.
+        command.append("-package")
     log = output / "package.log"
     print(f"Unreal packaging log: {log}", flush=True)
     with log.open("wb") as file:
