@@ -263,8 +263,8 @@ void UNaqeebMesh::Feel(AHorseRunner& Horse, float Delta, bool bFalling, float Sp
         Swing.Velocity = 110;
     bMoving = Speed > 1;
     Swing.Step(Delta, FMath::Clamp(-YawRate * .12f, -25.f, 25.f), 60, 8);
-    const float Bounce = 5 * Pace * FMath::Sin(Phase * 4 * UE_PI);
-    Lift = Riding::Ease(Lift, bFalling ? 26 : 22 * Pace * Pace + Bounce, 4, Delta);
+    // The air streams the tail out behind a gallop, so only a jump raises it further.
+    Lift = Riding::Ease(Lift, bFalling ? 12 : 0, 4, Delta);
     if (!GaitCues.IsEmpty())
     {
         Cue = Riding::GaitLift(GaitCues[0]);

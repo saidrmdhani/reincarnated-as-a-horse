@@ -9,6 +9,7 @@ template <int N>
 struct Strand
 {
     std::array<Vec, N + 1> at{}, rate{}, shape{};
+    double heave = 0; // how fast the root has been climbing, cm/s
     bool ready = false;
 
     struct Hair
@@ -19,6 +20,7 @@ struct Strand
         double damp = 1.2;            // loss to the world, per second
         double rub = 9;               // loss between neighbouring links, per second
         double weight = 1;            // share of gravity the hair feels
+        double held = 0;              // share of a stride's bounce the muscles at the root take out of the hair
     };
 
     // `goal` is the groomed shape in the world this frame. `clear` pushes the far end of a link out of the body.
@@ -30,6 +32,7 @@ struct Strand
         {
             at = shape = goal;
             rate = {};
+            heave = 0;
             ready = true;
             return;
         }
@@ -42,6 +45,11 @@ struct Strand
             std::array<Vec, N + 1> now;
             for (int i = 0; i <= N; ++i)
                 now[i] = mix(shape[i], goal[i], double(s) / steps);
+            // The hair rides up and down with the root instead of cracking like a whip at every stride.
+            const double rise = (now[0].z - at[0].z) / h;
+            heave += (rise - heave) * (1 - std::exp(-h / .3));
+            for (Vec& p : at)
+                p.z += (rise - heave) * hair.held * h;
             std::array<Vec, N + 1> next = at;
             next[0] = now[0];
             rate[0] = (now[0] - at[0]) * (1 / h);

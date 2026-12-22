@@ -74,7 +74,7 @@ struct Horse
         const double turned = std::clamp(turn, -most, most);
         double v = dot(velocity, ahead);
         const double top = horse::kGaitSpeed[rider.gait];
-        if (rider.forward && v < top)
+        if (rider.forward && v <= top)
             v = std::min(top, v + 3000 * horse::push(float(std::fabs(v))) * dt * rider.forward);
         else
             v = std::copysign(double(horse::slowed(float(std::fabs(v)), float(dt))), v);

@@ -58,20 +58,25 @@ private:
     {
         const Vec tip{129.78, 0, 22.22};
         const Frame& f = m.footing.frame;
+        // The clips flap the tail once a stride. The hair makes its own waves, so it only follows how the tail is carried.
         std::array<Vec, 6> goal;
-        Pose shaped = p;
+        Quat lean;
+        Vec end = p.at[Tail1];
+        goal[0] = f.out(end);
         for (int i = 0; i < 5; ++i)
         {
+            const Vec link = i < 4 ? p.at[Tail1 + i + 1] - p.at[Tail1 + i] : p.turn[Tail5].turn(tip - rest.at[Tail5]);
+            calm[i] = groomed ? mix(calm[i], link, 1 - std::exp(-m.footing.dt / .35)) : link;
             const double share = .12 + .06 * i;
-            shaped.rotate(Tail1 + i, about(kUp, (m.swing + m.carriage.swish) * share) * about(kLeft, -m.lift * share));
+            lean = about(kUp, (m.swing + m.carriage.swish) * share) * about(kLeft, -m.lift * share) * lean;
+            end = end + lean.turn(unit(calm[i])) * length(link);
+            goal[i + 1] = f.out(end);
         }
-        for (int i = 0; i < 5; ++i)
-            goal[i] = f.out(shaped.at[Tail1 + i]);
-        const Vec last = shaped.at[Tail5] + shaped.turn[Tail5].turn(tip - rest.at[Tail5]);
-        goal[5] = f.out(last);
+        groomed = true;
         const Vec croup = p.at[Tail1];
         const Quat trunk = p.turn[Pelvis];
         typename Strand<5>::Hair hair;
+        hair.held = .7;
         tail.step(m.footing.dt, goal, m.wind, hair, [&](Vec from, Vec at, int i) {
             // Keep the hair behind the buttocks, off the flanks and off the ground.
             Vec q = trunk.inverse().turn(f.in(at) - croup);
@@ -100,6 +105,8 @@ private:
     }
 
     Strand<5> tail;
+    std::array<Vec, 5> calm{}; // each link of the tail as the clip carries it, over the last stride
+    bool groomed = false;
     double body = 1;
     bool started = false;
 };

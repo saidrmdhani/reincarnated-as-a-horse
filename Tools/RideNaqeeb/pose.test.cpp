@@ -10,7 +10,6 @@ constexpr double kFrame = 1 / 120.;
 
 Vec toe(const sim::Horse& h, int leg) { return h.frame.out(toeOf(h.pose, leg)); }
 double croup(const sim::Horse& h) { return h.pose.at[Pelvis].z; }
-double flank(const sim::Horse& h, int bone) { return h.pose.at[bone].z; }
 
 sim::Horse galloping(double dt = kFrame, double relay = 0)
 {
@@ -293,6 +292,34 @@ TEST(theHairFollowsThroughAndSettles)
     CHECK(late.second < 40);
 }
 
+// From the rider's camera the tail streams in one long shape. It never cracks up at the lens and folds into a wad.
+PROPERTY(theTailStreamsBehindTheRide, 30)
+{
+    const double dt = 1 / g.range(35, 144);
+    sim::Horse h;
+    h.wind = {g.range(-250, 250), g.range(-250, 250), 0};
+    const sim::Rider rider{1, 0, g.between(1, 3)};
+    for (double t = 0; t < 4; t += dt)
+        h.tick(dt, rider);
+    const Vec eye{548, 0, 285};
+    double least = 180, low = 90, high = -90, still = 90, wave = -90;
+    for (double t = 0; t < 3; t += dt)
+    {
+        h.tick(dt, rider);
+        const Vec root = h.pose.at[Tail1], hair = h.pose.at[Tail5] - root, end = h.pose.at[Tail5] - h.pose.at[Tail4];
+        still = std::min(still, std::atan2(-end.z, flat(end)) * 180 / kPi);
+        wave = std::max(wave, std::atan2(-end.z, flat(end)) * 180 / kPi);
+        least = std::min(least, std::acos(dot(unit(hair), unit(eye - root))) * 180 / kPi);
+        const double drop = std::atan2(-hair.z, flat(hair)) * 180 / kPi;
+        low = std::min(low, drop);
+        high = std::max(high, drop);
+    }
+    ht::note("gait %d: %.0f degrees off the lens, hangs between %.0f and %.0f", rider.gait, least, low, high);
+    CHECK(least > 40);
+    CHECK(high - low < 20);
+    CHECK(wave - still > 4);
+}
+
 // Wild riding never throws the tail through the ground or folds the mane over.
 PROPERTY(theHairStaysOnTheHorse, 40)
 {
@@ -310,6 +337,9 @@ PROPERTY(theHairStaysOnTheHorse, 40)
             CHECK(h.pose.at[i].z > 0);
             CHECK(length(h.pose.at[i] - h.pose.at[Tail1]) < 130);
         }
+        const Vec tip = h.pose.at[Tail5] + h.pose.turn[Tail5].turn(Vec{129.78, 0, 22.22} - restPose().at[Tail5]);
+        ht::note("the tip hangs %.1f cm up", tip.z);
+        CHECK(tip.z > 2);
         for (const Quat& q : h.motion.mane.turn)
             CHECK(std::isfinite(q.w) && std::isfinite(q.x));
     }
