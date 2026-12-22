@@ -1,0 +1,42 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "probes": [
+    {
+      "features": [
+        "PaddockField",
+        "PaddockToys",
+        "PaddockMouth",
+        "George",
+        "GeorgeProbe"
+      ],
+      "passes": 2
+    },
+    {
+      "features": [
+        "PaddockField",
+        "PaddockToys",
+        "PaddockMouth",
+        "George",
+        "GeorgeLateProbe"
+      ],
+      "script": "Tools/George/late-join.sh"
+    }
+  ],
+  "perf": [
+    {
+      "features": [
+        "PaddockField",
+        "MeadowLight",
+        "MeadowBackdrop",
+        "RideNaqeeb",
+        "PaddockMouth",
+        "PaddockExpression",
+        "PaddockToys",
+        "PaddockFlop",
+        "George",
+        "GeorgeRideProbe"
+      ],
+      "frames": 11000
+    }
+  ]
+}

@@ -42,6 +42,7 @@ Each slice owns one folder per kind of file, named after the slice in PascalCase
 | Meadow life | `Source/HorseGame/Features/MeadowLife/` | `Content/Features/MeadowLife/` | `MeadowLife` |
 | Water wake | `Source/HorseGame/Features/WaterWake/` | `Content/Features/WaterWake/` | `WaterWake` |
 | Ride film | `Source/HorseGame/Features/RideFilm/` | none | `RideFilm` |
+| George | `Source/HorseGame/Features/George/` | none | `George` |
 
 The foundation owns shared runtime files including `Pasture.h`, `Pasture.cpp`, `Foundation/`, `Features/RailFixture/`, `Config/`, the `.uproject`, `HorseGame.Build.cs` and `Tools/*.sh`. Coordinate shared changes with the integrator and land them separately. Give each shared map or Blueprint one editor at a time. Use a private test level while a dependency is pending.
 
