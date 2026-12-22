@@ -4,11 +4,11 @@ Use this guide when adding a playable action, world object, biome or game mechan
 
 ## Start
 
-1. Reuse the persistent warm verify worktree (`../horse-verify`) or branch from latest `origin/main`, then check the baseline in one command:
+1. Branch from the latest `origin/main` in the [one checkout](../AGENTS.md#fast-agent-workflow), then check the baseline:
 
    ```sh
    git fetch origin main
-   cd ../horse-verify && git switch -C slice/place-a-rail origin/main
+   git switch -c slice/place-a-rail origin/main
    ./Tools/verify.sh --no-perf
    ```
 

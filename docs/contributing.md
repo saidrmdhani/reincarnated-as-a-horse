@@ -4,7 +4,7 @@ Use these instructions when a player asks to play, build, catch up or find inspi
 
 ## Let's play
 
-1. Fetch `origin/main`. Keep unfinished work intact. Fast-forward a clean local main when possible. For a dirty, divergent or feature checkout, play from a separate clean checkout of the requested revision. Never discard someone's work to start a session.
+1. Fetch `origin/main`. Keep unfinished work intact. Fast-forward a clean local main when possible. On a dirty, divergent or feature checkout, commit unfinished work to its own branch, then switch to the requested revision. Follow [Keep one checkout](../AGENTS.md#fast-agent-workflow) when someone else is using it. Never discard someone's work to start a session.
 2. Confirm the host and client use compatible builds. If the host is behind, use its revision for this visit or offer a local session. Keep an ongoing gathering running.
 3. Follow [Run local multiplayer](../README.md#run-local-multiplayer). Build on first use and after changes to the engine, project settings or source. Join the configured host. When the host shares a ride code and `.env.eos` is set up, [join by code](../README.md#play-online) from the TrailMenu first. With no host, start a loopback server and join it locally. Confirm the client entered the map. On failure report the failed step and log location.
 4. Leave the player in the game. Save briefings, suggestions and spoilers for when they ask.
@@ -28,7 +28,7 @@ Look at recent changes, the [vision](vision.md) and the [roadmap](roadmap.md). S
 
 Fetch and integrate the latest remote main on the feature branch. Review the full diff against that base. Test the exact commit to publish. Each new commit or integration invalidates earlier results.
 
-For code, content, configuration or build changes, run verification in the persistent warm checkout (`../horse-verify` when the main checkout is dirty or running a server) with the editor closed. `./Tools/verify.sh` skips UBT when `Source/` is unchanged (or builds incrementally in ~3–4 s with non-unity 8-core `ccache`), runs unit tests and overlapped multiplayer probes in parallel on distinct ports, deduplicates `RailJumpProbe` when `perf-check.sh` runs it, and automatically runs `./Tools/perf-check.sh` whenever runtime C++, `Content/`, `Art/`, or `Config/` files changed:
+For code, content, configuration or build changes, commit the candidate, then run verification in the [one checkout](../AGENTS.md#fast-agent-workflow) with the editor closed. If a server or client is running from it, ask before stopping it. `./Tools/verify.sh` skips UBT when `Source/` is unchanged (or builds incrementally in ~3–4 s with non-unity 8-core `ccache`), runs unit tests and overlapped multiplayer probes in parallel on distinct ports, deduplicates `RailJumpProbe` when `perf-check.sh` runs it, and automatically runs `./Tools/perf-check.sh` whenever runtime C++, `Content/`, `Art/`, or `Config/` files changed:
 
 ```sh
 ./Tools/verify.sh

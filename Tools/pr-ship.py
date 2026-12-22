@@ -732,7 +732,7 @@ def cmd_integrate(args: argparse.Namespace) -> int:
 
     # Ensure dirty tree won't be clobbered
     if git("status", "--porcelain").strip():
-        print("ERROR: Working tree is dirty. Commit, stash, or run from ../horse-verify.", file=sys.stderr)
+        print("ERROR: Working tree is dirty. Commit the changes to their branch, then run integrate again.", file=sys.stderr)
         return 2
 
     owner, repo = get_owner_repo()

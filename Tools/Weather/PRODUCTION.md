@@ -1,7 +1,7 @@
 # Art pass production log — "The ride after the rain"
 
 Persistent record for the studio art pass (brief: `/home/bbq/Documents/Horse-Studio-Art-Pass.md`).
-Worktree `/home/bbq/projects/horse-artpass`, branch `art/ride-after-rain`, based on `04085f6`.
+Started on branch `art/ride-after-rain`, based on `04085f6`.
 Update this file at the end of every working block so the work survives compaction.
 
 ## Baseline (04085f6)

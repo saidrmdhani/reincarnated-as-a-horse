@@ -5,7 +5,7 @@ description: Ship one or more GitHub PRs end-to-end in Reincarnated as a Horse i
 
 # Ship PRs (Fast, Low-Token Protocol)
 
-Run everything from the persistent warm checkout (`../horse-verify`, or `$HORSE_VERIFY_DIR`). Never create scratch `/tmp/horse-*` worktrees, never run raw `gh pr diff` / `gh pr view` loops, and never run serial `test-server.sh` chains.
+Run everything from the [one checkout](../../../AGENTS.md#fast-agent-workflow), starting with a clean working tree. Never run raw `gh pr diff` / `gh pr view` loops or serial `test-server.sh` chains.
 
 ## 5-step loop (target: 3–5 agent turns)
 
@@ -27,7 +27,7 @@ Run everything from the persistent warm checkout (`../horse-verify`, or `$HORSE_
    ```sh
    ./Tools/pr-ship.sh integrate <PR...>
    ```
-   Resets `../horse-verify` onto latest `origin/main`, merges PRs base-first with `--no-ff`, records exact `headRefOid` locks and auto-discovered probes in `build/pr-ship-state.json`.
+   Switches the checkout to a `verify/ship-<PRs>` branch at the latest `origin/main`, merges PRs base-first with `--no-ff`, records exact `headRefOid` locks and auto-discovered probes in `build/pr-ship-state.json`.
    If a conflict stops the merge, read ONLY the reported file + line ranges, resolve in one parallel edit turn, run `git add <files> && git commit --no-edit`, then continue.
 
 4. **Verify the exact integrated commit in one shot (~20–45 s):**
@@ -43,6 +43,10 @@ Run everything from the persistent warm checkout (`../horse-verify`, or `$HORSE_
    ./Tools/pr-ship.sh publish
    ```
    Refuses to push unless: working tree is clean, `HEAD == verifiedSha`, `origin/main` did not advance, every PR's GitHub `headRefOid` still matches the reviewed & merged SHA, and `perf-check.sh` passed whenever runtime/visual files changed. Fast-forward pushes `HEAD:refs/heads/main` and verifies the remote tip.
+   Then return the checkout to `main`:
+   ```sh
+   git switch main && git merge --ff-only origin/main && git branch -d verify/ship-<PRs>
+   ```
 
 ## Hard quality rules (never weaken)
 
