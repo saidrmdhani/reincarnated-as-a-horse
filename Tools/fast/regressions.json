@@ -333,5 +333,27 @@
   "caught_by": [
    "unit:MeadowLife"
   ]
+ },
+ {
+  "id": "ride-tail-wad",
+  "found_by": "Riding in the editor",
+  "what": "The croup's bounce cracked the galloping tail like a whip, so once a stride it pointed at the rider and read as a ball.",
+  "file": "Source/HorseGame/Features/RideNaqeeb/Motion.h",
+  "find": "hair.held = .7;",
+  "replace": "hair.held = 0;",
+  "caught_by": [
+   "unit:RideNaqeeb/pose"
+  ]
+ },
+ {
+  "id": "meadow-torn-flower",
+  "found_by": "RideFilm ride scene",
+  "what": "Hooves pushed the two sides of a flower on the path apart at full strength and drew it as a long streak.",
+  "file": "Source/HorseGame/Features/MeadowCover/HoofWake.h",
+  "find": "kPartOver = 80;",
+  "replace": "kPartOver = 1;",
+  "caught_by": [
+   "unit:MeadowCover/wake"
+  ]
  }
 ]

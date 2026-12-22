@@ -13,6 +13,13 @@ using lowpoly::Vec;
 
 inline constexpr double kRecover = 1;    // seconds a blade takes to stand up again
 inline constexpr double kTeleport = 400; // cm in one step: no horse runs that far, so its wake starts afresh
+inline constexpr double kPart = 44;      // cm a horse pushes a tall blade out of its way at most
+inline constexpr double kPartOver = 80;  // cm from the middle of the path where it is pushed half of that
+
+// How far a blade that many cm from the middle of the path is pushed aside. Nothing at the middle and more
+// farther out, so a flower the path runs through moves in one piece instead of being pulled in two. Breeze
+// draws the same sum with these numbers.
+inline double part(double out) { return kPart * out / (std::fabs(out) + kPartOver); }
 
 class HoofWake
 {

@@ -57,4 +57,13 @@ TEST(a_teleport_starts_a_fresh_wake)
     CHECK(flat(wake.tail(), {9000, 9000, 0}) < 1e-9);
 }
 
+// Found on film: petals smeared into orange streaks across the path of the hooves.
+PROPERTY(a_flower_on_the_path_keeps_its_shape, 500)
+{
+    const double at = g.range(-120, 120), wide = g.range(3, 25);
+    const double now = wide + part(at + wide) - part(at);
+    ht::note("a head %.0f cm wide at %.0f is drawn %.0f wide", wide, at, now);
+    CHECK(now >= wide && now < wide * 1.7);
+}
+
 HORSETEST_MAIN()

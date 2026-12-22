@@ -13,6 +13,7 @@ graphs in place (meshes keep their references), editor closed:
   Tools/Weather/rebuild-motion.sh
 """
 
+import re
 import sys
 from pathlib import Path
 
@@ -115,11 +116,15 @@ for (int i = 0; i < 4; i++)
     push = push * push * (3 - 2 * push) * bendable;
     float down = 1 - smoothstep(0.15, 0.6, k);
     float laid = push * (down - 0.32 * smoothstep(0.45, 0.68, k) * (1 - smoothstep(0.68, 1.0, k)));
-    o.xy += d / (dist + 1) * laid * 40.0 + went * laid * 32.0 * saturate(sqrt(len2) / 250.0);
+    o.xy += d / (dist + PART_OVER) * laid * PART + went * laid * 32.0 * saturate(sqrt(len2) / 250.0);
     o.z -= push * down * height * 0.55 * (1 - wood);
 }
 return o;
 """
+# How far a horse parts the grass is a rule with a test, so its numbers live with the rule.
+WAKE = (Path(__file__).resolve().parents[2] / "Source/HorseGame/Features/MeadowCover/HoofWake.h").read_text()
+for word, constant in (("PART_OVER", "kPartOver"), ("PART", "kPart")):
+    BEND = BEND.replace(word, "%.1f" % float(re.search(r"%s = ([\d.]+);" % constant, WAKE).group(1)))
 
 NORMAL = """
 float low = LP.z < 90 ? 0.88 : 0;
