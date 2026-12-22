@@ -17,7 +17,7 @@ namespace
 {
 constexpr int32 DropCount = 480;
 constexpr float LegWidth = 9;
-const FTransform Hidden(FQuat::Identity, FVector(0, 0, -100000), FVector(0.001));
+const FTransform WakeHidden(FQuat::Identity, FVector(0, 0, -100000), FVector(0.001));
 } // namespace
 
 UWaterWakeFeature::UWaterWakeFeature()
@@ -81,7 +81,7 @@ void UWaterWake::Setup(UStaticMeshComponent& Sheet, UStaticMesh& Drop, double Mi
     Pool->SetCullDistances(4500, 6000);
     Pool->RegisterComponent();
     TArray<FTransform> Start;
-    Start.Init(Hidden, DropCount);
+    Start.Init(WakeHidden, DropCount);
     Pool->AddInstances(Start, false, true);
     Air.SetNum(DropCount);
 }
@@ -192,7 +192,7 @@ void UWaterWake::Fly(float Dt)
     {
         if (One.size <= 0)
         {
-            Shown.Add(Hidden);
+            Shown.Add(WakeHidden);
             continue;
         }
         // A drop thrown this frame has only just left the water.
@@ -200,7 +200,7 @@ void UWaterWake::Fly(float Dt)
         {
             Field.strike(One.x, One.y, 7 + 3 * One.size, .35f + 1.1f * One.size);
             One.size = 0;
-            Shown.Add(Hidden);
+            Shown.Add(WakeHidden);
             continue;
         }
         ++Flying;

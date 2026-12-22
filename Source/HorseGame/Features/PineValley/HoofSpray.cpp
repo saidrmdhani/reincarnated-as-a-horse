@@ -12,7 +12,7 @@
 namespace
 {
 constexpr int32 PoolSize[] = {72, 36};
-const FTransform Hidden(FQuat::Identity, FVector(0, 0, -100000), FVector(0.001));
+const FTransform SprayHidden(FQuat::Identity, FVector(0, 0, -100000), FVector(0.001));
 } // namespace
 
 UHoofSpray::UHoofSpray()
@@ -41,7 +41,7 @@ void UHoofSpray::OnRegister()
         Pool->NumCustomDataFloats = 1;
         Pool->RegisterComponent();
         TArray<FTransform> Start;
-        Start.Init(Hidden, PoolSize[Kind]);
+        Start.Init(SprayHidden, PoolSize[Kind]);
         Pool->AddInstances(Start, false, true);
         Bits[Kind].SetNum(PoolSize[Kind]);
         Pools.Add(Pool);
@@ -169,7 +169,7 @@ void UHoofSpray::TickComponent(float DeltaTime, ELevelTick TickType, FActorCompo
         {
             if (Bit.Life <= 0)
             {
-                Transforms.Add(Hidden);
+                Transforms.Add(SprayHidden);
                 continue;
             }
             // The new burst was observed at this frame boundary, after any hitch.
@@ -190,7 +190,7 @@ void UHoofSpray::TickComponent(float DeltaTime, ELevelTick TickType, FActorCompo
             if (Bit.Age >= Bit.Life)
             {
                 Bit.Life = 0;
-                Transforms.Add(Hidden);
+                Transforms.Add(SprayHidden);
                 bActive = true; // hide it this frame
                 continue;
             }

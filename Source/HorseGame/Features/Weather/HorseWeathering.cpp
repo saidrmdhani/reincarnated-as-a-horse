@@ -19,7 +19,7 @@ TMap<TObjectKey<UWorld>, Weather::FSurfaceClassifier>& Classifiers()
 }
 
 constexpr int32 PoolSize = 360;
-const FTransform Hidden(FQuat::Identity, FVector(0, 0, -100000), FVector(0.001));
+const FTransform WeatheringHidden(FQuat::Identity, FVector(0, 0, -100000), FVector(0.001));
 } // namespace
 
 namespace Weather
@@ -89,7 +89,7 @@ void UHorseWeathering::OnRegister()
     Prints->SetCullDistances(3000, 4500);
     Prints->RegisterComponent();
     TArray<FTransform> Start;
-    Start.Init(Hidden, PoolSize);
+    Start.Init(WeatheringHidden, PoolSize);
     Prints->AddInstances(Start, false, true);
     PrintState.SetNum(PoolSize);
 }
