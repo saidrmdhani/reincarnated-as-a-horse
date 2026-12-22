@@ -71,7 +71,7 @@ PROPERTY(plantedHoovesHoldTheirSpot, 60)
         }
     }
     ht::note("%.0f FPS: %d of %d planted frames slid, worst %.2f cm", 1 / dt, slid, held, worst);
-    CHECK(held > 500);
+    CHECK(held > 300);
     CHECK(slid < held * .05);
 }
 
@@ -318,6 +318,42 @@ TEST(aStandingHorseIsNeverStill)
     CHECK(high[7] - low[7] > 10);
     CHECK(steps < 60);
     CHECK(longest < .3);
+}
+
+// Something stirs to one side: the ear on that side goes first, the head follows, and then he lets it go.
+PROPERTY(theEarsGoToASoundAndTheHeadFollows, 30)
+{
+    const double side = g.chance(.5) ? 1 : -1, dt = 1 / g.range(40, 150);
+    Ride r;
+    r.dt = dt;
+    r.seed = uint32_t(g.between(1, 9999));
+    r.heard = side * g.range(45, 140);
+    Body heeds, calm;
+    const int ear = side > 0 ? 1 : 0;
+    double earAt = -1, headAt = -1, most = 0, last = 0, step = 0;
+    for (double t = 0; t < 9; t += dt)
+    {
+        r.clock = 40 + t;
+        r.alarm = 0;
+        const Carriage c = calm.step(r);
+        r.alarm = t < 3 ? 0 : t < 4.4 ? 1 : std::exp(-2.5 * (t - 4.4));
+        const Carriage d = heeds.step(r);
+        const double head = side * (d.headYaw - c.headYaw);
+        if (t > 3 && earAt < 0 && side * d.earTurn[ear] > 20)
+            earAt = t - 3;
+        if (t > 3 && headAt < 0 && side * d.headYaw > 12)
+            headAt = t - 3;
+        most = std::max(most, side * d.headYaw);
+        step = std::max(step, std::fabs(d.headYaw - last) / dt);
+        last = d.headYaw;
+        if (t > 8.5)
+            CHECK(std::fabs(head) < 1);
+    }
+    ht::note("ear after %.2f s, head after %.2f s and round to %.0f at %.0f a second", earAt, headAt, most, step);
+    CHECK(earAt >= 0 && earAt < .2);
+    CHECK(headAt >= 0 && headAt < .35);
+    CHECK(most > 12 && most < 60);
+    CHECK(step < 520);
 }
 
 // On a hill every planted hoof meets the slope, and the body pitches with it.

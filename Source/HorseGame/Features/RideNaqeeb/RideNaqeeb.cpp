@@ -310,6 +310,15 @@ ride::Ground UNaqeebMesh::FindGround(const AHorseRunner& Horse, const lowpoly::V
     return {Plain(At), Plain(Normal), true};
 }
 
+void UNaqeebMesh::Notice(const FVector& At, float Strength)
+{
+    if (Strength <= FMath::Max(.05f, Alarm * .8f))
+        return;
+    Heard = At;
+    Alarm = FMath::Min(Strength, 1.f);
+    Heeding = .7f + .9f * Alarm;
+}
+
 // Works out how the horse carries its weight this frame. NaqeebAnim poses the bones from it.
 void UNaqeebMesh::Carry(AHorseRunner& Horse, float Delta, bool bFalling)
 {
@@ -347,6 +356,11 @@ void UNaqeebMesh::Carry(AHorseRunner& Horse, float Delta, bool bFalling)
         }
     HeadFree = Riding::Ease(HeadFree, bHead ? 0 : 1, 5, Delta);
     Feels.free = HeadFree;
+    if ((Heeding -= Delta) <= 0)
+        Alarm = Riding::Ease(Alarm, 0, 2.5f, Delta);
+    Feels.alarm = Alarm;
+    if (Alarm > .01f)
+        Feels.heard = FMath::FindDeltaAngleDegrees(Ahead.Rotation().Yaw, (Heard - Place.GetLocation()).Rotation().Yaw);
     Carriage = Body.step(Feels);
 
     Moment.carriage = Carriage;

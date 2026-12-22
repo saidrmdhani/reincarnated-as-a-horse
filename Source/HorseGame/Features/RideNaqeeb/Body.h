@@ -28,6 +28,8 @@ struct Ride
     double clock = 0;      // shared seconds
     uint32_t seed = 0;     // the player
     double free = 1;       // 0 while something else moves the head
+    double heard = 0;      // how far right of the heading something stirred, degrees
+    double alarm = 0;      // how much it matters, 0 to 1, fading
 };
 
 // How the body departs from the clip.
@@ -175,6 +177,7 @@ public:
         still = speed < 5 && std::fabs(rate) < 20 && !r.air ? still + dt : 0;
         calm += ((still > .9 ? 1 : 0) - calm) * (1 - std::exp(-dt * (still > .9 ? 1.4 : 9)));
         c.calm = calm;
+        attention.step(dt, std::clamp(r.alarm, 0., 1.), 19, .75);
         live(c, r, pace);
         held = c;
         return c;
@@ -194,7 +197,17 @@ private:
             c.earBack[i] = 17 * pace + 26 * std::min(c.sit, 1.) + 7 * glance(s, ear + 6, t, 3.7, .12) +
                            (1 - .6 * pace) * 30 * swell(flick) * std::fabs(std::sin(flick * 9));
         }
-        const double idle = calm * r.free;
+        // Something stirred: the near ear goes to it, then the head comes up and round as far as the pace allows.
+        const double heed = r.free * std::clamp(attention.x, 0., 1.1), toward = std::clamp(r.heard, -100., 100.);
+        for (int i = 0; i < 2; ++i)
+        {
+            c.earTurn[i] = mix(c.earTurn[i], .62 * toward, std::min(1., heed * 1.3));
+            c.earBack[i] = mix(c.earBack[i], -9 + .16 * std::fabs(toward), std::min(1., heed));
+        }
+        c.headYaw += heed * (1 - .55 * pace) * .34 * toward;
+        c.neck += heed * (1 - .5 * pace) * 8;
+        c.headPitch += heed * 2;
+        const double idle = calm * r.free * (1 - std::min(1., heed));
         const double shake = event(s, 20, t, 21, .8, .55), rattle = swell(shake) * std::sin(shake * .8 * 2 * kPi * 4.6);
         c.headYaw += idle * (10 * glance(s, 21, t, 6.1, .12) + 8 * rattle);
         c.headRoll += idle * (3 * glance(s, 22, t, 7.3, .14) + 9 * rattle);
@@ -220,7 +233,7 @@ private:
     bool ready = false, braking = false;
     Vec last, rough, felt;
     double yaw = 0, turning = 0, gathered = 0, late = 0, lateFall = 0, effort = 0, breath = 0, still = 0, calm = 0;
-    Spring sit, push, surge, neck, nod, bank, chest, hips, lead, pitch, tilt, front, hind;
+    Spring sit, push, surge, neck, nod, bank, chest, hips, lead, pitch, tilt, front, hind, attention;
     Carriage held;
 };
 

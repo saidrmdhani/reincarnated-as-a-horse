@@ -60,6 +60,10 @@ public:
     // The air around the horse in the world, cm/s. It moves the tail and mane. The weather sets it.
     FVector Wind = FVector(60, 190, 0);
 
+    // Something stirred nearby: birds going up, a branch coming down. The ears and head turn to it for a
+    // moment. It never moves the camera or the controls.
+    void Notice(const FVector& At, float Strength);
+
     // How the horse carries itself, and its hooves at the last pose.
     const ride::Carriage& GetCarriage() const { return Carriage; }
     const std::array<ride::Hoof, ride::kLegs>& GetHooves() const;
@@ -96,6 +100,8 @@ private:
     float StrideRate = 0;
     double Rise = 0, Cross = 0; // the ground under the hooves, degrees
     double HeadFree = 1;
+    FVector Heard = FVector::ZeroVector;
+    float Alarm = 0, Heeding = 0; // how much it matters, and seconds left to look at it
     bool bCut = false;
     float Cue = 0;
     TArray<int32, TInlineAllocator<8>> GaitCues;
