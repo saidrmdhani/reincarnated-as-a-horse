@@ -1,0 +1,16 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "reads": ["Gamepad_FaceButton_Bottom", "Gamepad_LeftTrigger", "Gamepad_Special_Left", "SpaceBar", "W"],
+  "probes": [
+    {
+      "features": ["PaddockField", "PaddockToys", "PaddockMouth", "PaddockExpression", "PaddockFlop", "MudHoofprints", "RideNaqeeb", "ActNatural", "ActNaturalProbe"],
+      "passes": 2
+    }
+  ],
+  "perf": [
+    {
+      "features": ["PaddockField", "MeadowLight", "MeadowBackdrop", "RideNaqeeb", "PaddockMouth", "PaddockExpression", "PaddockToys", "PaddockFlop", "MudHoofprints", "George", "ActNatural", "ActNaturalProbe"],
+      "frames": 11000
+    }
+  ]
+}

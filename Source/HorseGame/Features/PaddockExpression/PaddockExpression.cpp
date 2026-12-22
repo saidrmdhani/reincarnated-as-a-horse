@@ -1,4 +1,5 @@
 #include "Features/PaddockExpression/PaddockExpression.h"
+#include "Features/ActNatural/ActNatural.h"
 #include "Features/GameFeelFeedback/GameFeelFeedback.h"
 
 #include "Components/AudioComponent.h"
@@ -63,6 +64,12 @@ bool UPaddockExpressionComponent::Calling() const
     return Inhale >= 0 || GetWorld()->GetTimeSeconds() - LocalRelease < whinny::seconds(VoiceStrength);
 }
 
+bool UPaddockExpressionComponent::Striking() const
+{
+    const double Age = APasserby::ServerNow(*GetWorld()) - StrikeStart;
+    return StrikeStart >= 0 && Age >= 0 && Age < passerby::kKickSeconds;
+}
+
 void UPaddockExpressionComponent::ResetActions()
 {
     if (!GetOwner()->HasAuthority())
@@ -84,9 +91,10 @@ void UPaddockExpressionComponent::ReadInput(AHorseRunner& Horse)
     const FKey Call = Keys.Get(EAction::Call);
     const bool Modifier = PC->IsInputKeyDown(EKeys::Gamepad_Special_Left) && Horse.FindComponentByClass<UBreakawayRopeComponent>();
     const bool ToyModifier = PC->IsInputKeyDown(EKeys::Gamepad_Special_Left) && Horse.FindComponentByClass<UTrialInteractionComponent>();
+    const bool NaturalModifier = PC->IsInputKeyDown(EKeys::Gamepad_Special_Left) && Horse.FindComponentByClass<UActNatural>();
     const bool Active = Paddock::InputActive(Horse) && !Paddock::Down(Horse) && !Paddock::InterruptPressed(*PC);
     const int8 Side = Active ? int8(int(PC->IsInputKeyDown(Keys.Get(EAction::LookRight)) || (!ToyModifier && PC->IsInputKeyDown(EKeys::Gamepad_RightTrigger))) -
-                                    int(PC->IsInputKeyDown(Keys.Get(EAction::LookLeft)) || PC->IsInputKeyDown(EKeys::Gamepad_LeftTrigger))) : 0;
+                                    int(PC->IsInputKeyDown(Keys.Get(EAction::LookLeft)) || (!NaturalModifier && PC->IsInputKeyDown(EKeys::Gamepad_LeftTrigger)))) : 0;
     if (KeySide != Side)
     {
         KeySide = Side;

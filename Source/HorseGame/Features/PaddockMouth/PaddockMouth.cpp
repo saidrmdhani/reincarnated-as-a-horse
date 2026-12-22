@@ -1,6 +1,7 @@
 #include "Features/PaddockMouth/PaddockMouth.h"
 #include "Features/PaddockMouth/PaddockControls.h"
 #include "Features/PaddockMouth/PaddockRules.h"
+#include "Features/ActNatural/ActNatural.h"
 #include "Features/PaddockToys/PaddockToys.h"
 #include "Features/PaddockField/PaddockField.h"
 #include "Features/PaddockFlop/PaddockFlop.h"
@@ -318,9 +319,13 @@ void UPaddockMouth::UpdateHud()
                 Text += Gamepad ? TEXT("\nHOLD VIEW: RIGHT SHOULDER   Offer ride   LEFT STICK CLICK   Join / leave") : TEXT("\n[   Offer / withdraw a ride       ]   Join / leave");
             if (GetOwner()->FindComponentByClass<UTrialInteractionComponent>())
                 Text += Gamepad ? TEXT("\nHOLD VIEW + RIGHT TRIGGER   Use held toy") : TEXT("\n;   Use held toy");
+            if (GetOwner()->FindComponentByClass<UActNatural>())
+                Text += Gamepad ? FString(TEXT("\nHOLD VIEW + LEFT TRIGGER   Act natural")) : FString::Printf(TEXT("\n%s   Act natural"), *Key(EAction::ActNatural));
         }
         else if (GetWorld()->GetTimeSeconds() < Until)
             Text = Message;
+        else if (const auto* Natural = GetOwner()->FindComponentByClass<UActNatural>(); Natural && !Natural->Feedback().IsEmpty())
+            Text = Natural->Feedback();
         else if (const auto* RopeNote = GetOwner()->FindComponentByClass<UBreakawayRopeComponent>(); RopeNote && !RopeNote->Feedback().IsEmpty())
             Text = RopeNote->Feedback();
         else if (const auto* Trial = GetOwner()->FindComponentByClass<UTrialInteractionComponent>(); Trial && !Trial->Feedback().IsEmpty())
@@ -395,7 +400,7 @@ void UPaddockMouth::TickComponent(float Dt, ELevelTick Type, FActorComponentTick
             Horse.RidingInput.Gamepad = false;
         if (Modifier && (Press(EKeys::Gamepad_FaceButton_Left) || Press(EKeys::Gamepad_FaceButton_Top) ||
                          Press(EKeys::Gamepad_LeftShoulder) || Press(EKeys::Gamepad_RightShoulder) ||
-                         Press(EKeys::Gamepad_LeftThumbstick) || Press(EKeys::Gamepad_RightTrigger)))
+                         Press(EKeys::Gamepad_LeftThumbstick) || Press(EKeys::Gamepad_RightTrigger) || Press(EKeys::Gamepad_LeftTrigger)))
             Horse.RidingInput.Gamepad = true;
         auto* Rope = Horse.FindComponentByClass<UBreakawayRopeComponent>();
         auto* Riders = Horse.FindComponentByClass<UConsentingPassengersComponent>();

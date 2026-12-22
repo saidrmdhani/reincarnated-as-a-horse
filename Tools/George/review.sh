@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 export PORT="${PORT:-17993}" BIND=127.0.0.1
 out="${1:-ValidationCaptures/Local/George}"
-features="PaddockField,MeadowLight,MeadowBackdrop,RideNaqeeb,PaddockMouth,PaddockExpression,PaddockToys,PaddockFlop,George,GeorgeRideProbe"
+features="PaddockField,MeadowLight,MeadowBackdrop,RideNaqeeb,PaddockMouth,PaddockExpression,PaddockToys,PaddockFlop,ActNatural,George,GeorgeRideProbe"
 scene=(-PastureFeatures="$features" -MeadowHour=16 -FieldSeed="${FIELD_SEED:-70}" -NoAssetRegistryCacheWrite -DisablePython)
 mkdir -p build "$out"
 logs=$(mktemp -d build/georgereview-XXXXXX)

@@ -20,6 +20,7 @@ machine to ride the original field without him.
 | V | Kick behind the body |
 | F | Flop or stand |
 | T / Y | Offer a tow or brace for a launch |
+| Z | [Act natural](../ActNatural/README.md): stop, drop what you hold and graze. Press again or push off to stop. |
 | R | Return to safe ground |
 | U | Recover a nearby free prop |
 | Home / End | Ask for a field reset or agree / veto |
@@ -31,6 +32,7 @@ drops, the right face button releases or withdraws, and the top face button
 kicks. D-pad left offers the tail and D-pad right braces for launch. Hold the
 controller's View / Share button and press D-pad right to return to safety,
 left to recover a nearby toy, up to request or agree to a reset, or down to veto.
+Hold View / Share and pull the left trigger to act natural.
 The bottom face button remains jump and D-pad up/down change gait when View /
 Share is not held.
 

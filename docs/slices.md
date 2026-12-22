@@ -43,6 +43,7 @@ Each slice owns one folder per kind of file, named after the slice in PascalCase
 | Water wake | `Source/HorseGame/Features/WaterWake/` | `Content/Features/WaterWake/` | `WaterWake` |
 | Ride film | `Source/HorseGame/Features/RideFilm/` | none | `RideFilm` |
 | George | `Source/HorseGame/Features/George/` | none | `George` |
+| Act natural | `Source/HorseGame/Features/ActNatural/` | none | `ActNatural` |
 
 The foundation owns shared runtime files including `Pasture.h`, `Pasture.cpp`, `Foundation/`, `Features/RailFixture/`, `Config/`, the `.uproject`, `HorseGame.Build.cs` and `Tools/*.sh`. Coordinate shared changes with the integrator and land them separately. Give each shared map or Blueprint one editor at a time. Use a private test level while a dependency is pending.
 
@@ -59,6 +60,7 @@ Check existing bindings before choosing an input. Coordinate new shared bindings
 | T | Date grove (eat a date) |
 | F | Bridge span (build, repair) |
 | N | Neigh (tap to call, hold to draw a breath) |
+| Z | Paddock: act natural (graze, or stop) |
 | Esc, Tab, I | Trail menu (menu, herd, invite) |
 | F6 | Playtest HUD (debug menu; F, P and X only while it is open) |
 | Controller left / right sticks | Camera-relative movement / camera look |
@@ -66,6 +68,7 @@ Check existing bindings before choosing an input. Coordinate new shared bindings
 | Controller menu button, D-pad or left stick, bottom / right buttons | Open and navigate trail menu and Rebirth Office |
 | Paddock: controller face left / right / top, shoulders and triggers | Bite / release / kick, call / flop, gaze |
 | Paddock: D-pad left / right; hold View + D-pad; left-stick click | Offer tail / brace; recovery and reset voting; Paddock guide |
+| Paddock: hold View + left trigger | Act natural |
 
 ## Attach to the game
 

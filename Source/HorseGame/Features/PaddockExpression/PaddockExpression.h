@@ -36,6 +36,7 @@ public:
     void FinishCall();
     void Kick();
     bool Calling() const;
+    bool Striking() const; // From the wind-up until the hooves land.
     void ResetActions(); // Authority only, on personal or field rescue.
     int8 GazeSide() const { return Gaze; }
     uint32 CallsHeard() const { return Releases; }

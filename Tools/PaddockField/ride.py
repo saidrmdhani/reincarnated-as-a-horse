@@ -18,7 +18,7 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 SERVER = ROOT / "Tools/server.sh"
 SCENE = "PaddockField,MeadowLight,MeadowBackdrop,RideNaqeeb"
-TOYS = "PaddockMouth,PaddockExpression,PaddockToys,PaddockFlop"
+TOYS = "PaddockMouth,PaddockExpression,PaddockToys,PaddockFlop,ActNatural"
 
 
 THREAD_TIMINGS = ("GameThreadTime", "RenderThreadTime", "GPUTime", "RHIThreadTime")
