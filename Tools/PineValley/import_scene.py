@@ -3,10 +3,10 @@ from pathlib import Path
 import unreal as u
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Weather"))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "StreamFord"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import shading as sh  # noqa: E402
 import motion  # noqa: E402
-from apply_flow import apply_stream_flow  # noqa: E402
+import stream  # noqa: E402
 
 root = "/Game/Features/PineValley"
 tools = u.AssetToolsHelpers.get_asset_tools()
@@ -72,12 +72,6 @@ def create_weather_collection():
     collection_asset.set_editor_property("vector_parameters", vectors)
     assets.save_loaded_asset(collection_asset, False)
     return collection_asset
-
-
-def collection(mat, key, x=-900, y=0):
-    return node(
-        mat, u.MaterialExpressionCollectionParameter, x, y, collection=mpc, parameter_name=key
-    )
 
 
 # Matte painted surfaces. The faint cool fill keeps shade blue and lets the warm sun read.
@@ -161,119 +155,9 @@ wind = material("Breeze", tangent_space_normal=False, used_with_instanced_static
 motion.breeze(wind, mpc)
 assets.save_loaded_asset(wind, False)
 
-# The stream: a clear current that follows the channel, faster mid-stream than at the banks.
-# The pebbled bed shows through the shallows and deeper water absorbs colour. Foam gathers on banks
-# and stones, rain stipples the surface and every wading hoof pushes out its own rings.
-water = material(
-    "Stream",
-    blend_mode=u.BlendMode.BLEND_TRANSLUCENT,
-    translucency_lighting_mode=u.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING,
-    tangent_space_normal=False,
-)
-depth = node(water, u.MaterialExpressionSubtract, -900, 0)
-edit.connect_material_expressions(
-    node(water, u.MaterialExpressionSceneDepth, -1200, -60), "", depth, "A"
-)
-edit.connect_material_expressions(
-    node(water, u.MaterialExpressionPixelDepth, -1200, 60), "", depth, "B"
-)
-position = node(water, u.MaterialExpressionWorldPosition, -1200, 200)
-clock = node(water, u.MaterialExpressionTime, -1200, 320)
-view = node(water, u.MaterialExpressionCameraVectorWS, -1200, 440)
-cp = sh.climate_pins(water, -1200, 560)
-FLOW = sh.LIB + """
-float d = max(D, 0);
-float across = saturate(1 - abs(P.x + 400) / 300.0);
-// One speed for the whole sheet. A slower edge would shear the pattern without limit.
-float speed = 130.0;
-float2 q = float2(P.x * 0.024, (P.y - T * speed) * 0.016);
-// Broad swells from one smooth octave; finer detail is added near the eye only (see the normal).
-float n0 = L.N(q);
-float e = 0.04;
-float2 slope = float2(L.N(q + float2(e, 0)) - n0, L.N(q + float2(0, e)) - n0) / e * float2(0.024, 0.016) * 22.0;
-// Gentle, broad swells: a stylized current, not brushed metal at grazing angles.
-slope *= (0.5 + 0.5 * across) * 0.38;
-float edge = 1 - saturate(d / 22.0);
-float streak = L.N(float2(P.x * 0.06, (P.y - T * speed) * 0.006)) * 0.6 + L.N(q * 2.7) * 0.4;
-float foam = saturate((edge * 0.95 + streak * 0.95 - 1.0 + Air.y * 0.08) * 5.0) * 0.85;
-"""
-pins = {"D": depth, "P": position, "T": clock, "V": view, "Air": cp["Air"]}
-wire(
-    water,
-    custom(
-        water,
-        FLOW
-        + """
-float3 c = lerp(float3(.36, .86, .78), float3(.03, .48, .56), saturate(d / 28.0));
-c = lerp(c, float3(.02, .26, .38), saturate((d - 40) / 150.0));
-// Broken caustic light dances on the shallow bed beneath the surface.
-float2 cq = float2(P.x * 0.045, (P.y - T * speed * 0.6) * 0.03);
-float caustic = pow(1 - abs(L.N(cq) * 2 - 1), 5) * pow(1 - abs(L.N(cq * 1.7 + 4.1) * 2 - 1), 3);
-c += caustic * (1 - saturate(d / 45.0)) * float3(0.55, 0.65, 0.5) * (1 - Air.x * 0.8);
-float fresnel = pow(1 - saturate(abs(V.z)), 5);
-float3 sky = lerp(float3(.55, .74, .95), float3(.42, .46, .52), Air.x);
-c = lerp(c, sky, fresnel * 0.7);
-// Rain greys and roughens the surface a little.
-c = lerp(c, c * 0.8 + 0.05, Air.y * 0.4);
-return lerp(c, float3(1, 1, 1), foam);
-""",
-        pins,
-    ),
-    P.MP_BASE_COLOR,
-)
-wire(
-    water,
-    custom(
-        water,
-        FLOW + """
-// At grazing angles the surface mirrors the sky and hides the bed, as real water does.
-float fresnel = pow(1 - saturate(abs(V.z)), 5);
-return max(max(lerp(0.32, 0.9, saturate(d / 70.0)), foam), fresnel * 0.95);""",
-        pins,
-        u.CustomMaterialOutputType.CMOT_FLOAT1,
-        y=150,
-    ),
-    P.MP_OPACITY,
-)
-npins = dict(pins)
-npins.update({"H%d" % i: collection(water, "Hoof%d" % i, -1200, 900 + 60 * i) for i in range(4)})
-npins["Cam"] = node(water, u.MaterialExpressionCameraPositionWS, -1200, 1200)
-wire(
-    water,
-    custom(
-        water,
-        FLOW
-        + """
-float2 g = slope;
-g += L.Rings(P.xy, T, Air.y * 0.9) * Air.y * 1.4;
-// Wakes: rings spread from every horse standing in the water and drift downstream.
-float4 H[4] = {H0, H1, H2, H3};
-for (int i = 0; i < 4; i++)
-{
-    if (H[i].w <= 0 || H[i].z > -12) continue;
-    float2 dd = P.xy - H[i].xy - float2(0, 25.0);
-    float r = length(dd) + 1e-3;
-    g += dd / r * sin(r * 0.2 - T * 9.0) * exp(-r / 110.0) * 0.45;
-}
-// Ripple detail near the eye only: far water settles into a calm, alias-free mirror.
-float far = saturate(1 - length(P - Cam) / 1800.0);
-float2 q2 = q * 3.1 + 7.0;
-float m0 = L.N(q2);
-g += float2(L.N(q2 + float2(e, 0)) - m0, L.N(q2 + float2(0, e)) - m0) / e * float2(0.024, 0.016) * 3.1 * 4.0 * far * far;
-// Flatten the surface at grazing angles so reflections never dip below the horizon into dark streaks.
-float graze = saturate(abs(V.z) * 5.0);
-return normalize(float3(-g * 0.6 * (0.3 + 0.7 * far) * graze, 1));
-""",
-        npins,
-        y=300,
-    ),
-    P.MP_NORMAL,
-)
-wire(water, custom(water, "return 0.05 + Air.y * 0.12 + saturate(length(P - Cam) / 4000.0) * 0.12;",
-                   {"Air": cp["Air"], "P": position, "Cam": npins["Cam"]}, u.CustomMaterialOutputType.CMOT_FLOAT1, y=450), P.MP_ROUGHNESS)
-wire(water, const(water, 0.9, -300, 510), P.MP_SPECULAR)
-wire(water, const(water, 1.03, -300, 570), P.MP_REFRACTION)
-apply_stream_flow(water)
+# The stream lives in stream.py, so it can be rebuilt without the rest of the valley.
+water = material("Stream", **stream.PROPS)
+stream.build(water, mpc)
 assets.save_loaded_asset(water, False)
 
 # Cut-paper clouds: cream where the sun reaches, sky blue underneath. Gathering weather turns them

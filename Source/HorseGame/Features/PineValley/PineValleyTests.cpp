@@ -75,7 +75,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHoofTrajectory, "HorseGame.PineValley.HoofTraj
 bool FHoofTrajectory::RunTest(const FString&)
 {
     for (int32 Rate = 10; Rate <= 240; ++Rate)
-        for (auto Kind : {UHoofSpray::Droplet, UHoofSpray::Puff, UHoofSpray::Ring})
+        for (auto Kind : {UHoofSpray::Droplet, UHoofSpray::Puff})
         {
             const FVector Initial(100, -45, 210);
             FVector Location = FVector::ZeroVector, Velocity = Initial;
@@ -83,8 +83,8 @@ bool FHoofTrajectory::RunTest(const FString&)
             {
                 UHoofSpray::Advance(Kind, Location, Velocity, 1. / Rate);
                 const double T = double(I) / Rate;
-                const FVector Expected = Kind == UHoofSpray::Droplet ? Initial * T - FVector(0, 0, 490 * T * T) :
-                    Kind == UHoofSpray::Puff ? Initial * ((1 - FMath::Exp(-1.6 * T)) / 1.6) : FVector::ZeroVector;
+                const FVector Expected = Kind == UHoofSpray::Droplet ? Initial * T - FVector(0, 0, 490 * T * T)
+                                                                      : Initial * ((1 - FMath::Exp(-1.6 * T)) / 1.6);
                 if (!Location.Equals(Expected, 1.e-6))
                 {
                     AddError(FString::Printf(TEXT("Kind %d at %d FPS, frame %d"), Kind, Rate, I));

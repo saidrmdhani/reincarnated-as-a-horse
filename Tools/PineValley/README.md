@@ -31,7 +31,7 @@ Add `-PineShots` after the client address for the art-review views, or `-PineTim
 
 ## Rebuild art
 
-Use an isolated checkout with the editor closed and run `Tools/Weather/rebuild-valley.sh`: it regenerates the weather meshes and sounds, the weather materials, the weathered coats and then the valley, and keeps the previous content if the import fails. The two steps for the valley alone are below. Blender writes the FBX batches and the source scene in build; each face also records its surface family, shelter, drainage and contact in UV channels 1 and 2 for the shared weather shading. Unreal creates the materials and test level.
+Use an isolated checkout with the editor closed and run `Tools/Weather/rebuild-valley.sh`: it regenerates the weather meshes and sounds, the weather materials, the weathered coats and then the valley, and keeps the previous content if the import fails. The two steps for the valley alone are below. `Tools/PineValley/rebuild-stream.sh` rebuilds only the `Stream` material. Blender writes the FBX batches and the source scene in build; each face also records its surface family, shelter, drainage and contact in UV channels 1 and 2 for the shared weather shading. Unreal creates the materials and test level.
 
 ```sh
 blender -b --python-exit-code 1 -P Tools/PineValley/model.py
@@ -53,7 +53,7 @@ The valley follows the [PolyZ references](../../Art/References/PolyZ/index.html)
 - **Buildings.** Cabins have shingled roofs, stone footings, shutters and flower boxes. The mill stands on coursed stone, and `crossing.py` lays stone setts over the arched bridge. Lamp and window panes burn brightest at the flame and fall to amber at the frame.
 - **Meadow.** Instanced tufts grow in drifts beside the trail, with seeding grass on the banks, four flowers, ferns and shrubs. Nothing grows on the riding line. Everything culls with distance and casts no shadows. Low grass has upward normals and glows at the tips when riders look toward the sun. The four horses nearest the camera part it through the `Weather` parameter collection, which also carries one gusting wind for grass, trees and leaves.
 - **Stream.** A translucent sheet over a pebbled sandy bed shades by depth, moves at one speed across the channel, shows caustics on the shallow bed, draws foam where it meets banks and rocks, mirrors the sky at grazing angles, rings under rain and around every wading hoof, and darkens a band of bank just above the waterline.
-- **Life.** Leaves drift down near the trail and birds circle overhead. Hoofbeats kick up soft translucent dust (`Dust`, `SoftDust`) on the trail at a trot or faster, powder in snow, and splashes and ripple rings in the stream. `Puff` stays pale because the coast and watercourse use it as foam.
+- **Life.** Leaves drift down near the trail and birds circle overhead. Hoofbeats kick up soft translucent dust (`Dust`, `SoftDust`) on the trail at a trot or faster, and powder in snow. The [water wake](../WaterWake/README.md) draws what the horses do to the stream. `Puff` stays pale because the coast and watercourse use it as foam.
 
 ## Motion review
 

@@ -7,7 +7,8 @@ class AHorseRunner;
 class UInstancedStaticMeshComponent;
 class UStaticMesh;
 
-// Client-side hoofbeat feedback: splashes and ripples in the stream, dust on the trail.
+// Client-side hoofbeat feedback on soft ground: flecks of mud and powder snow. GroundStir raises dry
+// ground and WaterWake answers in the stream.
 // Small fixed pools of low-poly instances shrink away instead of fading.
 UCLASS()
 class UHoofSpray : public UActorComponent
@@ -15,11 +16,11 @@ class UHoofSpray : public UActorComponent
     GENERATED_BODY()
 public:
     UHoofSpray();
-    void Setup(UStaticMesh* Droplet, UStaticMesh* Puff, UStaticMesh* Ring);
+    void Setup(UStaticMesh* Droplet, UStaticMesh* Puff);
     virtual void OnRegister() override;
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* Tick) override;
 
-    enum EKind : uint8 { Droplet, Puff, Ring, Kinds };
+    enum EKind : uint8 { Droplet, Puff, Kinds };
 
     // Footfalls per second for a horse moving at Speed in a gait, from Naqeeb's stride cycles.
     static void Advance(EKind Kind, FVector& Location, FVector& Velocity, double Dt);

@@ -194,7 +194,7 @@ UValleyMotionFeature::UValleyMotionFeature()
             *FString::Printf(TEXT("/Game/Features/PineValley/%s.%s"), Name, Name));
         Flora.Add(Mesh.Object);
     }
-    for (const TCHAR* Name : {TEXT("Droplet"), TEXT("Dust"), TEXT("Ring")})
+    for (const TCHAR* Name : {TEXT("Droplet"), TEXT("Dust")})
     {
         ConstructorHelpers::FObjectFinder<UStaticMesh> Mesh(
             *FString::Printf(TEXT("/Game/Features/PineValley/%s.%s"), Name, Name));
@@ -263,10 +263,10 @@ void UValleyMotionFeature::OnWorldBeginPlay(UWorld& World)
         for (const float Y : {-3600.f, 0.f, 3600.f})
             USoundscape::AddWater(&World, FVector(-400, Y, -10), 2600);
     });
-    if (Spray.Num() == 3 && !Spray.Contains(nullptr))
+    if (Spray.Num() == 2 && !Spray.Contains(nullptr))
     {
         auto* Hooves = NewObject<UHoofSpray>(Meadow, TEXT("HoofSpray"));
-        Hooves->Setup(Spray[0], Spray[1], Spray[2]);
+        Hooves->Setup(Spray[0], Spray[1]);
         Hooves->RegisterComponent();
     }
 }

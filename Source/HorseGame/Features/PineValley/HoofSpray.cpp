@@ -11,10 +11,8 @@
 
 namespace
 {
-constexpr int32 PoolSize[] = {72, 36, 12};
+constexpr int32 PoolSize[] = {72, 36};
 const FTransform Hidden(FQuat::Identity, FVector(0, 0, -100000), FVector(0.001));
-// The stream surface, just above the translucent water sheet.
-constexpr float StreamSurfaceZ = -9;
 } // namespace
 
 UHoofSpray::UHoofSpray()
@@ -22,9 +20,9 @@ UHoofSpray::UHoofSpray()
     PrimaryComponentTick.bCanEverTick = true;
 }
 
-void UHoofSpray::Setup(UStaticMesh* Droplet, UStaticMesh* Puff, UStaticMesh* Ring)
+void UHoofSpray::Setup(UStaticMesh* Droplet, UStaticMesh* Puff)
 {
-    Meshes = {Droplet, Puff, Ring};
+    Meshes = {Droplet, Puff};
 }
 
 void UHoofSpray::OnRegister()
@@ -73,20 +71,6 @@ void UHoofSpray::Footfall(const AHorseRunner& Horse, const FVector& Hoof, uint8 
     const FVector Velocity = Horse.GetVelocity();
     const float Speed = Velocity.Size2D();
     const FVector Back = -Velocity.GetSafeNormal2D();
-    if (Surface == uint8(Weather::ESurface::Water))
-    {
-        // A fan of water thrown forward and outward by the hoof that entered, rings where it landed.
-        const FVector Splash(Hoof.X, Hoof.Y, StreamSurfaceZ);
-        Emit(Ring, Splash, FVector::ZeroVector, 1.1f, Random.FRandRange(0.8f, 1.1f) * Burst);
-        const int32 Count = (Speed > 500 ? 7 : 4) * Burst;
-        for (int32 I = 0; I < Count; ++I)
-        {
-            const FVector Out = FRotator(0, Random.FRandRange(0, 360), 0).Vector() * Random.FRandRange(40, 150);
-            Emit(Droplet, Splash, Out + FVector(0, 0, Random.FRandRange(150, 300 + Speed * 0.2f)) + Velocity * 0.45f, 1.2f,
-                 Random.FRandRange(0.6f, 1.4f));
-        }
-        return;
-    }
     if (Surface != uint8(Weather::ESurface::Trail) && Surface != uint8(Weather::ESurface::Grass))
         return;
     Weather::FNow Now;
@@ -196,20 +180,12 @@ void UHoofSpray::TickComponent(float DeltaTime, ELevelTick TickType, FActorCompo
             if (Kind == Droplet)
             {
                 Advance(Droplet, Bit.Location, Bit.Velocity, Dt);
-                if (Bit.Location.Z < StreamSurfaceZ && Bit.Velocity.Z < 0)
-                    Bit.Age = Bit.Life;
                 Scale *= 1 - 0.5f * T;
-            }
-            else if (Kind == Puff)
-            {
-                Advance(Puff, Bit.Location, Bit.Velocity, Dt);
-                Scale *= 1.5f * FMath::Sin(UE_PI * FMath::Pow(T, 0.6f));
             }
             else
             {
-                // Rings spread and drift downstream with the current before they fade at the banks.
-                Bit.Location.Y += 110 * Dt;
-                Scale = FVector(Bit.Size * (0.3f + 1.5f * FMath::Sqrt(T)), Bit.Size * (0.3f + 1.5f * FMath::Sqrt(T)), 1);
+                Advance(Puff, Bit.Location, Bit.Velocity, Dt);
+                Scale *= 1.5f * FMath::Sin(UE_PI * FMath::Pow(T, 0.6f));
             }
             if (Bit.Age >= Bit.Life)
             {

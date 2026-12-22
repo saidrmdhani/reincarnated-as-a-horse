@@ -24,7 +24,7 @@ public:
     UPROPERTY()
     TObjectPtr<UMaterialParameterCollection> Weather;
 
-    // Instanced meadow tufts and pooled hoof spray: droplet, dust puff and ripple ring.
+    // Instanced meadow tufts and pooled hoof spray: a fleck and a puff.
     UPROPERTY()
     TObjectPtr<UStaticMesh> Tuft;
 
