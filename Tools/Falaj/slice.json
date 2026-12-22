@@ -1,0 +1,18 @@
+{
+  "$doc": "Slice manifest: Tools/fast/README.md#slice-manifests",
+  "keys": ["U"],
+  "probes": [
+    {
+      "map": "/Game/Features/PineValley/PineTrail",
+      "features": ["Falaj", "FalajProbe"],
+      "passes": 1
+    }
+  ],
+  "perf": [
+    {
+      "map": "/Game/Features/PineValley/PineTrail",
+      "features": ["Falaj", "FalajProbe"],
+      "frames": 10000
+    }
+  ]
+}
