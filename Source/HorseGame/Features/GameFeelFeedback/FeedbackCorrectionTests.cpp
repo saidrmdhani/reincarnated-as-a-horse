@@ -50,12 +50,12 @@ bool FFeedbackCorrection::RunTest(const FString&)
         Landing.ObserveFrame(.1f, -400, true, false, 1.0);
         Landing.ObserveFrame(.1f, -400, true, false, 1.1);
         auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
-        const auto Acknowledged = Data->AllocateNewMove();
+        const auto Acknowledged = Data->CreateSavedMove();
         Acknowledged->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
         Acknowledged->TimeStamp = 1.f;
         if (bReplayJump)
             Scene.Horse->Jump();
-        const auto Remaining = Data->AllocateNewMove();
+        const auto Remaining = Data->CreateSavedMove();
         Remaining->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
         Remaining->TimeStamp = 2.f;
         Scene.Horse->StopJumping();

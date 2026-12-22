@@ -152,6 +152,20 @@ def rule_stale_ground_press(path: Path, text: str, code: str, lines: list[str]) 
     return out
 
 
+RAW_MOVE_RE = re.compile(r"(?:->|\.)\s*AllocateNewMove\s*\(")
+
+
+def rule_raw_saved_move(path: Path, text: str, code: str, lines: list[str]) -> list[str]:
+    """RepeatedPress failed now and then: a move straight from the allocator holds whatever was in memory."""
+    out = []
+    for m in RAW_MOVE_RE.finditer(code):
+        ln = line_of(code, m.start())
+        if not allowed(lines, ln, "raw-saved-move"):
+            out.append(f"{path}:{ln}: raw-saved-move: AllocateNewMove() returns an uncleared move; call CreateSavedMove(), "
+                       "as the engine does")
+    return out
+
+
 FPARSE_RE = re.compile(r"FParse::Value\s*\(")
 
 
@@ -259,8 +273,9 @@ def rule_manifests(root: Path, sources: dict[Path, str]) -> list[str]:
 
 
 RULE_NAMES = ["ue-log-unbraced", "capsule-as-body", "body-literal", "gait-literal", "fparse-separator", "manifest",
-              "key-conflict", "undeclared-key"]
-RULES = [rule_ue_log_unbraced, rule_capsule_as_body, rule_body_literal, rule_gait_literal, rule_stale_ground_press, rule_fparse_separator]
+              "key-conflict", "undeclared-key", "raw-saved-move"]
+RULES = [rule_ue_log_unbraced, rule_capsule_as_body, rule_body_literal, rule_gait_literal, rule_stale_ground_press, rule_raw_saved_move,
+         rule_fparse_separator]
 WARNINGS = ["missing-asset"]
 
 

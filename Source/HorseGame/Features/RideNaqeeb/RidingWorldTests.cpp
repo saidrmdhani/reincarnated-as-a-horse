@@ -93,7 +93,7 @@ bool FRidingAcceleration::RunTest(const FString&)
         TestTrue(TEXT("Acceleration stays within the configured engine maximum"), Limit <= Scene.Move->MaxAcceleration);
         Previous = Limit;
         auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
-        const auto Saved = Data->AllocateNewMove();
+        const auto Saved = Data->CreateSavedMove();
         Saved->SetMoveFor(Scene.Horse, .01f, FVector::ForwardVector, *Data);
         Scene.Horse->RequestGait(EHorseGait::Walk);
         Scene.Move->UpdateFromCompressedFlags(Saved->GetCompressedFlags());
@@ -112,7 +112,7 @@ bool FRidingLiveInputAfterReplay::RunTest(const FString&)
     Scene.Horse->RequestGait(EHorseGait::Walk);
     Scene.Move->Steering = -1;
     Scene.Move->FaceController = false;
-    const auto OldMove = Data->AllocateNewMove();
+    const auto OldMove = Data->CreateSavedMove();
     OldMove->SetMoveFor(Scene.Horse, .01f, FVector::ForwardVector, *Data);
     Data->SavedMoves.Add(OldMove);
     Data->bUpdatePosition = true;
@@ -137,9 +137,9 @@ bool FRidingSpinMove::RunTest(const FString&)
     auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
     Scene.Move->bSustainJump = true;
     const uint8 Request = Scene.Move->QueueSpinMove();
-    const auto Saved = Data->AllocateNewMove();
+    const auto Saved = Data->CreateSavedMove();
     Saved->SetMoveFor(Scene.Horse, .04f, FVector::ForwardVector, *Data);
-    const auto Repeated = Data->AllocateNewMove();
+    const auto Repeated = Data->CreateSavedMove();
     Repeated->SetMoveFor(Scene.Horse, .04f, FVector::ForwardVector, *Data);
     TestFalse(TEXT("Spin requests are not merged with another movement"), Saved->CanCombineWith(Repeated, Scene.Horse, .2f));
     TestTrue(TEXT("Spin movement is retransmitted when unacknowledged"), Saved->IsImportantMove(Repeated));
@@ -169,9 +169,9 @@ bool FRidingSpinMove::RunTest(const FString&)
     TestTrue(TEXT("Movement without a spin deserializes"), Read.Serialize(*Scene.Move, EmptyReader, nullptr, FCharacterNetworkMoveData::ENetworkMoveType::NewMove));
     TestEqual(TEXT("A reused payload clears its old identifier"), Read.SpinRequest, uint8(0));
 
-    const auto Last = Data->AllocateNewMove();
+    const auto Last = Data->CreateSavedMove();
     Last->SetMoveFor(Scene.Horse, .2f, FVector::ForwardVector, *Data);
-    const auto Idle = Data->AllocateNewMove();
+    const auto Idle = Data->CreateSavedMove();
     Idle->SetMoveFor(Scene.Horse, .01f, FVector::ForwardVector, *Data);
     Payload.ClientFillNetworkMoveData(*Idle.Get(), FCharacterNetworkMoveData::ENetworkMoveType::NewMove);
     TestEqual(TEXT("Redundant requests expire"), Payload.SpinRequest, uint8(0));
@@ -239,9 +239,9 @@ bool FRidingCoyote::RunTest(const FString&)
     WalkOff();
     TestTrue(TEXT("Walking off arms a late jump"), Scene.Move->CanUseCoyoteJump());
     auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
-    const auto Saved = Data->AllocateNewMove();
+    const auto Saved = Data->CreateSavedMove();
     Saved->SetMoveFor(Scene.Horse, .01f, FVector::ForwardVector, *Data);
-    const auto Next = Data->AllocateNewMove();
+    const auto Next = Data->CreateSavedMove();
     Next->SetMoveFor(Scene.Horse, .01f, FVector::ForwardVector, *Data);
     TestFalse(TEXT("Moves inside the grace window are not combined"), Saved->CanCombineWith(Next, Scene.Horse, .1f));
     Scene.Move->CoyoteTimeLeft = .01f;
@@ -255,7 +255,7 @@ bool FRidingCoyote::RunTest(const FString&)
     TestTrue(TEXT("Late jump launches upwards"), Scene.Move->Velocity.Z > 0);
     TestEqual(TEXT("Late takeoff notifies spin jump"), Takeoffs, 1);
     TestFalse(TEXT("Late jump consumes grace"), Scene.Move->CanUseCoyoteJump());
-    const auto JumpMove = Data->AllocateNewMove();
+    const auto JumpMove = Data->CreateSavedMove();
     JumpMove->SetMoveFor(Scene.Horse, .01f, FVector::ForwardVector, *Data);
     JumpMove->PrepMoveFor(Scene.Horse);
     TestTrue(TEXT("The jump move retains pre-takeoff grace for correction replay"), Scene.Move->CanUseCoyoteJump());
@@ -297,7 +297,7 @@ bool FRidingCoyoteCorrection::RunTest(const FString&)
     auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
     auto Correct = [&](float Timestamp, uint8 Mode)
     {
-        const auto Saved = Data->AllocateNewMove();
+        const auto Saved = Data->CreateSavedMove();
         Saved->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
         Saved->TimeStamp = Timestamp;
         Data->SavedMoves.Add(Saved);
@@ -336,7 +336,7 @@ bool FRidingJumpRetryCorrection::RunTest(const FString&)
     Scene.Horse->CheckJumpInput(.01f);
     if (!TestTrue(TEXT("The original input really took off"), Scene.Move->IsFalling() && Scene.Move->Velocity.Z > 0))
         return false;
-    const auto Initial = Data->AllocateNewMove();
+    const auto Initial = Data->CreateSavedMove();
     Initial->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
     Initial->TimeStamp = 1.f;
 
@@ -351,7 +351,7 @@ bool FRidingJumpRetryCorrection::RunTest(const FString&)
                   Scene.Move->IsFalling() && !Scene.Horse->bWasJumping && Scene.Horse->JumpCurrentCount == 1 &&
                   FMath::IsNearlyEqual(Scene.Move->Velocity.Z, BeforeRetryVelocity)))
         return false;
-    const auto Retry = Data->AllocateNewMove();
+    const auto Retry = Data->CreateSavedMove();
     Retry->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
     Retry->TimeStamp = 2.f;
     if (!TestTrue(TEXT("The retry move really carries the jump bit"),
@@ -390,7 +390,7 @@ bool FRidingJumpEdgeCorrection::RunTest(const FString&)
 
     // The authority acknowledges an earlier ordinary ground move, not the
     // following jump. Exercise the public base-class Jump() entry point.
-    const auto GroundMove = Data->AllocateNewMove();
+    const auto GroundMove = Data->CreateSavedMove();
     GroundMove->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
     GroundMove->TimeStamp = 1.f;
     ACharacter* Character = Scene.Horse;
@@ -398,7 +398,7 @@ bool FRidingJumpEdgeCorrection::RunTest(const FString&)
     Character->CheckJumpInput(.01f);
     if (!TestTrue(TEXT("The direct input really initiated a jump"), Scene.Move->IsFalling() && Scene.Move->Velocity.Z > 0))
         return false;
-    const auto JumpMove = Data->AllocateNewMove();
+    const auto JumpMove = Data->CreateSavedMove();
     JumpMove->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
     JumpMove->TimeStamp = 2.f;
     if (!TestTrue(TEXT("The unacknowledged move carries its initiating jump"),
@@ -435,12 +435,12 @@ bool FRidingPressDuringCorrection::RunTest(const FString&)
     Scene.Horse->JumpInputConsumed.AddLambda([&](bool Buffered, bool) { ++Consumed; bBuffered = Buffered; });
 
     // The rider has jumped, and the server has answered only the move before the jump.
-    const auto GroundMove = Data->AllocateNewMove();
+    const auto GroundMove = Data->CreateSavedMove();
     GroundMove->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
     GroundMove->TimeStamp = 1.f;
     Scene.Horse->Jump();
     Scene.Horse->CheckJumpInput(.01f);
-    const auto JumpMove = Data->AllocateNewMove();
+    const auto JumpMove = Data->CreateSavedMove();
     JumpMove->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
     JumpMove->TimeStamp = 2.f;
     Data->SavedMoves.Add(GroundMove);
@@ -499,10 +499,10 @@ bool FRidingRepeatedPress::RunTest(const FString&)
     // The number survives the trip to the server, and costs nothing without a jump input.
     Scene.Horse->Jump();
     const uint8 Number = Scene.Move->JumpNumber.Current;
-    const auto Pressed = Data->AllocateNewMove();
+    const auto Pressed = Data->CreateSavedMove();
     Pressed->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
     Scene.Horse->StopJumping();
-    const auto Idle = Data->AllocateNewMove();
+    const auto Idle = Data->CreateSavedMove();
     Idle->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
     FRidingNetworkMove Sent, Read;
     for (const auto& Move : {Pressed, Idle})
@@ -522,14 +522,14 @@ bool FRidingRepeatedPress::RunTest(const FString&)
         Land();
         Data->SavedMoves.Empty();
         Scene.Horse->SetRole(ROLE_Authority);
-        const auto Before = Data->AllocateNewMove();
+        const auto Before = Data->CreateSavedMove();
         Before->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
         Before->TimeStamp = 1.f;
         Scene.Horse->SampleJump(true, true, .01f, true);
         Scene.Horse->CheckJumpInput(.01f);
         if (!TestTrue(TEXT("The rider jumped"), Scene.Move->IsFalling()))
             return false;
-        const auto Refused = Data->AllocateNewMove();
+        const auto Refused = Data->CreateSavedMove();
         Refused->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
         Refused->TimeStamp = 2.f;
         Data->SavedMoves.Add(Before);
@@ -571,7 +571,7 @@ bool FRidingRejectedDirectJumpCorrection::RunTest(const FString&)
 
     // The first move precedes a fresh direct input. The original prediction is
     // falling outside coyote time, so this press cannot cause local takeoff.
-    const auto BeforePress = Data->AllocateNewMove();
+    const auto BeforePress = Data->CreateSavedMove();
     BeforePress->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
     BeforePress->TimeStamp = 1.f;
     ACharacter* Character = Scene.Horse;
@@ -580,7 +580,7 @@ bool FRidingRejectedDirectJumpCorrection::RunTest(const FString&)
     if (!TestTrue(TEXT("The fresh direct input was rejected in the original falling prediction"),
                   Scene.Move->IsFalling() && Scene.Move->Velocity.Z < 0 && !Scene.Move->CanUseCoyoteJump()))
         return false;
-    const auto FreshPress = Data->AllocateNewMove();
+    const auto FreshPress = Data->CreateSavedMove();
     FreshPress->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
     FreshPress->TimeStamp = 2.f;
     if (!TestTrue(TEXT("The unacknowledged fresh press really carries the jump bit"),
@@ -620,7 +620,7 @@ bool FRidingFreshDirectAfterJumpCorrection::RunTest(const FString&)
     Character->CheckJumpInput(.01f);
     if (!TestTrue(TEXT("The first direct request took off"), Scene.Move->IsFalling() && Scene.Move->Velocity.Z > 0))
         return false;
-    const auto Initial = Data->AllocateNewMove();
+    const auto Initial = Data->CreateSavedMove();
     Initial->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
     Initial->TimeStamp = 1.f;
 
@@ -631,7 +631,7 @@ bool FRidingFreshDirectAfterJumpCorrection::RunTest(const FString&)
     if (!TestTrue(TEXT("The second direct request was rejected while airborne"),
                   Scene.Move->IsFalling() && !Character->bWasJumping && Character->JumpCurrentCount == 1))
         return false;
-    const auto FreshPress = Data->AllocateNewMove();
+    const auto FreshPress = Data->CreateSavedMove();
     FreshPress->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
     FreshPress->TimeStamp = 2.f;
     if (!TestTrue(TEXT("The second direct request carries a jump flag"),
@@ -673,7 +673,7 @@ bool FRidingHeldDirectJumpCorrection::RunTest(const FString&)
     if (!TestTrue(TEXT("The held input really initiated the original takeoff"),
                   Scene.Move->IsFalling() && Scene.Move->Velocity.Z > 0))
         return false;
-    const auto Initial = Data->AllocateNewMove();
+    const auto Initial = Data->CreateSavedMove();
     Initial->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
     Initial->TimeStamp = 1.f;
     Character->ClearJumpInput(.01f);
@@ -684,7 +684,7 @@ bool FRidingHeldDirectJumpCorrection::RunTest(const FString&)
     if (!TestTrue(TEXT("The next held call did not start a second local takeoff"),
                   Scene.Move->IsFalling() && !Character->bWasJumping && Character->JumpCurrentCount == 1))
         return false;
-    const auto Held = Data->AllocateNewMove();
+    const auto Held = Data->CreateSavedMove();
     Held->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
     Held->TimeStamp = 2.f;
     if (!TestTrue(TEXT("The unacknowledged held move carries the jump bit"),
@@ -718,7 +718,7 @@ bool FRidingGround::RunTest(const FString&)
             Scene.Horse->RequestGait(EHorseGait(Gait));
             Scene.Move->Steering = Steering;
             auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
-            const auto Saved = Data->AllocateNewMove();
+            const auto Saved = Data->CreateSavedMove();
             Saved->SetMoveFor(Scene.Horse, .01f, FVector::ForwardVector, *Data);
             Scene.Horse->RequestGait(EHorseGait::Walk);
             Scene.Move->Steering = 0;
@@ -861,7 +861,7 @@ bool FRideCameraTeleport::RunTest(const FString&)
     TestTrue(TEXT("Lead exists before teleport"), Mesh->Follow.Lead.Size() > 50);
     Scene.Move->Activate(true);
     auto* Data = static_cast<FNetworkPredictionData_Client_Character*>(Scene.Move->GetPredictionData_Client());
-    const auto Saved = Data->AllocateNewMove();
+    const auto Saved = Data->CreateSavedMove();
     Saved->SetMoveFor(Scene.Horse, .01f, FVector::ZeroVector, *Data);
     Saved->TimeStamp = 1.f;
     Data->SavedMoves.Add(Saved);

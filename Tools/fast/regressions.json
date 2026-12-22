@@ -267,5 +267,16 @@
   "caught_by": [
    "unit:Foundation"
   ]
+ },
+ {
+  "id": "raw-saved-move",
+  "found_by": "RepeatedPress failing once in seven runs",
+  "what": "Movement tests took moves straight from the allocator and serialized an uninitialized location, so they failed whenever that memory was not a finite number.",
+  "file": "Source/HorseGame/Features/RideNaqeeb/RidingWorldTests.cpp",
+  "find": "const auto Refused = Data->CreateSavedMove();",
+  "replace": "const auto Refused = Data->AllocateNewMove();",
+  "caught_by": [
+   "lint:raw-saved-move"
+  ]
  }
 ]
