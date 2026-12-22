@@ -6,7 +6,7 @@
       "map": "/Game/Features/PineValley/PineTrail",
       "features": [
         "GroundStir",
-        "RailJumpProbe"
+        "RideNaqeebProbe"
       ]
     }
   ]
