@@ -412,6 +412,54 @@
   ]
  },
  {
+  "id": "stormscars-radius-over-ledger",
+  "pr": null,
+  "found_by": "StormScars review (#124)",
+  "what": "A gale sited on a large field got a radius over the 50 m the ledger accepts, so the ledger refused it.",
+  "file": "Source/HorseGame/Features/StormScars/StormScars.h",
+  "find": "radius = std::min(kMaxRadius, std::max(w, dep) * 0.6);",
+  "replace": "radius = std::max(w, dep) * 0.6;",
+  "caught_by": [
+   "unit:StormScars"
+  ]
+ },
+ {
+  "id": "stormscars-scenario-restaged",
+  "pr": null,
+  "found_by": "StormScars review (#124)",
+  "what": "A server restarted with the same scenario staged its hazards again on every start.",
+  "file": "Source/HorseGame/Features/StormScars/StormScars.h",
+  "find": "        if (held[size_t(h)] > 0)\n            --held[size_t(h)];\n        else\n            left.push_back(h);",
+  "replace": "        left.push_back(h);",
+  "caught_by": [
+   "unit:StormScars"
+  ]
+ },
+ {
+  "id": "stormscars-key-misses-hours",
+  "pr": null,
+  "found_by": "StormScars review (#124)",
+  "what": "A scar key that ignored the hour left a fading or healing scar unchanged on every peer.",
+  "file": "Source/HorseGame/Features/StormScars/StormScars.h",
+  "find": "return showing ? genfield::mix(h ^ hour) : h;",
+  "replace": "return h;",
+  "caught_by": [
+   "unit:StormScars"
+  ]
+ },
+ {
+  "id": "stormscars-key-misses-fields",
+  "pr": null,
+  "found_by": "StormScars review (#124)",
+  "what": "A scar key that left out an event's position kept a moved hazard's old pieces.",
+  "file": "Source/HorseGame/Features/StormScars/StormScars.h",
+  "find": "uint64_t(e.x), uint64_t(e.y), ",
+  "replace": "",
+  "caught_by": [
+   "unit:StormScars"
+  ]
+ },
+ {
   "id": "130-outlet-exposed-cap",
   "pr": 130,
   "found_by": "Pine Valley chase-camera ride past the stone arch",

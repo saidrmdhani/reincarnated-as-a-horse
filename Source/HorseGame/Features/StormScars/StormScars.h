@@ -42,6 +42,7 @@ inline constexpr uint32_t kMaxHour = 1u << 20; // Over a century of hours.
 inline constexpr double kFloodRise = stream::kFloodMax; // A flood stays inside the banks, so the raised route stays dry.
 inline constexpr double kDroughtDrop = 50;              // Deeper than the ford (22 cm) and most of the channel (45 cm).
 inline constexpr uint32_t kBridgeUntouched = 0xffffffffu; // An event that did not take the bridge.
+inline constexpr double kMaxRadius = 5000;                  // cm: the largest radius a ledger accepts.
 
 enum class Hazard : uint8_t { Flood, Drought, Surge, Lightning, Gale, Tornado, Fire, Landslide, Count };
 enum class Variant : uint8_t { Plain, Tsunami, Hurricane, Quake, Avalanche, Eruption, Count };
@@ -1212,6 +1213,30 @@ inline int count(const std::vector<Piece>& pieces, Mark m)
     return n;
 }
 
+// Everything in the ledger that scars(t, l, hour) reads: each event that still shows (neither
+// pending nor healed), each event whose bridge damage the kit may show, and the hour while any event
+// shows. The peak bookkeeping (bridgeSeq set to kBridgeUntouched, vegetation) and hours that pass
+// once every scar has healed leave it unchanged, so a peer keyed on it rebuilds nothing for them.
+// The terrain and the bridge are the caller's to add.
+inline uint64_t scarInputs(const Ledger& l, uint32_t hour)
+{
+    uint64_t h = detail::hash(l.seed, kVersion, 0x5ca2'1a90ull);
+    bool showing = false;
+    for (const Event& e : l.events)
+    {
+        const Phase p = momentAt(e, hour).phase;
+        const bool shows = p != Phase::Pending && p != Phase::Healed;
+        const bool kit = e.bridgeSeq != 0 && e.bridgeSeq != kBridgeUntouched;
+        if (!shows && !kit)
+            continue;
+        showing |= shows;
+        for (uint64_t v : {uint64_t(e.seq), uint64_t(e.hour), uint64_t(e.kind), uint64_t(e.variant), uint64_t(e.x), uint64_t(e.y), uint64_t(e.radius),
+                           uint64_t(e.heading), uint64_t(e.intensity), uint64_t(shows), uint64_t(kit ? e.bridgeSeq : 0)})
+            h = genfield::mix(h ^ v);
+    }
+    return showing ? genfield::mix(h ^ hour) : h;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Travel: which ways across the land changed.
 
@@ -1581,7 +1606,7 @@ inline Event site(const Terrain& t, Hazard kind, double intensity, uint64_t seed
     case Hazard::Flood:
     case Hazard::Drought:
         if (t.stream)
-            c = {t.stream->fordX(), t.stream->fordY()}, radius = std::min(5000.0, std::max(w, dep));
+            c = {t.stream->fordX(), t.stream->fordY()}, radius = std::min(kMaxRadius, std::max(w, dep));
         else
         {
             double low = 1e300;
@@ -1600,7 +1625,7 @@ inline Event site(const Terrain& t, Hazard kind, double intensity, uint64_t seed
         const double inward[4] = {0, 180, 90, 270};
         int pick = int(unitOf(hash(h, 4)) * 4) % 4;
         c = mids[pick], hd = inward[pick];
-        radius = std::min(w, dep) * 0.35;
+        radius = std::min(kMaxRadius, std::min(w, dep) * 0.35);
         break;
     }
     case Hazard::Lightning:
@@ -1612,9 +1637,9 @@ inline Event site(const Terrain& t, Hazard kind, double intensity, uint64_t seed
         radius = 150;
         break;
     }
-    case Hazard::Gale: radius = std::max(w, dep) * 0.6; break;
+    case Hazard::Gale: radius = std::min(kMaxRadius, std::max(w, dep) * 0.6); break;
     case Hazard::Tornado:
-        c = sampleAt(0), radius = std::min(w, dep) * 0.45;
+        c = sampleAt(0), radius = std::min(kMaxRadius, std::min(w, dep) * 0.45);
         // Centred where it can drop timber across the main trail, so its track changes travel.
         if (const std::optional<P2> on = acrossTrail(t, c.x, c.y, 1e9, [](const P2&) { return true; }))
             c = *on, hd = routeYaw(t, c.x, c.y) + 90 + 30 * (unitOf(hash(h, 5)) - 0.5);
@@ -1672,6 +1697,27 @@ inline bool recorded(const Ledger& l, const Event& e)
     return e.origin == Origin::Planet && std::any_of(l.events.begin(), l.events.end(), [&](const Event& o) {
                return o.origin == Origin::Planet && o.planetStep == e.planetStep && o.planetCell == e.planetCell && o.kind == e.kind;
            });
+}
+
+// The scenario hazards still to stage: `wanted` less those the ledger already holds from a
+// scenario, kind by kind, so a server restarted with the same scenario stages nothing twice.
+inline std::vector<Hazard> scenarioLeft(const Ledger& l, const std::vector<Hazard>& wanted)
+{
+    size_t held[size_t(Hazard::Count)] = {};
+    for (const Event& e : l.events)
+        if (e.origin == Origin::Scenario && e.kind < Hazard::Count)
+            ++held[size_t(e.kind)];
+    std::vector<Hazard> left;
+    for (const Hazard h : wanted)
+    {
+        if (h >= Hazard::Count)
+            continue;
+        if (held[size_t(h)] > 0)
+            --held[size_t(h)];
+        else
+            left.push_back(h);
+    }
+    return left;
 }
 
 inline std::vector<Report> fromPlanetEvent(const planet::World& w, const planet::Event& ev)

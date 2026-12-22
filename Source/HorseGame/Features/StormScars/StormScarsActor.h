@@ -38,6 +38,26 @@ HORSEGAME_API FLinearColor TintColour(uint8 Tint);
 HORSEGAME_API FName PieceName(const stormscars::Piece& Piece);
 HORSEGAME_API FTransform ToTransform(const stormscars::Box& Box);
 HORSEGAME_API FString Text(const std::string& S);
+// The hazards a -StormScarsScenario names, in order: All, BridgeFlood or kinds joined by '+'.
+// Unknown names are left out.
+HORSEGAME_API std::vector<stormscars::Hazard> ScenarioFrom(const FString& Scenario);
+
+// One instanced batch per shape and tint: its instances and a hash of their boxes.
+struct FBatchList
+{
+    TArray<FTransform> Transforms;
+    uint64 Hash = 0;
+};
+using FBatches = TMap<int32, FBatchList>;
+HORSEGAME_API int32 BatchKey(stormscars::Shape Shape, uint8 Tint);
+HORSEGAME_API FBatches ToBatches(const std::vector<stormscars::Piece>& Pieces);
+// What each batch last showed. Changed records Next and returns the batches to rewrite: new ones,
+// different ones and ones that are now empty. Nothing, when nothing showed and nothing shows.
+struct HORSEGAME_API FBatchMemo
+{
+    TMap<int32, uint64> Shown;
+    TArray<int32> Changed(const FBatches& Next);
+};
 } // namespace StormScarsArt
 
 // One ledger event as it replicates: the same integers the core stores.
@@ -124,6 +144,10 @@ public:
     // for the hazards that were already in the ledger when it joined.
     int32 OneShots() const { return OneShotCount; }
     uint32 JoinedAtSeq() const { return JoinSeq; }
+    // How many times this peer derived its scars: once per change in what scars() reads, not per hour.
+    int32 ScarRebuilds() const { return RebuildCount; }
+    // How many of those rebuilds found different pieces and touched colliders or instances.
+    int32 ScarRedraws() const { return RedrawCount; }
 
 private:
     UPROPERTY(Replicated)
@@ -151,10 +175,13 @@ private:
     void StagePlanet();
     void Place();
     void PlaceEffects(float DeltaSeconds);
+    void Show(TMap<int32, TObjectPtr<UInstancedStaticMeshComponent>>& Set, StormScarsArt::FBatchMemo& Memo, const TCHAR* Prefix,
+              const std::vector<stormscars::Piece>& Pieces);
+    void Join();
     void PlayOneShots();
     void OffsetWater(float DeltaSeconds);
     uint64 BridgeKey() const;
-    uint64 ScarKey() const { return genfield::mix(Ledger.digest() ^ BridgeKey() ^ FieldChecksum); }
+    uint64 ScarKey() const { return genfield::mix(stormscars::scarInputs(Ledger, Ledger.hour) ^ BridgeKey() ^ FieldChecksum); }
     UInstancedStaticMeshComponent* Batch(TMap<int32, TObjectPtr<UInstancedStaticMeshComponent>>& Set, const TCHAR* Prefix, stormscars::Shape Shape, uint8 Tint);
 
     StormScarsArt::FStart Start;
@@ -165,6 +192,9 @@ private:
     std::optional<stormscars::Terrain> Terrain;
     std::vector<stormscars::Piece> Placed;
     uint64 PlacedKey = 0, PlacedDigest = 0;
+    bool bPlaced = false;
+    int32 RebuildCount = 0, RedrawCount = 0;
+    StormScarsArt::FBatchMemo ScarMemo, EffectMemo;
     float Clock = 0, EffectClock = 0;
     double AnimSeconds = 0;
     uint32 JoinSeq = 0;
@@ -180,7 +210,7 @@ private:
     float WaterOffset = 0;
     float BridgeWait = 0; // Seconds spent waiting for BridgeSpan's site.
     uint32 LastSeasonHour = 0;
-    TArray<FString> ScenarioQueue;
+    std::vector<stormscars::Hazard> ScenarioQueue;
 
     // Planet hazards: the server's own copy of the simulation, stepped as hours pass.
     struct FPlanet

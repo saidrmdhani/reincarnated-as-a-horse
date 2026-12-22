@@ -98,6 +98,63 @@ FTransform StormScarsArt::ToTransform(const stormscars::Box& Box)
 
 FString StormScarsArt::Text(const std::string& S) { return FString(UTF8_TO_TCHAR(S.c_str())); }
 
+std::vector<stormscars::Hazard> StormScarsArt::ScenarioFrom(const FString& Scenario)
+{
+    using stormscars::Hazard;
+    if (Scenario.Equals(TEXT("All"), ESearchCase::IgnoreCase))
+        return {Hazard::Fire, Hazard::Gale, Hazard::Lightning, Hazard::Flood, Hazard::Tornado, Hazard::Surge, Hazard::Landslide, Hazard::Drought};
+    if (Scenario.Equals(TEXT("BridgeFlood"), ESearchCase::IgnoreCase))
+        return {Hazard::Flood};
+    TArray<FString> Names;
+    Scenario.ParseIntoArray(Names, TEXT("+"));
+    std::vector<Hazard> Out;
+    for (const FString& Name : Names)
+    {
+        if (const std::optional<Hazard> Kind = stormscars::hazardFrom(TCHAR_TO_UTF8(*Name.TrimStartAndEnd().ToLower())))
+            Out.push_back(*Kind);
+        else
+            UE_LOG(LogTemp, Warning, TEXT("StormScars scenario: no hazard called %s"), *Name);
+    }
+    return Out;
+}
+
+int32 StormScarsArt::BatchKey(stormscars::Shape Shape, uint8 Tint) { return int32(Shape) * 64 + Tint; }
+
+StormScarsArt::FBatches StormScarsArt::ToBatches(const std::vector<stormscars::Piece>& Pieces)
+{
+    FBatches Out;
+    for (const stormscars::Piece& P : Pieces)
+    {
+        FTransform T = ToTransform(P.box);
+        T.SetScale3D(FVector(P.box.hx, P.box.hy, P.box.hz) / 50.0); // The engine shapes are 100 cm and centred.
+        FBatchList& List = Out.FindOrAdd(BatchKey(P.shape, P.tint));
+        List.Transforms.Add(T);
+        List.Hash = genfield::mix(List.Hash ^ stormscars::boxKey(P.box));
+    }
+    return Out;
+}
+
+TArray<int32> StormScarsArt::FBatchMemo::Changed(const FBatches& Next)
+{
+    TArray<int32> Out;
+    for (const TPair<int32, FBatchList>& Entry : Next)
+    {
+        const uint64* Was = Shown.Find(Entry.Key);
+        if (!Was || *Was != Entry.Value.Hash)
+        {
+            Out.Add(Entry.Key);
+            Shown.Add(Entry.Key, Entry.Value.Hash);
+        }
+    }
+    for (auto It = Shown.CreateIterator(); It; ++It)
+        if (!Next.Contains(It.Key()))
+        {
+            Out.Add(It.Key()); // Now empty: cleared once, then forgotten.
+            It.RemoveCurrent();
+        }
+    return Out;
+}
+
 FStormScarsEventRep StormScarsArt::ToRep(const stormscars::Event& E)
 {
     FStormScarsEventRep R;
@@ -257,19 +314,18 @@ void AStormScars::Tick(float DeltaSeconds)
         if (!bLoaded)
         {
             LoadOrStart();
+            // The loaded history is the past; everything the server stages from here, in this very
+            // tick too, arrives live on a listen server's host.
+            Join();
             Publish();
         }
         bHaveLedger = true;
         // Scenario hazards, one per hour from the start.
-        if (!ScenarioQueue.IsEmpty() && (Ledger.events.empty() || Ledger.hour > Ledger.events.back().hour))
+        if (!ScenarioQueue.empty() && (Ledger.events.empty() || Ledger.hour > Ledger.events.back().hour))
         {
-            const FString Next = ScenarioQueue[0];
-            ScenarioQueue.RemoveAt(0);
-            if (const std::optional<stormscars::Hazard> Kind = stormscars::hazardFrom(TCHAR_TO_UTF8(*Next.ToLower())))
-            {
-                stormscars::Event E = stormscars::site(*Terrain, *Kind, 1, Ledger.seed, Ledger.events.size() + 1, stormscars::Variant::Plain, stormscars::Origin::Scenario);
-                Propose(E);
-            }
+            const stormscars::Hazard Kind = ScenarioQueue.front();
+            ScenarioQueue.erase(ScenarioQueue.begin());
+            Propose(stormscars::site(*Terrain, Kind, 1, Ledger.seed, Ledger.events.size() + 1, stormscars::Variant::Plain, stormscars::Origin::Scenario));
         }
         if (HourSeconds > 0 && (Clock += DeltaSeconds) >= HourSeconds)
         {
@@ -283,12 +339,7 @@ void AStormScars::Tick(float DeltaSeconds)
         return;
 
     if (!bJoined)
-    {
-        // Everything already in the ledger when this peer first holds it happened before it joined.
-        bJoined = true;
-        JoinSeq = SeenSeq = Ledger.events.empty() ? 0 : Ledger.events.back().seq;
-        UE_LOG(LogTemp, Display, TEXT("StormScars joined at hour %u with %d hazards in the ledger"), Ledger.hour, int32(Ledger.events.size()));
-    }
+        Join();
     PlayOneShots();
     if (PlacedKey != ScarKey())
         Place();
@@ -351,12 +402,11 @@ void AStormScars::LoadOrStart()
         UE_LOG(LogTemp, Warning, TEXT("StormScars could not read %s; saving disabled"), *Path);
     }
     LastSeasonHour = Ledger.hour;
-    if (Start.Scenario.Equals(TEXT("All"), ESearchCase::IgnoreCase))
-        ScenarioQueue = {TEXT("Fire"), TEXT("Gale"), TEXT("Lightning"), TEXT("Flood"), TEXT("Tornado"), TEXT("Surge"), TEXT("Landslide"), TEXT("Drought")};
-    else if (Start.Scenario.Equals(TEXT("BridgeFlood"), ESearchCase::IgnoreCase))
-        ScenarioQueue = {TEXT("Flood")};
-    else if (!Start.Scenario.IsEmpty())
-        Start.Scenario.ParseIntoArray(ScenarioQueue, TEXT("+"));
+    // A restart with the same scenario stages only what the saved history does not already hold.
+    const std::vector<stormscars::Hazard> Wanted = StormScarsArt::ScenarioFrom(Start.Scenario);
+    ScenarioQueue = stormscars::scenarioLeft(Ledger, Wanted);
+    if (!Wanted.empty())
+        UE_LOG(LogTemp, Display, TEXT("StormScars scenario %s: %d of %d hazards to stage"), *Start.Scenario, int32(ScenarioQueue.size()), int32(Wanted.size()));
     if (Start.bPlanet)
     {
         // The planet runs on a background task to its start step; hazards then follow the hours.
@@ -528,6 +578,14 @@ void AStormScars::StagePlanet()
 // ---------------------------------------------------------------------------------------------
 // Every peer
 
+void AStormScars::Join()
+{
+    // Everything already in the ledger when this peer first holds it happened before it joined.
+    bJoined = true;
+    JoinSeq = SeenSeq = Ledger.events.empty() ? 0 : Ledger.events.back().seq;
+    UE_LOG(LogTemp, Display, TEXT("StormScars joined at hour %u with %d hazards in the ledger"), Ledger.hour, int32(Ledger.events.size()));
+}
+
 bool AStormScars::ReadReplicated()
 {
     if (ServerLedgerDigest == 0)
@@ -575,7 +633,7 @@ void AStormScars::PlayOneShots()
 UInstancedStaticMeshComponent* AStormScars::Batch(TMap<int32, TObjectPtr<UInstancedStaticMeshComponent>>& Set, const TCHAR* Prefix, stormscars::Shape Shape,
                                                   uint8 Tint)
 {
-    const int32 Key = int32(Shape) * 64 + Tint;
+    const int32 Key = StormScarsArt::BatchKey(Shape, Tint);
     if (TObjectPtr<UInstancedStaticMeshComponent>* Found = Set.Find(Key))
         return *Found;
     auto* B = NewObject<UInstancedStaticMeshComponent>(this, FName(*FString::Printf(TEXT("%s_%d"), Prefix, Key)));
@@ -598,15 +656,23 @@ UInstancedStaticMeshComponent* AStormScars::Batch(TMap<int32, TObjectPtr<UInstan
 
 void AStormScars::Place()
 {
+    // Runs only when something scars() reads has changed (ScarKey), not every hour.
     const double Begin = FPlatformTime::Seconds();
-    Placed = stormscars::scars(*Terrain, Ledger, Ledger.hour);
+    ++RebuildCount;
+    std::vector<stormscars::Piece> Next = stormscars::scars(*Terrain, Ledger, Ledger.hour);
+    const uint64 NextDigest = stormscars::digest(Next);
     PlacedKey = ScarKey();
-    PlacedDigest = stormscars::digest(Placed);
     if (HasAuthority())
     {
-        ServerScarDigest = PlacedDigest;
+        ServerScarDigest = NextDigest;
         ServerScarKey = PlacedKey;
     }
+    if (bPlaced && NextDigest == PlacedDigest)
+        return; // The same pieces: no collider or instance to touch.
+    bPlaced = true;
+    ++RedrawCount;
+    Placed = std::move(Next);
+    PlacedDigest = NextDigest;
     // Collision: one Static, net-addressable box per physical piece, named from its id. Ids carry
     // the event, so a scar that heals or a bridge that changes leaves no stale collider.
     TSet<FName> Wanted;
@@ -638,24 +704,9 @@ void AStormScars::Place()
                 It.Value()->DestroyComponent();
             It.RemoveCurrent();
         }
-    // The look, rebuilt whole per hour. Not on a dedicated server.
+    // The look: only the batches whose pieces changed. Not on a dedicated server.
     if (GetNetMode() != NM_DedicatedServer)
-    {
-        TMap<int32, TArray<FTransform>> ByBatch;
-        for (const stormscars::Piece& P : Placed)
-        {
-            FTransform T = StormScarsArt::ToTransform(P.box);
-            T.SetScale3D(FVector(P.box.hx, P.box.hy, P.box.hz) / 50.0); // The engine shapes are 100 cm and centred.
-            ByBatch.FindOrAdd(int32(P.shape) * 64 + P.tint).Add(T);
-            Batch(ScarBatches, TEXT("StormScarsLook"), P.shape, P.tint);
-        }
-        for (TPair<int32, TObjectPtr<UInstancedStaticMeshComponent>>& Entry : ScarBatches)
-        {
-            Entry.Value->ClearInstances();
-            if (TArray<FTransform>* List = ByBatch.Find(Entry.Key))
-                Entry.Value->AddInstances(*List, false, false);
-        }
-    }
+        Show(ScarBatches, ScarMemo, TEXT("StormScarsLook"), Placed);
     const stormscars::Travel T = TravelNow();
     UE_LOG(LogTemp, Display, TEXT("StormScars placed on %s: hour %u, %d hazards, %d pieces, %d solids, digest %016llx (%.1f ms). Travel: %s"),
            HasAuthority() ? TEXT("server") : TEXT("client"), Ledger.hour, int32(Ledger.events.size()), int32(Placed.size()), Solids.Num(),
@@ -679,19 +730,20 @@ void AStormScars::PlaceEffects(float DeltaSeconds)
             if (E.seq == F.Seq)
                 for (const stormscars::Piece& P : stormscars::strikeFork(*Terrain, E))
                     Live.push_back(P);
-    TMap<int32, TArray<FTransform>> ByBatch;
-    for (const stormscars::Piece& P : Live)
+    // Nothing live now and nothing last time: no batch is touched.
+    Show(EffectBatches, EffectMemo, TEXT("StormScarsLive"), Live);
+}
+
+void AStormScars::Show(TMap<int32, TObjectPtr<UInstancedStaticMeshComponent>>& Set, StormScarsArt::FBatchMemo& Memo, const TCHAR* Prefix,
+                       const std::vector<stormscars::Piece>& Pieces)
+{
+    const StormScarsArt::FBatches Next = StormScarsArt::ToBatches(Pieces);
+    for (const int32 Key : Memo.Changed(Next))
     {
-        FTransform T = StormScarsArt::ToTransform(P.box);
-        T.SetScale3D(FVector(P.box.hx, P.box.hy, P.box.hz) / 50.0);
-        ByBatch.FindOrAdd(int32(P.shape) * 64 + P.tint).Add(T);
-        Batch(EffectBatches, TEXT("StormScarsLive"), P.shape, P.tint);
-    }
-    for (TPair<int32, TObjectPtr<UInstancedStaticMeshComponent>>& Entry : EffectBatches)
-    {
-        Entry.Value->ClearInstances();
-        if (TArray<FTransform>* List = ByBatch.Find(Entry.Key))
-            Entry.Value->AddInstances(*List, false, false);
+        UInstancedStaticMeshComponent* B = Batch(Set, Prefix, stormscars::Shape(Key / 64), uint8(Key % 64));
+        B->ClearInstances();
+        if (const StormScarsArt::FBatchList* List = Next.Find(Key))
+            B->AddInstances(List->Transforms, false, false);
     }
 }
 

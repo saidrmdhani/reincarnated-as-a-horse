@@ -513,6 +513,98 @@ void probePlanHolds()
     }
 }
 
+// Catches: a gale, tornado or surge sited on a large field with a radius the ledger refuses.
+void sitedRadiusFitsLargeField()
+{
+    genfield::Field f;
+    f.layout.patchesX = 16, f.layout.patchesY = 16;
+    const stormscars::Terrain t = stormscars::terrainFor(f, nullptr);
+    for (uint8_t k = 0; k < uint8_t(Hazard::Count); ++k)
+    {
+        stormscars::Ledger l;
+        const stormscars::Event e = stormscars::site(t, Hazard(k), 1, l.seed, 1);
+        expect(e.r() <= stormscars::kMaxRadius, "a sited radius is at most 50 m");
+        expect(l.propose(e, f.layout) == stormscars::Verdict::Accepted, "a hazard sited on a 16 x 16 field is accepted");
+    }
+}
+
+// Catches: a scar key that misses a change in the pieces (a stale look on some peer), one that
+// changes every hour after every scar has healed or for the peak bookkeeping (a rebuild per hour).
+void scarKeyFollowsThePieces()
+{
+    const Water& w = water();
+    const stormscars::Terrain& t = w.terrain;
+    stormscars::Ledger l;
+    l.propose(stormscars::site(t, Hazard::Flood, 1, l.seed, 1), t.field->layout);
+    l.advance(3);
+    l.propose(stormscars::site(t, Hazard::Fire, 1, l.seed, 2), t.field->layout);
+    l.advance(2);
+    l.propose(stormscars::site(t, Hazard::Lightning, 1, l.seed, 3), t.field->layout);
+    l.propose(stormscars::site(t, Hazard::Gale, 1, l.seed, 4), t.field->layout);
+    expect(l.events.size() == 4, "four hazards for the key check");
+    int missed = 0, quiet = 0;
+    uint64_t lastDigest = stormscars::digest(stormscars::scars(t, l, 0)), lastKey = stormscars::scarInputs(l, 0);
+    for (uint32_t h = 1; h <= 440; ++h)
+    {
+        const uint64_t d = stormscars::digest(stormscars::scars(t, l, h)), k = stormscars::scarInputs(l, h);
+        missed += d != lastDigest && k == lastKey;
+        quiet += h > 420 && k != lastKey;
+        lastDigest = d, lastKey = k;
+    }
+    expect(missed == 0, "every change in the pieces changes the scar key");
+    expect(quiet == 0, "hours after every scar has healed keep the scar key");
+    l.hour = 30;
+    const uint64_t before = stormscars::scarInputs(l, 30);
+    for (stormscars::Event& e : l.events)
+        e.bridgeSeq = stormscars::kBridgeUntouched, e.vegetation = true;
+    expect(stormscars::scarInputs(l, 30) == before, "the peak bookkeeping keeps the scar key");
+    l.events[0].bridgeSeq = 2;
+    expect(stormscars::scarInputs(l, 30) != before, "bridge damage the kit shows changes the scar key");
+    l.events[0].bridgeSeq = 0;
+
+    // Within one hour: a new hazard, or any field scars() reads on a showing one, moves the key.
+    const uint64_t sameHour = stormscars::scarInputs(l, 30);
+    const uint64_t sameDigest = stormscars::digest(stormscars::scars(t, l, 30));
+    stormscars::Ledger more = l;
+    more.propose(stormscars::site(t, Hazard::Lightning, 1, more.seed, 5), t.field->layout);
+    expect(more.events.size() == l.events.size() + 1, "a same-hour strike is accepted");
+    expect(stormscars::digest(stormscars::scars(t, more, 30)) != sameDigest, "a same-hour strike changes the pieces");
+    expect(stormscars::scarInputs(more, 30) != sameHour, "a same-hour strike changes the scar key");
+    size_t showing = l.events.size();
+    for (size_t i = 0; i < l.events.size(); ++i)
+    {
+        const stormscars::Phase p = stormscars::momentAt(l.events[i], 30).phase;
+        if (p != stormscars::Phase::Pending && p != stormscars::Phase::Healed)
+            showing = i;
+    }
+    expect(showing < l.events.size(), "a hazard shows at hour 30");
+    if (showing == l.events.size())
+        return;
+    auto moved = [&](auto change) {
+        stormscars::Ledger c = l;
+        change(c.events[showing]);
+        return stormscars::scarInputs(c, 30) != sameHour;
+    };
+    expect(moved([](stormscars::Event& e) { e.x += 10; }), "x moves the scar key");
+    expect(moved([](stormscars::Event& e) { e.y += 10; }), "y moves the scar key");
+    expect(moved([](stormscars::Event& e) { e.radius += 10; }), "radius moves the scar key");
+    expect(moved([](stormscars::Event& e) { e.intensity += 1; }), "intensity moves the scar key");
+    expect(moved([](stormscars::Event& e) { e.heading += 1; }), "heading moves the scar key");
+    expect(moved([](stormscars::Event& e) { e.variant = stormscars::Variant(uint8_t(e.variant) + 1); }), "variant moves the scar key");
+}
+
+// Catches: a restarted server staging its scenario again.
+void scenarioStagesOnce()
+{
+    const Water& w = water();
+    stormscars::Ledger l;
+    l.propose(stormscars::site(w.terrain, Hazard::Flood, 1, l.seed, 1, stormscars::Variant::Plain, stormscars::Origin::Scenario), w.terrain.field->layout);
+    l.propose(stormscars::site(w.terrain, Hazard::Gale, 1, l.seed, 2, stormscars::Variant::Plain, stormscars::Origin::Test), w.terrain.field->layout);
+    const std::vector<Hazard> left = stormscars::scenarioLeft(l, {Hazard::Flood, Hazard::Gale, Hazard::Flood});
+    expect(left == std::vector<Hazard>{Hazard::Gale, Hazard::Flood}, "a held scenario flood is not staged again; a test gale does not count");
+    expect(stormscars::scenarioLeft(l, {Hazard::Flood}).empty(), "a fully staged scenario leaves nothing");
+}
+
 int main()
 {
     ledgerRefusesBadProposals();
@@ -524,6 +616,9 @@ int main()
     fireBurnsTheLivingSurface();
     planetEventsReachTheField();
     probePlanHolds();
+    sitedRadiusFitsLargeField();
+    scarKeyFollowsThePieces();
+    scenarioStagesOnce();
     if (failures)
     {
         std::printf("%d failure(s)\n", failures);

@@ -44,7 +44,7 @@ Server flags:
 | Flag | Meaning |
 | --- | --- |
 | `-StormScarsHourSeconds=S` | One hour of hazard time every S seconds (default 20). 0 holds the clock. |
-| `-StormScarsScenario=All\|BridgeFlood\|Fire+Gale` | Hazards the server stages itself, one per hour. Names can be joined with `+`. |
+| `-StormScarsScenario=All\|BridgeFlood\|Fire+Gale` | Hazards the server stages itself, one per hour. Names can be joined with `+`. A restart stages only those its saved history does not already hold. |
 | `-StormScarsPlanet` | Hazards from the planet simulation at the field's anchor cell, one planet step every 6 hours |
 | `-StormScarsSeasonHours=N` | With Succession: advance the living surface one season every N hours |
 | `-StormScarsTestEvents` | Riders may stage hazards and move the clock (probes and the console) |
