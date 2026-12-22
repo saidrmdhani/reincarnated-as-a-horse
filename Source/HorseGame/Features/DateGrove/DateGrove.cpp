@@ -25,6 +25,16 @@ constexpr float SignRange = 900; // from the tray to the rider's own horse
 constexpr double SaySeconds = 2.5;
 
 const FName DateGroveSlice(TEXT("DateGrove"));
+
+bool DateGroveEnabledOn(const UWorld& World)
+{
+    const FString Map = UWorld::RemovePIEPrefix(World.GetMapName());
+    if (Map == TEXT("PineTrail"))
+        return true;
+    FString Features;
+    FParse::Value(FCommandLine::Get(), TEXT("PastureFeatures="), Features, false);
+    return Map == TEXT("Entry") && UPastureFeature::IsListed(Features, TEXT("DateGrove"));
+}
 } // namespace
 
 ADateGrove::ADateGrove()
@@ -347,7 +357,7 @@ void UDateEater::Perform(float Delta)
 void UDateGroveFeature::OnWorldBeginPlay(UWorld& World)
 {
     Super::OnWorldBeginPlay(World);
-    if (World.GetNetMode() == NM_Client)
+    if (World.GetNetMode() == NM_Client || !DateGroveEnabledOn(World))
         return;
     if (const TOptional<FVector> Spot = ADateGrove::Spot(World.GetMapName()))
         World.SpawnActor<ADateGrove>(ADateGrove::StaticClass(), FTransform(*Spot));
@@ -355,5 +365,6 @@ void UDateGroveFeature::OnWorldBeginPlay(UWorld& World)
 
 void UDateGroveFeature::HorseReady(AHorseRunner& Horse)
 {
-    AddReplicatedComponent<UDateEater>(Horse);
+    if (DateGroveEnabledOn(*Horse.GetWorld()))
+        AddReplicatedComponent<UDateEater>(Horse);
 }

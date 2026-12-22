@@ -8,14 +8,14 @@ Follow the Pine Valley trail to its end. Four date palms shade a carpet and a tr
 
 ## Try it
 
-The feature is opt-in. Pass the same flag to the server and every client.
+The grove is available in standard Pine Valley. Pass the DateGrove flag on the server and clients to try the arena fixture.
 
 ```sh
-MAP=/Game/Features/PineValley/PineTrail ./Tools/server.sh run -PastureFeatures=DateGrove
+./Tools/server.sh run -PastureFeatures=DateGrove
 ./Tools/server.sh join 127.0.0.1:7777 -PastureFeatures=DateGrove
 ```
 
-Without `MAP`, the grove stands in the arena, ahead and to the left of the starts. Walk up to the tray, stand still and press **T** (*tamr* is Arabic for dates).
+In the arena, the grove stands ahead and to the left of the starts. Walk up to the tray, stand still and press **T** (*tamr* is Arabic for dates).
 
 ## Rules
 
