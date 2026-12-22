@@ -110,16 +110,7 @@ void UHoofSpray::Footfall(const AHorseRunner& Horse, const FVector& Hoof, uint8 
                  0.9f, Random.FRandRange(0.7f, 1.3f), 1);
         return;
     }
-    // Trotting and faster horses kick up dust from the dry trail. Landings always do.
-    if (Surface != uint8(Weather::ESurface::Trail) || (Burst == 1 && Speed < 300))
-        return;
-    const int32 Count = Burst > 1 ? 2 * Burst : Speed > 600 ? 2 : 1;
-    for (int32 I = 0; I < Count; ++I)
-    {
-        const FVector Drift(Random.FRandRange(-25, 25), Random.FRandRange(-25, 25), Random.FRandRange(18, 45));
-        Emit(Puff, Hoof + FVector(Random.FRandRange(-15, 15), Random.FRandRange(-15, 15), 3), Drift - Velocity * 0.1f,
-             Random.FRandRange(0.6f, 0.9f), Random.FRandRange(0.3f, 0.6f));
-    }
+    // Dry ground is GroundStir's: dust, clods and what lies loose on it.
 }
 
 void UHoofSpray::Advance(EKind Kind, FVector& Location, FVector& Velocity, double Dt)
