@@ -1099,7 +1099,8 @@ bool FRideObstruction::RunTest(const FString&)
         FRidingWorld S;
         S.World->GetSubsystem<URideNaqeebFeature>()->HorseReady(*S.Horse);
         auto* Boom = S.Horse->GetBoom();
-        S.Box({-190, 0, 200}, {5, 100, 200});
+        // Too wide to lean round until he nears its edge.
+        S.Box({-190, -300, 200}, {5, 400, 200});
         Riding::FFollow F;
         FVector Previous;
         double MaxStep = 0;
@@ -1138,6 +1139,50 @@ bool FRideObstruction::RunTest(const FString&)
     Boom->TickComponent(1.f / 60, LEVELTICK_All, &Boom->PrimaryComponentTick);
     const FVector Eye = Boom->GetSocketLocation(USpringArmComponent::SocketName);
     TestFalse(TEXT("Near plane escapes an embedded pivot"), Box->Bounds.GetBox().ExpandBy(20).IsInside(Eye));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRideLean, "HorseGame.RideNaqeeb.LeanCamera", RidingFlags)
+bool FRideLean::RunTest(const FString&)
+{
+    // Galloping past trees that stand in the way of the chase view, the eye leans round
+    // them. It never ends up inside the horse, never in the tree, and settles back after.
+    for (const double Aside : {-150., 0., 150.})
+    for (int Rate : {30, 60, 144})
+    {
+        FRidingWorld S;
+        S.World->GetSubsystem<URideNaqeebFeature>()->HorseReady(*S.Horse);
+        auto* Boom = S.Horse->GetBoom();
+        // A trunk just off his path, and boughs spread over him.
+        S.Box({600, Aside + 240, 200}, {25, 25, 200});
+        S.Box({600, Aside, 330}, {190, 190, 40});
+        Riding::FFollow F;
+        double Nearest = 1e9, MaxStep = 0;
+        bool bClear = true;
+        FVector Previous;
+        for (int I = 0; I <= 4 * Rate; ++I)
+        {
+            S.Reset({772. * I / Rate - 800, 0, 90}, 0);
+            F.Step(S.Horse->GetActorLocation(), 0, 1.f / Rate, false);
+            Boom->SetRelativeRotation(FRotator(-16, 0, 0));
+            S.Horse->GetCharacterMovement()->Velocity = FVector(772, 0, 0);
+            UNaqeebMesh::PositionCamera(*S.Horse, F, 0, 1.f / Rate);
+            Boom->TickComponent(1.f / Rate, LEVELTICK_All, &Boom->PrimaryComponentTick);
+            const FVector Eye = Boom->GetSocketLocation(USpringArmComponent::SocketName), Body = S.Horse->GetActorLocation();
+            const FVector Out = (Eye - Body) / FVector(130, 45, 100); // his trunk, in ellipsoid radii
+            Nearest = FMath::Min(Nearest, Out.Size());
+            if (I)
+                MaxStep = FMath::Max(MaxStep, FVector::Dist(Eye, Previous));
+            Previous = Eye;
+            bClear &= !S.World->OverlapBlockingTestByChannel(Eye, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(20),
+                FCollisionQueryParams(SCENE_QUERY_STAT(CameraLean), true, S.Horse));
+        }
+        const FString What = FString::Printf(TEXT("%d Hz, tree %.0f aside: nearest %.2f body radii, fastest %.0f cm/s, lean %s after"),
+            Rate, Aside, Nearest, MaxStep * Rate, *F.Lean.ToString());
+        AddInfo(What);
+        if (Nearest < 1.1 || !bClear || F.Lean.Size() > 2.5 || MaxStep * Rate > 5000 || F.Reach < .98f)
+            AddError(What);
+    }
     return true;
 }
 

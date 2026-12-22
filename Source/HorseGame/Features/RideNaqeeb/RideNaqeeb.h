@@ -42,6 +42,7 @@ class UNaqeebMesh : public USkeletalMeshComponent
 public:
     virtual void TickComponent(float Delta, ELevelTick TickType, FActorComponentTickFunction* Tick) override;
 
+    static void LeanCamera(AHorseRunner& Horse, Riding::FFollow& State, float Delta);
     static void PositionCamera(AHorseRunner& Horse, Riding::FFollow& State, float Dip, float Delta);
 
     // The clip the horse is moving into and its position. Null while standing.

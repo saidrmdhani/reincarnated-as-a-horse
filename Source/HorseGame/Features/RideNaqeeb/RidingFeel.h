@@ -130,6 +130,11 @@ struct FFollow
     bool Ready = false;
     bool Teleported = false, AllowLead = false;
     float Reach = 1, CameraLift = 0;
+    // Where the chase view leans to get round a tree: degrees sideways, and 1 for
+    // along the ground under the branches. X is sideways, Y is down.
+    FVector2f Lean = FVector2f::ZeroVector, Want = FVector2f::ZeroVector;
+    float LeanHold = 0;
+    static constexpr float LeanDrop = 22; // cm the pivot sinks when looking under branches
 
     bool Step(FVector At, double Yaw, float Dt, bool Reduced)
     {
@@ -151,6 +156,7 @@ struct FFollow
             {
                 Reach = 1;
                 CameraLift = 0;
+                Lean = Want = FVector2f::ZeroVector;
             }
         }
         else

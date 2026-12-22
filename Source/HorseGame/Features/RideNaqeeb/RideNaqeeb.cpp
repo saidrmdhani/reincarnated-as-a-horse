@@ -399,6 +399,63 @@ void UNaqeebMesh::Carry(AHorseRunner& Horse, float Delta, bool bFalling)
         Rise = Cross = 0;
 }
 
+// A tree across the view would push the eye into his tail. Lean round it or under it
+// instead, starting before he gets there, and come back once the way is clear.
+void UNaqeebMesh::LeanCamera(AHorseRunner& Horse, Riding::FFollow& State, float Delta)
+{
+    auto* Boom = Horse.GetBoom();
+    const FRotator Level = Boom->GetComponentRotation();
+    const float Arm = Boom->TargetArmLength, Low = FMath::Max(-2.f, float(Level.Pitch));
+    const float Cramped = Arm * .75f;
+    if (Arm < 240)
+    {
+        State.Lean = State.Want = FVector2f::ZeroVector;
+        return;
+    }
+    const FVector Pivot = Boom->GetComponentLocation() + Boom->TargetOffset;
+    auto View = [&](FVector2f Lean) { return FRotator(FMath::Lerp(float(Level.Pitch), Low, Lean.Y), Level.Yaw + Lean.X, 0); };
+    auto Room = [&](FVector2f Lean)
+    {
+        float Least = Arm;
+        for (const float Ahead : {0.f, .35f, .7f})
+        {
+            const FVector From = Pivot + Horse.GetVelocity() * Ahead - FVector(0, 0, State.LeanDrop * Lean.Y);
+            FHitResult Hit;
+            Horse.GetWorld()->SweepSingleByChannel(Hit, From, From - View(Lean).Vector() * Arm, FQuat::Identity, ECC_Camera,
+                FCollisionShape::MakeSphere(Boom->ProbeSize + 20), FCollisionQueryParams(SCENE_QUERY_STAT(RidingCameraLean), true, &Horse));
+            Least = FMath::Min(Least, Hit.Time * Arm);
+        }
+        return Least;
+    };
+    State.LeanHold -= Delta;
+    if (Room(FVector2f::ZeroVector) >= Cramped)
+    {
+        if (State.LeanHold <= 0)
+            State.Want = FVector2f::ZeroVector;
+    }
+    else
+    {
+        State.LeanHold = .4f;
+        const float Now = Room(State.Want);
+        if (Now < Cramped)
+        {
+            // The smallest lean that opens up the most room.
+            auto Worth = [](float Free, FVector2f Lean) { return Free - 1.6f * FMath::Abs(Lean.X) - 25 * Lean.Y; };
+            float Best = Worth(Now, State.Want) + 60;
+            for (const float Down : {0.f, 1.f})
+                for (const float Side : {0.f, 20.f, -20.f, 40.f, -40.f})
+                    if (const FVector2f Try(Side, Down); Worth(Arm, Try) > Best)
+                        if (const float Free = Worth(Room(Try), Try); Free > Best)
+                            Best = Free, State.Want = Try;
+        }
+    }
+    const bool bBack = State.Want.IsZero();
+    State.Lean.X = Riding::Ease(State.Lean.X, State.Want.X, bBack ? 1.8f : 5.f, Delta);
+    State.Lean.Y = Riding::Ease(State.Lean.Y, State.Want.Y, bBack ? 1.8f : 6.f, Delta);
+    if (State.Lean.GetAbsMax() > .001f)
+        Boom->SetWorldRotation(View(State.Lean));
+}
+
 void UNaqeebMesh::PositionCamera(AHorseRunner& Horse, Riding::FFollow& State, float Dip, float Delta)
 {
     auto* Boom = Horse.GetBoom();
@@ -414,10 +471,12 @@ void UNaqeebMesh::PositionCamera(AHorseRunner& Horse, Riding::FFollow& State, fl
     }
     else
         Boom->SetRelativeRotation(FRotator(-16, 28 + State.YawOffset, 0));
+    if (!Eyes)
+        LeanCamera(Horse, State, Delta);
     const FQuat Rotation = Boom->GetComponentQuat();
     State.UpdateLead(Horse.GetVelocity(), Rotation.GetForwardVector(), Delta, !Eyes && !Front);
-    FVector Origin = Boom->GetComponentLocation() + Boom->TargetOffset;
-    const FVector Pivot = Origin;
+    const FVector Pivot = Boom->GetComponentLocation() + Boom->TargetOffset;
+    FVector Origin = Pivot - FVector(0, 0, Eyes ? 0 : State.LeanDrop * State.Lean.Y);
     const FVector Arm = -Rotation.GetForwardVector() * Boom->TargetArmLength;
     // Keep the eye above the poll, independent of head bob and spin tricks.
     // Sweep up from the same safe pivot even under overhanging branches.
@@ -459,7 +518,24 @@ void UNaqeebMesh::PositionCamera(AHorseRunner& Horse, Riding::FFollow& State, fl
         Origin += Safe.Normal * (Safe.PenetrationDepth + .1);
         Safe = Sweep(Boom->ProbeSize);
     }
-    const float Approach = Eyes ? 1.f : FMath::Max(.25f, Sweep(Boom->ProbeSize + 75).Time);
+    // Under the branches the ground itself is that close, so there it looks less far around.
+    const float Approach = Eyes ? 1.f : FMath::Max(.25f, Sweep(Boom->ProbeSize + 75 - 60 * State.Lean.Y).Time);
     const float Reach = Eyes ? Safe.Time : State.Limit(Safe.Time, Delta, Approach);
-    Boom->SocketOffset = Rotation.UnrotateVector(Origin - Pivot + Ray * Reach - Arm);
+    FVector Eye = Origin + Ray * Reach;
+    if (!Eyes)
+    {
+        // Close in, pass over his croup and never through it.
+        const FVector Body = Horse.GetActorLocation();
+        const float Close = 1 - FMath::SmoothStep(170.f, 300.f, float(FVector::Dist2D(Eye, Body)));
+        const float Over = Close * FMath::Max(0., Body.Z + 118 - Eye.Z);
+        if (Over > 1)
+        {
+            // The eye may rest against a wall. A slimmer probe slides up it.
+            FHitResult Up;
+            Horse.GetWorld()->SweepSingleByChannel(Up, Eye, Eye + FVector(0, 0, Over), FQuat::Identity, ECC_Camera,
+                FCollisionShape::MakeSphere(Boom->ProbeSize - 2), FCollisionQueryParams(SCENE_QUERY_STAT(RidingCameraOver), true, &Horse));
+            Eye.Z += Over * Up.Time;
+        }
+    }
+    Boom->SocketOffset = Rotation.UnrotateVector(Eye - Pivot - Arm);
 }
