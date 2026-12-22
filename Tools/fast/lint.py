@@ -137,6 +137,21 @@ def rule_gait_literal(path: Path, text: str, code: str, lines: list[str]) -> lis
     return out
 
 
+PRESS_RE = re.compile(r"\bJumpBuffer\s*\.\s*Consume\s*\(")
+
+
+def rule_stale_ground_press(path: Path, text: str, code: str, lines: list[str]) -> list[str]:
+    """A press sampled between a server correction and its replay was spent on ground the horse had left."""
+    out = []
+    for m in PRESS_RE.finditer(code):
+        body = code[code.rfind("\n}", 0, m.start()) + 1:m.start()]
+        ln = line_of(code, m.start())
+        if "ReplayPendingCorrection()" not in body and not allowed(lines, ln, "stale-ground-press"):
+            out.append(f"{path}:{ln}: stale-ground-press: call ReplayPendingCorrection() before reading whether the horse "
+                       "is on the ground, or a correction can lose the press")
+    return out
+
+
 FPARSE_RE = re.compile(r"FParse::Value\s*\(")
 
 
@@ -245,7 +260,7 @@ def rule_manifests(root: Path, sources: dict[Path, str]) -> list[str]:
 
 RULE_NAMES = ["ue-log-unbraced", "capsule-as-body", "body-literal", "gait-literal", "fparse-separator", "manifest",
               "key-conflict", "undeclared-key"]
-RULES = [rule_ue_log_unbraced, rule_capsule_as_body, rule_body_literal, rule_gait_literal, rule_fparse_separator]
+RULES = [rule_ue_log_unbraced, rule_capsule_as_body, rule_body_literal, rule_gait_literal, rule_stale_ground_press, rule_fparse_separator]
 WARNINGS = ["missing-asset"]
 
 

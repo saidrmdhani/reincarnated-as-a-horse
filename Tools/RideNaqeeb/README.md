@@ -18,13 +18,14 @@ Directional input can make a bounded correction in the air. Releasing it leaves
 the horizontal momentum already gained rather than immediately stopping the
 horse. The server uses the same movement tuning as the predicting rider.
 
-The server checks its own movement history. The rider repeats a late jump input
-or buffered-landing jump input briefly across predicted moves to reduce the
+The server checks its own movement history. The rider repeats an
+accepted jump input for 0.1 seconds across predicted moves to reduce the
 chance that a lost movement packet or a small difference in landing time
-erases it. Spin requests travel with packed movement and are checked against
+erases it. Repeats carry the number of their press, and a press takes off at
+most once. Spin requests travel with packed movement and are checked against
 the server's simulated takeoff time. Unacknowledged spin moves are repeated,
 and a request can trigger only one boost. The packed data adds two bits to each
-movement and one byte to moves carrying a spin request. The hold bit is replayed
+movement and one byte to moves carrying a spin request or a jump input. The hold bit is replayed
 with its move, while the server checks that the horse actually jumped.
 
 This movement protocol requires matching builds and packed Unreal movement RPCs.
@@ -99,10 +100,9 @@ of server-simulated movement. The probe fails on its existing 45-second timeout 
 the qualifying flag or confirmation never arrives. The listen host does not send
 remote moves and is exempt; the listen client's remote owner still checks it.
 This is a flag-level observation: it does not identify a jump action or its carrier,
-force loss of the first move, or establish action-ID delivery or deduplication. A
-future deterministic loss test needs an opt-in hook that drops the selected first
-carrier (including both flag and event payload), plus action-ID and authority-result
-observers; the current probe has no such hook.
+or force loss of the first move. `HorseGame.RideNaqeeb.RepeatedPress` checks that a
+numbered repeat cannot jump twice. A future deterministic loss test needs an opt-in
+hook that drops the selected first carrier; the current probe has no such hook.
 
 `-JumpReliabilityCorrections` requests forced corrections, enables Unreal's
 correction logging and requires a remote owner to observe a pending correction.

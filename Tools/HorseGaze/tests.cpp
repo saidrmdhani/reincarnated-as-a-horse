@@ -174,6 +174,50 @@ static void posing()
     EXPECT(pointing(whole[6]).yaw - pointing(whole[5]).yaw > pointing(whole[5]).yaw - pointing(whole[4]).yaw);
 }
 
+// A slow link delivers the answer after the retry has gone, and the server can drop a request.
+// The rider must still learn that its look arrived, or it never gives the look back.
+static void answers()
+{
+    for (int roundTrip = 1; roundTrip <= 40; ++roundTrip) // tenths of a second
+        for (int dropped = 0; dropped <= 3; ++dropped)
+        {
+            Request r;
+            std::vector<std::pair<int, std::uint8_t>> replies; // when each arrives, and its number
+            int sent = 0, tick = 0;
+            const auto send = [&](bool sameLook) {
+                r.send(sameLook);
+                if (sent++ >= dropped)
+                    replies.push_back({tick + roundTrip, r.number});
+            };
+            send(false);
+            while (r.waiting && tick < 200)
+            {
+                ++tick;
+                r.age += .1;
+                for (const auto& [at, number] : replies)
+                    if (at == tick)
+                        r.answer(number);
+                if (r.due())
+                    send(true);
+            }
+            EXPECT(!r.waiting);
+            // Answered by the first request that got through, not a later one.
+            EXPECT(tick <= dropped * 11 + roundTrip);
+        }
+
+    // The answer to an earlier look is not the answer to this one, across the wrap too.
+    Request r;
+    for (int look = 0; look < 600; ++look)
+    {
+        const std::uint8_t earlier = r.number;
+        r.send(false);
+        r.answer(earlier);
+        EXPECT(r.waiting);
+        r.answer(r.number);
+        EXPECT(!r.waiting);
+    }
+}
+
 int main()
 {
     clamps();
@@ -181,6 +225,7 @@ int main()
     pointingAt();
     easing();
     posing();
+    answers();
     if (failures)
     {
         std::fprintf(stderr, "%d gaze checks failed\n", failures);

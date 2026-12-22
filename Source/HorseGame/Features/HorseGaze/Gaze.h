@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -114,6 +115,32 @@ struct Follow
             if (std::abs(a.yaw) > kSettled || std::abs(a.pitch) > kSettled)
                 return false;
         return true;
+    }
+};
+
+// Send the latest look again if the server has not answered within this many seconds.
+inline constexpr double kAnswerSeconds = 1;
+
+// The rider's latest request. The server echoes the number of the last one it answered.
+struct Request
+{
+    std::uint8_t number = 0;
+    bool waiting = false; // the server has not answered this number yet
+    double age = 0;
+
+    bool due() const { return waiting && age >= kAnswerSeconds; }
+    // Sending the same look again keeps its number, so an answer that was only slow still counts.
+    void send(bool sameLook)
+    {
+        if (!sameLook)
+            ++number;
+        waiting = true;
+        age = 0;
+    }
+    void answer(std::uint8_t answered)
+    {
+        if (answered == number)
+            waiting = false;
     }
 };
 

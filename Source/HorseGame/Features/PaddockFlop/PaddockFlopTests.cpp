@@ -17,6 +17,7 @@ bool FPaddockFlopRecovery::RunTest(const FString& Parameters)
         FPaddockPostureState Original;
         Original.Posture = EPaddockPosture::Braced;
         Original.Recovery = Generation;
+        Original.Flops = uint8(Generation);
         FBitWriter Writer(64, true);
         bool Ok = false;
         Original.NetSerialize(Writer, nullptr, Ok);
@@ -49,6 +50,14 @@ bool FPaddockFlopRecovery::RunTest(const FString& Parameters)
     TestFalse(TEXT("A tap from down stands"), Body->IsDown());
     Toggle(First, true);
     TestTrue(TEXT("A second tap from down falls before the stand replicates"), Body->IsDown());
+
+    // The response to the stand above can arrive after the rider sees this newer flop.
+    const FVector Fallen = Horse->GetActorLocation();
+    Body->ClientRecovered_Implementation(Fallen + FVector(1200, 0, 0), 0, uint8(Body->Pose.Flops - 1));
+    TestTrue(TEXT("A late stand response leaves a newer flop in place"), Horse->GetActorLocation().Equals(Fallen, .1));
+    Body->ClientRecovered_Implementation(Fallen + FVector(50, 0, 0), 0, Body->Pose.Flops);
+    TestTrue(TEXT("A response that beats its standing posture still applies"), Horse->GetActorLocation().Equals(Fallen + FVector(50, 0, 0), .1));
+    Horse->SetActorLocation(Fallen);
 
     // This is the same public recovery operation used by the bounds guard and resets.
     Body->Rescue();

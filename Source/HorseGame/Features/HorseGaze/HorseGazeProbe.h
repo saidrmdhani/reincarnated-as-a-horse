@@ -11,6 +11,9 @@ UCLASS()
 class UHorseGazeProbe : public UPastureProbe
 {
     GENERATED_BODY()
+public:
+    virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
 protected:
     virtual void Drive(AHorseRunner& Self, float DeltaTime) override;
     virtual void Watch(AHorseRunner& Peer, float DeltaTime) override;

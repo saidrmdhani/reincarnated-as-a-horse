@@ -383,6 +383,65 @@ PROPERTY(onlyFirstSavedMoveOfJumpHoldCanReplay, 500)
     }
 }
 
+// A low ceiling can land the server again while the rider is still repeating the press, and the
+// server can also land after the rider. Either way one press makes one jump.
+PROPERTY(repeatedPressJumpsOnce, 1000)
+{
+    horse::JumpNumber rider, server;
+    for (int press = 0; press < 300; ++press)
+    {
+        rider.Press();
+        CHECK(rider.Current != 0 && rider.CanJump());
+        int landsIn = g.between(0, 4), jumps = 0;
+        bool due = false;
+        for (int repeat = 0; repeat < 6; ++repeat, --landsIn)
+        {
+            if (g.chance(.2))
+                continue; // lost
+            server.Current = rider.Current;
+            if (landsIn > 0)
+                continue; // still in the air
+            due = true;
+            if (server.CanJump())
+            {
+                server.TookOff();
+                ++jumps;
+                landsIn = g.between(1, 3);
+            }
+        }
+        CHECK(jumps == int(due));
+    }
+}
+
+// A correction replays the move that first carried a press; a later repeat of it must not jump again.
+TEST(replayedPressDecidesItsJumpAgain)
+{
+    horse::JumpNumber n;
+    n.Press();
+    n.TookOff();
+    n.Replay(n.Current, false);
+    CHECK(!n.CanJump());
+    n.Replay(n.Current, true);
+    CHECK(n.CanJump()); // The server refused it, or has yet to see it.
+    n.TookOff();
+    n.Replay(n.Current, false);
+    CHECK(!n.CanJump());
+    n.Answered(n.Current, true);
+    CHECK(!n.CanJump());
+    n.Answered(n.Current, false);
+    CHECK(n.CanJump());
+}
+
+// Holding the button is one press, however often the hold is reported.
+TEST(heldButtonIsOnePress)
+{
+    horse::JumpRequest r;
+    CHECK(r.Press());
+    CHECK(!r.Press());
+    r.Release();
+    CHECK(r.Press());
+}
+
 PROPERTY(gallopCameraTracksProjectedTravel, 200)
 {
     const double angle = g.range(-1.5, 1.5);

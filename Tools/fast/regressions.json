@@ -174,7 +174,7 @@
   "found_by": "HorseGame.RideNaqeeb.HeldDirectJumpCorrection",
   "what": "A held jump became a new takeoff when replayed after an early landing correction.",
   "file": "Source/HorseGame/Foundation/HorseRules.h",
-  "find": "Pending |= !Held;",
+  "find": "Pending |= fresh;",
   "replace": "Pending = true;",
   "caught_by": [
    "unit:Foundation"
@@ -220,6 +220,50 @@
   "file": "Source/HorseGame/Features/RideNaqeeb/JumpProbeTiming.h",
   "find": "|| corrections ||",
   "replace": "|| (corrections && false) ||",
+  "caught_by": [
+   "unit:Foundation"
+  ]
+ },
+ {
+  "id": "flop-late-stand",
+  "found_by": "PaddockFlopRecoveryOrderProbe review",
+  "what": "A stand response that arrived after a newer flop moved the fallen rider back to the old place.",
+  "file": "Source/HorseGame/Features/PaddockFlop/FlopOrder.h",
+  "find": "return std::int8_t(std::uint8_t(seen - answered)) > 0;",
+  "replace": "return std::int8_t(std::uint8_t(seen - answered)) > 0 && false;",
+  "caught_by": [
+   "unit:PaddockFlop"
+  ]
+ },
+ {
+  "id": "gaze-late-answer",
+  "found_by": "Multiplayer acknowledgment review",
+  "what": "Every gaze retry took a new number, so on a round trip over a second no answer ever matched and the rider never gave the look back.",
+  "file": "Source/HorseGame/Features/HorseGaze/Gaze.h",
+  "find": "if (!sameLook)",
+  "replace": "if (!sameLook || waiting)",
+  "caught_by": [
+   "unit:HorseGaze"
+  ]
+ },
+ {
+  "id": "correction-lost-press",
+  "found_by": "JumpReliabilityProbe with forced corrections",
+  "what": "A jump pressed in the frame a server correction arrived was spent on ground the horse had already left, so it never jumped.",
+  "file": "Source/HorseGame/Pasture.cpp",
+  "find": "    Movement->ReplayPendingCorrection();\n",
+  "replace": "",
+  "caught_by": [
+   "lint:stale-ground-press"
+  ]
+ },
+ {
+  "id": "repeated-press-double-jump",
+  "found_by": "JumpReliabilityProbe with forced corrections",
+  "what": "The server landed under a low ceiling while the rider was still repeating the press, and took the repeat for a second jump.",
+  "file": "Source/HorseGame/Foundation/HorseRules.h",
+  "find": "return Current == 0 || Current != Jumped;",
+  "replace": "return Current == 0 || Current != Jumped || true;",
   "caught_by": [
    "unit:Foundation"
   ]

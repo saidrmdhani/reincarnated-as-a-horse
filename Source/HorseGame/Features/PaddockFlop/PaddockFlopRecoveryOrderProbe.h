@@ -13,7 +13,7 @@ class UPaddockFlopRecoveryOrderProbe : public UPastureProbe
 public:
     virtual void TickComponent(float Delta, ELevelTick Type, FActorComponentTickFunction* Tick) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
-    bool CaptureRecovery(const FVector& At, float Yaw);
+    bool CaptureRecovery(const FVector& At, float Yaw, uint8 Flops);
 
 protected:
     virtual void Drive(AHorseRunner& Self, float Delta) override;
@@ -30,6 +30,7 @@ private:
     FVector CapturedAt = FVector::ZeroVector;
     float CapturedYaw = 0, Since = 0;
     int32 Stage = 0;
+    uint8 CapturedFlops = 0;
     bool bArmed = false, bCaptured = false, bReleased = false, bMoveSent = false;
 };
 

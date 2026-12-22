@@ -30,11 +30,14 @@ struct FPaddockPostureState
     EPaddockPosture Posture = EPaddockPosture::Standing;
     UPROPERTY()
     uint32 Recovery = 0;
+    // Counts falls from standing, so a late stand response cannot move a newer flop.
+    UPROPERTY()
+    uint8 Flops = 0;
 
     bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
     bool operator==(const FPaddockPostureState& Other) const
     {
-        return Posture == Other.Posture && Recovery == Other.Recovery;
+        return Posture == Other.Posture && Recovery == Other.Recovery && Flops == Other.Flops;
     }
 };
 
@@ -91,7 +94,7 @@ private:
     UFUNCTION(Server, Reliable)
     void ServerPose(EPaddockPosture Wanted, uint32 Recovery);
     UFUNCTION(Client, Reliable)
-    void ClientRecovered(FVector_NetQuantize10 At, float Yaw);
+    void ClientRecovered(FVector_NetQuantize10 At, float Yaw, uint8 Flops);
 
     void Stand(AHorseRunner& Horse);
     void ResetBody(bool bInvalidatePending);

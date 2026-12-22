@@ -39,7 +39,7 @@ Run `python3 Tools/check-feature-checklist.py` after editing this inventory to c
 | P0 | Weight / heft | P | Mass, springs, braking and load effects; perceived heft unverified. [Evidence](../Source/HorseGame/Features/PaddockToys/PaddockToys.cpp) |
 | P0 | Momentum preservation | P | Collapse preserves bounded velocity; other transitions unassessed. [Evidence](../Source/HorseGame/Features/PaddockFlop/FlopMotion.h) |
 | P1 | Coyote time | P | A 0.12 s grace window and multiplayer probes exist. Correction and replay behavior under packet loss remains under investigation. [Movement](../Source/HorseGame/Foundation/RidingMovement.cpp) |
-| P1 | Jump buffering | P | A 0.15 s landing window and multiplayer probes exist. Delivery and correction behavior under packet loss remains under investigation. [Movement](../Source/HorseGame/Foundation/RidingMovement.cpp) |
+| P1 | Jump buffering | P | A 0.15 s landing window and multiplayer probes exist. A press sampled as a server correction arrives is kept and jumps at most once, tested with every move corrected at 80 ms added lag and 5% loss. Heavier loss and real networks remain open. [Movement](../Source/HorseGame/Foundation/RidingMovement.cpp) |
 | P1 | Input buffering | P | Landing jump queue exists; no general action queue found. [Evidence](../Source/HorseGame/Pasture.cpp) |
 | P1 | Camera lead / look-ahead | M | Follow and collision handling exist; no intentional forward velocity target found in inspected code. [Evidence](../Source/HorseGame/Features/RideNaqeeb/RidingFeel.h) |
 | P1 | Air control | P | Bounded tuning and trajectory probe exist; player feel and network jump reliability remain open. [Evidence](../Source/HorseGame/Foundation/RidingMovement.cpp) |

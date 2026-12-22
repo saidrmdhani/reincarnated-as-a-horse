@@ -155,7 +155,8 @@ void AHorseRunner::Jump()
 {
     if (!bClientUpdating)
         if (auto* Move = Cast<URidingMovement>(GetCharacterMovement()))
-            Move->JumpRequest.Press();
+            if (Move->JumpRequest.Press())
+                Move->JumpNumber.Press();
     Super::Jump();
 }
 
@@ -288,11 +289,21 @@ void AHorseRunner::Tick(float DeltaSeconds)
         AddMovementInput(GetActorForwardVector().RotateAngleAxis(Turn * horse::kSteerDeg, FVector::UpVector));
     }
     Movement->FaceController = Mouse && Input.Facing;
+    SampleJump(Pressed(EKeys::SpaceBar) || Pressed(EKeys::Gamepad_FaceButton_Bottom),
+               Down(EKeys::SpaceBar) || Down(EKeys::Gamepad_FaceButton_Bottom), DeltaSeconds, Active);
+}
+
+void AHorseRunner::SampleJump(bool bJumpPressed, bool bJumpHeld, float DeltaSeconds, bool Active)
+{
+    auto* Movement = CastChecked<URidingMovement>(GetCharacterMovement());
+    // A correction can show the horse back on the ground it has since jumped from. A press spent
+    // there is lost, because the replay returns the horse to the air before the jump is tried.
+    Movement->ReplayPendingCorrection();
     if (bReleaseBufferedJump)
     {
         ForgivenJumpRepeat = FMath::Max(0.f, ForgivenJumpRepeat - DeltaSeconds);
-        if (Active && ForgivenJumpRepeat > 0 && Movement->IsFalling())
-            Super::Jump(); // retransmit the original input, not a fresh request
+        if (Active && ForgivenJumpRepeat > 0)
+            Super::Jump(); // the same press again, so it keeps its number
         else
         {
             StopJumping();
@@ -300,8 +311,6 @@ void AHorseRunner::Tick(float DeltaSeconds)
         }
     }
     const bool bCoyote = Movement->CanUseCoyoteJump();
-    const bool bJumpPressed = Pressed(EKeys::SpaceBar) || Pressed(EKeys::Gamepad_FaceButton_Bottom);
-    const bool bJumpHeld = Active && (Down(EKeys::SpaceBar) || Down(EKeys::Gamepad_FaceButton_Bottom));
     Movement->bSustainJump &= bJumpHeld;
     if (bJumpPressed)
         JumpInputPressed.Broadcast();
@@ -311,9 +320,9 @@ void AHorseRunner::Tick(float DeltaSeconds)
         JumpOnce();
         Movement->bSustainJump = bJumpHeld;
         bReleaseBufferedJump = true;
-        // Repeat forgiven inputs in several predicted moves so a lost packet or
-        // a small server/client landing discrepancy does not erase the jump.
-        ForgivenJumpRepeat = bCoyote || !bJumpPressed ? .1f : 0.f;
+        // Repeat the press in several predicted moves so a lost packet or a
+        // small server/client landing discrepancy does not erase the jump.
+        ForgivenJumpRepeat = horse::JumpNumber::kRepeat;
         JumpInputConsumed.Broadcast(!bJumpPressed, bCoyote);
     }
 }
