@@ -88,9 +88,10 @@ class Hasher:
 class Unit:
     def __init__(self, source: Path):
         self.source = source
+        self.is_script = source.suffix == ".py"
         slice_name = source.parent.name
         self.slice = slice_name
-        self.name = slice_name if source.name == "tests.cpp" else f"{slice_name}/{source.name[:-len('.test.cpp')]}"
+        self.name = slice_name if source.name == "tests.cpp" else f"{slice_name}/{source.stem.removesuffix('.test')}"
         feature = ROOT / "Source/HorseGame/Features" / slice_name
         foundation = ROOT / "Source/HorseGame" / slice_name
         self.include_dirs = [ROOT / "Source/HorseGame", ROOT / "Tools/fast"]
@@ -139,6 +140,7 @@ class Unit:
 def discover() -> list[Unit]:
     units = [Unit(p) for p in sorted(ROOT.glob("Tools/*/tests.cpp"))]
     units += [Unit(p) for p in sorted(ROOT.glob("Tools/*/*.test.cpp"))]
+    units += [Unit(p) for p in sorted(ROOT.glob("Tools/*/*.test.py"))]
     return units
 
 
@@ -197,6 +199,18 @@ def compile_and_run(unit: Unit, config: dict, env: dict, timeout: float) -> dict
 
 
 def run_unit(unit: Unit, hasher_keys: dict, env: dict, use_cache: bool, timeout: float) -> dict:
+    if unit.is_script:
+        # Run the Python properties directly so imported generator changes are always observed.
+        start = time.perf_counter()
+        try:
+            run = subprocess.run([sys.executable, str(unit.source)], capture_output=True, text=True,
+                                 cwd=ROOT, env={**os.environ, **env}, timeout=timeout)
+            ok, output = run.returncode == 0, run.stdout + run.stderr
+        except subprocess.TimeoutExpired:
+            ok, output = False, f"TIMEOUT after {timeout}s"
+        result = {"ok": ok, "stage": "run", "output": output, "compile_s": 0, "run_s": time.perf_counter() - start}
+        return {"unit": unit.name, "ok": ok, "cached": False, "primary": result}
+
     results = {}
     for cfg in (PRIMARY, CROSS):
         key = hasher_keys[(unit.name, cfg["name"])]
@@ -278,6 +292,9 @@ def main() -> int:
     hasher = Hasher()
     keys = {}
     for u in units:
+        if u.is_script:
+            u.deps = [u.source]
+            continue
         u.scan()
         for cfg in (PRIMARY, CROSS):
             keys[(u.name, cfg["name"])] = u.key(hasher, cfg, env, tool_identity(cfg))

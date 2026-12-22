@@ -11,6 +11,10 @@ import crossing
 
 PADS = [(17, -5, 6.0), (30, 13, 6.0), (-36, 6, 6.0), (22, 0.6, 4.5), (56.5, 4.8, 6.0)]
 EDGE = (-71.0, 63.0, -65.0, 65.0)
+STREAM_X = -4.0
+STREAM_Z = -0.1
+OUTLET_END = -146
+POOL_END = 77
 SAMPLES = [(-50, 30), (-30, -40), (-20, 18), (14, 32), (28, -28), (45, 40), (50, -45), (8, -38), (-62, -10)]
 
 
@@ -75,6 +79,47 @@ def floor(x, y):
 SUN_BEARING = -18.0
 
 
+def outlet_section(y):
+    """Channel centre, half-width and bed height at the downstream bend."""
+    distance = EDGE[2] - y
+    center = STREAM_X - 24 * smooth(7, 61, distance)
+    width = 3.6 - 1.3 * smooth(5, 59, distance)
+    bed = -0.56 + 1.3 * smooth(65, 80, distance)
+    return center, width, bed
+
+
+def pool_section(y):
+    """The waterfall's plunge pool closes behind the falling sheet."""
+    width = 3.6 + 0.7 * smooth(65, 70, y) - 0.45 * smooth(72, 76, y)
+    bed = -0.56 + 1.3 * smooth(72, 76, y)
+    return STREAM_X, width, bed
+
+
+def water_edges(y):
+    low, high = EDGE[2:]
+    # Overlap the banks so the terrain, rather than the mesh outline, draws the shoreline.
+    if y < low:
+        center, width, _ = outlet_section(y)
+        half = max(width + 1.3, 5.6 - (low - y) * 0.1)
+    elif y > high:
+        center, width, _ = pool_section(y)
+        half = max(5.6, width + 1.3)
+    else:
+        center, half = STREAM_X, 5.6
+    return (center - half, y, STREAM_Z), (center + half, y, STREAM_Z)
+
+
+def water_faces():
+    """The ordered quads of the translucent stream sheet, in Blender metres."""
+    low, high = EDGE[2:]
+    rows = [*range(OUTLET_END, int(low) + 1), *range(-55, 56, 11),
+            *range(int(high), POOL_END + 1)]
+    for start, end in zip(rows, rows[1:]):
+        start_left, start_right = water_edges(start)
+        end_left, end_right = water_edges(end)
+        yield start_left, start_right, end_right, end_left
+
+
 def beyond(x, y, noise):
     """Foothills and ridges outside the riding area. noise(x, y) is roughly -1..1."""
     left, right, low, high = EDGE
@@ -83,9 +128,6 @@ def beyond(x, y, noise):
         return floor(x, y)
     bearing = degrees(atan2(y, x))
     gap = exp(-((bearing - SUN_BEARING) / 21) ** 2)
-    # The stream leaves through a second, narrower opening downstream.
-    glen = smooth(5, 34 + out * 0.2, abs(x + 4)) if y < 0 else smooth(4.5, 15, abs(x + 4)) + smooth(74, 79, y)
-    glen = min(1, glen)
     hills = 15 * (1 - exp(-out / 34)) * (1 + 0.45 * noise(x * 0.021, y * 0.021))
     ridge = 1 - abs(noise(x * 0.0105 + 7, y * 0.0105 - 3))
     ridge = ridge ** 2.2 * 58 + 16 * (0.5 + 0.5 * noise(x * 0.034, y * 0.034))
@@ -94,4 +136,23 @@ def beyond(x, y, noise):
     top = base + (hills + ridge) * (1 - 0.86 * gap)
     # A last, low blue ridge closes the opening far away.
     top += gap * smooth(210, 330, out) * (30 + 22 * noise(x * 0.012 + 3, y * 0.012))
-    return -0.6 + (top + 0.6) * glen
+    glen = min(1, smooth(4.5, 15, abs(x + 4)) + smooth(74, 79, y))
+    far_ground = -0.6 + (top + 0.6) * glen
+    if y < low or high < y < 80:
+        downstream = y < low
+        center, width, bed = outlet_section(y) if downstream else pool_section(y)
+        reach = 34 + out * 0.2 if downstream else 15
+        across = abs(x - center)
+        # Cut banks through the glen. The bed rises beyond each visible end to bury the sheet.
+        bank = smooth(width * 0.68, width + 0.85, across)
+        bank_top = bed + (max(0.65, bed) - bed) * bank
+        hillside = smooth(width + 0.85, reach, across)
+        channel = bank_top + (top - bank_top) * hillside
+        if not downstream:
+            channel += (far_ground - channel) * smooth(76, 80, y)
+        edge = low if downstream else high
+        blend = 1 - smooth(0, 5, abs(y - edge))
+        if blend > 0:
+            channel += (floor(x, edge) - channel) * blend
+        return channel
+    return far_ground

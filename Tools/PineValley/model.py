@@ -381,6 +381,15 @@ def ground_points():
     scatter(0.44, lambda x, y: trail(x, y) < 3.1 and not (abs(x + 4) < 5.4 and abs(y - crossing.FORD_Y) > 4.4))
     scatter(1.15, lambda x, y: 3.1 <= trail(x, y) < 8 and not bank(x) and abs(x + 4) > 2.9)
     scatter(2.3, lambda x, y: trail(x, y) >= 8 and abs(x + 4) > 5.4)
+    # Sample both banks past the riding area so distant triangles cannot cut across the water.
+    for rows, section in ((range(land.OUTLET_END - 1, int(low)), land.outlet_section),
+                          (range(int(high) + 1, land.POOL_END + 2), land.pool_section)):
+        for y in rows:
+            center, width, _ = section(y)
+            points.append((center, y))
+            for side in (-1, 1):
+                for offset in (width * 0.68, width, width + 0.85, width + 2.4):
+                    points.append((center + side * offset, y))
     # Beyond the riding area, rings widen with distance.
     radius = 1.0
     while radius < 400:
@@ -1087,7 +1096,12 @@ for t in outside:
     faces.append((n, n + 1, n + 2))
     stone = tint(rock, 0.1 * field(middle[0], middle[1], 0.11, 3))
     for i, q in zip(t, (a, b, c)):
-        if q[2] < -0.2 and abs(q[0] + 4) < 5:
+        center, width = land.STREAM_X, 5
+        if q[1] < land.EDGE[2]:
+            center, width, _ = land.outlet_section(q[1])
+        elif q[1] > land.EDGE[3]:
+            center, width, _ = land.pool_section(q[1])
+        if q[2] < -0.2 and abs(q[0] - center) < width:
             paint_corner(q, rgb("a08d6b"), BED, 0.1, normal)
         elif bare > 0.5:
             # Bedding planes run through the ridge in pale and dark bands. Drainage lifts its snow line.
@@ -1119,7 +1133,15 @@ for i in range(60000):
     if r(0, 1) < 0.05:
         dark, body, pale = pick(GOLDS)
     left, right, low, high = land.EDGE
-    if hypot(max(left - x, 0, x - right), max(low - y, 0, y - high)) < 27:
+    detailed = hypot(max(left - x, 0, x - right), max(low - y, 0, y - high)) < 27
+    if land.OUTLET_END <= y < low:
+        center, width, _ = land.outlet_section(y)
+        clearance = width + 0.3 * h
+        if abs(x - center) < clearance:
+            # Move the crown back from the new bank without reseeding the surrounding forest.
+            x = center + (-clearance if x < center else clearance)
+            z = land.beyond(x, y, hum)
+    if detailed:
         fir(x, y, z, h, [dark, body, pale])  # Riders come close enough to these to see their boughs.
         continue
     spin = r(0, 1)
@@ -1192,8 +1214,8 @@ export("Clouds")
 
 # One translucent sheet over the channel. The material shades depth, foam and glints.
 AO = False
-for j in range(-10, 7):  # Reaches past both ends of the valley; the banks trim its edges.
-    face([(-9.6, j * 11, -0.1), (1.6, j * 11, -0.1), (1.6, j * 11 + 11, -0.1), (-9.6, j * 11 + 11, -0.1)], "48bdc1")
+for quad in land.water_faces():
+    face(quad, "48bdc1")
 export("Water")
 # Meadow plants for instancing, with dark roots that sink into the turf and sunlit tips.
 def blade(bx, by, a, h, lean, w, root, tip, bend=True):
