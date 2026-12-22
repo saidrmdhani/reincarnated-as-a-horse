@@ -1,5 +1,6 @@
 #include "Features/PaddockToys/PaddockToys.h"
 #include "Features/PaddockToys/Balance.h"
+#include "Features/PaddockToys/Grip.h"
 #include "Features/PaddockToys/ToyShapes.h"
 #include "Features/PaddockField/PaddockField.h"
 #include "Features/BreakawayRope/BreakawayRope.h"
@@ -186,7 +187,10 @@ void APaddockToy::DriveGrip(AHorseRunner* Horse, FVector Muzzle)
         Delta += Horse->GetActorForwardVector()*55 + FVector(0,0,20);
         // Damped spring, including gravity compensation. Keep sweeps active against
         // the field, fences and other bodies even when the horse turns rapidly.
-        const FVector Accel = Delta*225 + (Horse->GetVelocity()-V)*29 - FVector(0,0,GetWorld()->GetGravityZ());
+        const FVector Closing = Horse->GetVelocity() - V;
+        const double Step = GetWorld()->GetDeltaSeconds();
+        const FVector Accel(paddocktoys::carry(Delta.X, Closing.X, Step), paddocktoys::carry(Delta.Y, Closing.Y, Step),
+                            paddocktoys::carry(Delta.Z, Closing.Z, Step) - GetWorld()->GetGravityZ());
         Body->AddForce(Accel.GetClampedToMaxSize(12500),NAME_None,true);
         Body->AddTorqueInRadians((GetActorUpVector() ^ FVector::UpVector)*50 - Body->GetPhysicsAngularVelocityInRadians()*8,NAME_None,true);
         return;

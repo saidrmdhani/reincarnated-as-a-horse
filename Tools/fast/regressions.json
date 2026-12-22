@@ -482,5 +482,17 @@
   "caught_by": [
    "unit:PineValley/stream-ends"
   ]
- }
+ },
+  {
+    "id": "24-grip-swings",
+    "pr": 24,
+    "found_by": "GeorgeProbe holding an apple on a 30 Hz server",
+    "what": "The bale spring ignored the one-tick delay before its force landed, so a held bale swung wider and wider beside a still horse.",
+    "file": "Source/HorseGame/Features/PaddockToys/Grip.h",
+    "find": " / (1 + Damp * seconds + Stiff * seconds * seconds)",
+    "replace": "",
+    "caught_by": [
+      "unit:PaddockToys/grip"
+    ]
+  }
 ]
