@@ -89,7 +89,12 @@ struct Land
     virtual bool stand(Vec from, Vec& at, Vec& normal) = 0;
     // Whether something the size of a hare can run from one point to the other.
     virtual bool clear(Vec from, Vec to) = 0;
+    // Whether a creature there is out in the open, not in a bush where nobody would ever see it.
+    virtual bool open(Vec at) = 0;
 };
+
+// Ground a creature would choose to stop on.
+inline bool settle(Land& land, Vec from, Vec& at, Vec& normal) { return land.stand(from, at, normal) && land.open(at); }
 
 struct Horse
 {
@@ -152,6 +157,31 @@ struct Rail
     bool on = false;
     double along() const { return heading(b - a); }
 };
+
+// Is there something under both feet? The stones along a wall have gaps between them.
+inline bool foothold(Land& land, const Rail& rail, Vec at)
+{
+    const Vec run = unit(rail.b - rail.a);
+    for (double side : {-1.3, 1.3})
+    {
+        const Vec foot = at + run * side;
+        Vec under, normal;
+        if (!land.stand(foot + kUp * 6, under, normal) || std::fabs(under.z - foot.z) > 1.8)
+            return false;
+    }
+    return true;
+}
+
+// The nearest firm place to this far along it.
+inline Vec perch(Land& land, const Rail& rail, double on)
+{
+    const Vec run = unit(rail.b - rail.a);
+    const double end = length(rail.b - rail.a) - 3;
+    for (double aside : {0., 3., -3., 6., -6.})
+        if (const Vec at = rail.a + run * std::clamp(on + aside, 3., end); foothold(land, rail, at))
+            return at;
+    return rail.a + run * on;
+}
 
 struct Bird
 {
@@ -315,7 +345,7 @@ private:
             return;
         if (rail.on)
         {
-            sit(horse);
+            sit(land, horse);
             return;
         }
 
@@ -358,7 +388,7 @@ private:
     }
 
     // On a rail it faces across it, shuffles along it and turns about.
-    void sit(const Horse* horse)
+    void sit(Land& land, const Horse* horse)
     {
         const double across = rail.along() + (std::fabs(wrap(rail.along() + 90 - yaw)) < 90 ? 90 : -90), roll = dice.roll();
         const bool askew = std::fabs(wrap(across - yaw)) > 32;
@@ -372,7 +402,7 @@ private:
             const Vec to = at + run * (askew || about ? 0 : dice.range(4, 9) * (dice.chance(.5) ? 1 : -1));
             const double on = dot(to - rail.a, run);
             hopFrom = hopTo = at;
-            if (flat(to - goal) < 10 && on > 2 && on < length(rail.b - rail.a) - 2)
+            if (flat(to - goal) < 10 && on > 2 && on < length(rail.b - rail.a) - 2 && foothold(land, rail, to))
                 hopTo = to;
             hop = 0;
             hops = 1;
@@ -397,7 +427,7 @@ private:
         Vec to, normal;
         const Vec aim = at + toward(way) * stretch;
         wait = .2;
-        if (!land.stand(aim + kUp * 25, to, normal) || std::fabs(to.z - at.z) > 12)
+        if (!settle(land, aim + kUp * 25, to, normal) || std::fabs(to.z - at.z) > 12)
             return;
         hop = 0;
         hops = std::max(hops, count);
@@ -649,6 +679,8 @@ private:
             yaw += std::clamp(wrap(way - yaw), -160 * dt, 160 * dt);
             if (!land.clear(at, at + toward(yaw) * 60))
                 lope = 0;
+            else if (lope <= 0 && !land.open(at + toward(yaw) * (speed * speed / 1400)))
+                lope = 15; // on through the bush before it stops
             return;
         }
         if ((wait -= dt) > 0)

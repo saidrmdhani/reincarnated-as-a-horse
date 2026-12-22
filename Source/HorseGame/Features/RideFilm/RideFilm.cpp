@@ -1,4 +1,5 @@
 #include "Features/RideFilm/RideFilm.h"
+#include "Features/PineValley/ValleyMotion.h"
 #include "Features/RideNaqeeb/RideNaqeeb.h"
 #if __has_include("Features/MeadowLife/MeadowLife.h")
 #include "Features/MeadowLife/MeadowLife.h"
@@ -7,8 +8,10 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/WorldSettings.h"
@@ -24,6 +27,8 @@ namespace RideFilm
 namespace
 {
 constexpr float Warmup = 1.5f; // standing unrecorded, so the view and the last scene settle
+constexpr float Glance = 2;    // seconds spent looking for a creature in one place
+constexpr int32 Haunts = 24;   // places to look before giving up
 
 float Hold(float T, float From, float To) { return FMath::SmoothStep(From, To, T); }
 } // namespace
@@ -68,10 +73,12 @@ TArray<FScene> Scenes()
               {10.6f, Fast, false}, {10.6f, W, false}},
              [](float T) { return 40 * Hold(T, 1.6f, 2.4f) - 75 * Hold(T, 3.4f, 4.4f) + 100 * Hold(T, 5.4f, 6.6f); }});
     // Watch a creature go about its business, then canter straight at it.
-    const TArray<FCue> Charge = {{.1f, EKeys::Three, true}, {.2f, EKeys::Three, false}, {6, W, true}, {9.5f, W, false}};
     int32 Kind = 0;
     for (const TCHAR* Name : {TEXT("birds"), TEXT("hare"), TEXT("butterflies"), TEXT("perch")})
+    {
+        const TArray<FCue> Charge = {{.1f, EKeys::Three, true}, {.2f, EKeys::Three, false}, {6, W, true}, {Kind == 3 ? 8.2f : 9.5f, W, false}};
         All.Add({Name, {-4600, 0}, 0, 11, EView::Creature, Charge, Ahead, Kind++});
+    }
     return All;
 }
 } // namespace RideFilm
@@ -92,23 +99,67 @@ URideFilm::URideFilm()
     PrimaryComponentTick.TickGroup = TG_PostUpdateWork;
 }
 
-// Finds a creature with a clear run up to it.
-bool URideFilm::FindQuarry(const FVector& From, int32 Kind)
+#ifdef RIDEFILM_CREATURES
+static const UMeadowLife* Creatures(const UWorld& World)
+{
+    return World.GetWorldSettings()->FindComponentByClass<UMeadowLife>();
+}
+#endif
+
+// Finds the creature with the clearest view of it, and a clear run up to it.
+bool URideFilm::FindQuarry(int32 Kind)
 {
 #ifdef RIDEFILM_CREATURES
-    const auto* Life = GetWorld()->GetWorldSettings()->FindComponentByClass<UMeadowLife>();
-    if (Kind < 0 || !Life || !Life->Nearest(Kind, From, Stage))
-        return false;
-    for (Yaw = 0; Yaw < 360; Yaw += 15)
-    {
-        const FVector Back = Yaw == 0 ? FVector(-1, 0, 0) : -FRotator(0, Yaw, 0).Vector();
-        FHitResult Hit;
-        const FVector Lift(0, 0, 110);
-        if (!GetWorld()->SweepSingleByChannel(Hit, Stage + Back * 1700 + Lift, Stage - Back * 700 + Lift, FQuat::Identity, ECC_Pawn,
-                                              FCollisionShape::MakeSphere(70)))
-            break;
-    }
-    return true;
+    const UWorld& World = *GetWorld();
+    // How close the camera lies, and how high: songbird, hare, butterfly, perched songbird.
+    constexpr double Off[] = {190, 270, 120, 190}, Up[] = {45, 60, 32, 25};
+    // How much of a run up the horse takes. A straight stretch of rail is short.
+    const double Run = Kind == 3 ? 1200 : 1700, Past = Kind == 3 ? 400 : 700;
+    TArray<UInstancedStaticMeshComponent*> Plants;
+    for (TActorIterator<AActor> It(&World); It; ++It)
+        It->ForEachComponent<UHierarchicalInstancedStaticMeshComponent>(false, [&](auto* Found) {
+            if (Found->GetStaticMesh())
+                Plants.Add(Found);
+        });
+    const auto Clear = [&](const FVector& From, const FVector& To) {
+        const FCollisionQueryParams Params(SCENE_QUERY_STAT(RideFilmView), true);
+        return !World.LineTraceTestByChannel(From, To, ECC_Camera, Params) && !World.LineTraceTestByChannel(From, To, ECC_Visibility, Params);
+    };
+    int32 Least = MAX_int32;
+    for (const auto& Seen : Creatures(World)->Seen(Kind))
+        for (int32 Turn = 0; Turn < 144; ++Turn)
+        {
+            const FRotator Heading(0, Turn / 2 * 5, 0);
+            const double Side = Turn % 2 ? 1 : -1;
+            const FVector Close = Seen.At + Heading.RotateVector(FVector(40, Side * Off[Kind], Up[Kind]));
+            const FVector Back = Kind == 2 ? Close + Close - Seen.At :
+                                           Close + Heading.RotateVector(Kind == 3 ? FVector(150, Side * 110, 35) : FVector(420, Side * 330, 90));
+            const FVector Lift(0, 0, 110), Middle = Seen.At + FVector(0, 0, 8);
+            // Behind the rail a bird sits on, just past a butterfly and straight at anything else.
+            const FVector Along = Heading.Vector(), Path = Seen.At + Heading.RotateVector(FVector(0, -Side * (Kind == 3 ? 230 : Kind == 2 ? 110 : 0), 0));
+            FHitResult Hit, Ground[3];
+            bool bLevel = true;
+            for (int32 I = 0; I < 3; ++I)
+            {
+                const FVector Under = Path - Along * (Run * (1 - .5 * I));
+                bLevel &= World.LineTraceSingleByChannel(Ground[I], Under + FVector(0, 0, 300), Under - FVector(0, 0, 500), ECC_Pawn) &&
+                          FMath::Abs(Ground[I].ImpactPoint.Z - Ground[0].ImpactPoint.Z) < 45 && !PineValley::InStream(Ground[I].ImpactPoint);
+            }
+            if (!bLevel || !Clear(Close, Middle) || !Clear(Back, Close) || !Clear(Back, Seen.At + Lift) || !Clear(Back, Path - Along * (Run * .4) + Lift))
+                continue;
+            const FVector Floor(0, 0, Ground[2].ImpactPoint.Z - Path.Z);
+            if (World.SweepSingleByChannel(Hit, Path - Along * Run + Floor + Lift, Path + Along * Past + Floor + Lift, FQuat::Identity,
+                                           ECC_Pawn, FCollisionShape::MakeSphere(70)))
+                continue;
+            // Grass and ferns answer no traces.
+            int32 Cover = 0;
+            for (const auto* Plant : Plants)
+                for (const double Part : {.25, .5, .8})
+                    Cover += Plant->GetInstancesOverlappingSphere(FMath::Lerp(Middle, Close, Part), 6).Num();
+            if (Cover < Least)
+                Least = Cover, Prey = Seen.Slot, Stage = Path - Along * Run, Perch = Gaze = Seen.At, Yaw = Heading.Yaw, Eyes[0] = Close, Eyes[1] = Back, Swing = Close - Seen.At;
+        }
+    return Least < MAX_int32;
 #else
     return false;
 #endif
@@ -118,11 +169,25 @@ void URideFilm::Begin(AHorseRunner& Horse, APlayerController& Controller)
 {
     const auto& Scene = Scenes[Index];
     Clock = -RideFilm::Warmup;
+    bSeeking = false;
     Horse.GetCharacterMovement()->StopMovementImmediately();
     FVector2D Start = Scene.Start;
     Yaw = Scene.Yaw;
-    if (FindQuarry(Horse.GetActorLocation(), Scene.Quarry))
-        Start = FVector2D(Stage - FRotator(0, Yaw, 0).Vector() * 1700);
+#ifdef RIDEFILM_CREATURES
+    if (Scene.Quarry >= 0 && Creatures(*GetWorld()) && Sought < RideFilm::Haunts)
+    {
+        if (FindQuarry(Scene.Quarry))
+            Start = FVector2D(Stage);
+        else
+        {
+            // Nothing to film here. Look somewhere else along the valley.
+            Start = {-5600. + 1600 * (Sought % 8), 1900. * (Sought / 8 - 1)};
+            bSeeking = true;
+            Clock = -RideFilm::Glance;
+            ++Sought;
+        }
+    }
+#endif
     FHitResult Floor;
     const FVector Above(Start, 600);
     FCollisionQueryParams Query(SCENE_QUERY_STAT(RideFilm), false, &Horse);
@@ -135,7 +200,7 @@ void URideFilm::Begin(AHorseRunner& Horse, APlayerController& Controller)
     Focus = Horse.GetActorLocation();
     FocusVelocity = FVector::ZeroVector;
     FloorZ = Focus.Z;
-    if (Scene.View == RideFilm::EView::Game)
+    if (Scene.View == RideFilm::EView::Game || bSeeking)
         Controller.SetViewTarget(&Horse);
     else
     {
@@ -188,11 +253,41 @@ void URideFilm::Aim(AHorseRunner& Horse, APlayerController& Controller, float De
         Fov = 65;
         break;
     case RideFilm::EView::Creature:
-        // Lies in the grass beside it, and stays there as the horse goes by.
-        Eye = Stage + Heading.RotateVector(FVector(60, 260, 120));
-        Look = Stage + Heading.RotateVector(FVector(-20, 0, 12 + 60 * FMath::SmoothStep(6.f, 8.f, Clock)));
-        Fov = FMath::Lerp(34.f, 75.f, FMath::SmoothStep(6.f, 7.5f, Clock));
+    {
+        // Lies in the grass watching it, then draws back to take in the horse and what the creature makes of it.
+        const float Wide = FMath::SmoothStep(5.f, 6.5f, Clock);
+#ifdef RIDEFILM_CREATURES
+        if (const auto* Life = Creatures(*GetWorld()))
+            Gaze = FMath::Lerp(Gaze, Life->Where(Scene.Quarry % 3, Prey), 1 - FMath::Exp(-7 * DeltaTime));
+#endif
+        if (Scene.Quarry == 2)
+        {
+            // Too small for that. The camera goes along with it, and round whatever comes between them.
+            const FCollisionQueryParams Params(SCENE_QUERY_STAT(RideFilmFollow), true);
+            FVector Off = Eyes[1] - Eyes[0];
+            for (int32 Turn = 0; Turn < 24; ++Turn)
+            {
+                const FVector Try = Off.RotateAngleAxis((Turn % 2 ? -7.5 : 7.5) * (Turn + 1) / 2, FVector::UpVector);
+                if (GetWorld()->LineTraceTestByChannel(Gaze, Gaze + Try * 1.3, ECC_Camera, Params))
+                    continue;
+                Off = Turn ? Try : Off;
+                break;
+            }
+            Eyes[1] = Eyes[0] + Off;
+            Swing = FMath::Lerp(Swing, Off, 1 - FMath::Exp(-3 * DeltaTime));
+            Eye = Gaze + Swing;
+            Look = Gaze + FVector(0, 0, 6);
+            Fov = 36;
+            break;
+        }
+        Eye = FMath::Lerp(Eyes[0], Eyes[1], Wide);
+        // Once it has gone, or the horse has arrived, the horse is what there is to see.
+        Look = Perch + (Gaze - Perch).GetClampedToMaxSize(FMath::Lerp(2000., Scene.Quarry == 3 ? 45. : 160., Wide)) +
+               FVector(0, 0, FMath::Lerp(Scene.Quarry == 1 ? 20.f : 8.f, Scene.Quarry == 3 ? 30.f : 45.f, Wide));
+        Look = FMath::Lerp(Look, At + FVector(0, 0, 20), .8 * FMath::SmoothStep(8.6f, 10.f, Clock));
+        Fov = FMath::Lerp(Scene.Quarry == 1 ? 32.f : 26.f, Scene.Quarry == 3 ? 52.f : 58.f, Wide);
         break;
+    }
     default:
         Eye = At + Heading.RotateVector(FVector(0, 620, 60));
         Look = At + FVector(0, 0, 10);
@@ -283,6 +378,12 @@ void URideFilm::TickComponent(float DeltaTime, ELevelTick TickType, FActorCompon
         FPlatformMisc::RequestExit(false, TEXT("RideFilm"));
         return;
     }
+    if (bSeeking)
+    {
+        if ((Clock += DeltaTime) >= 0)
+            Begin(*Horse, *PC);
+        return;
+    }
     const auto& Scene = Scenes[Index];
     Aim(*Horse, *PC, DeltaTime);
     if (Clock >= 0)
@@ -304,6 +405,7 @@ void URideFilm::TickComponent(float DeltaTime, ELevelTick TickType, FActorCompon
         return;
     for (const FKey& Key : {EKeys::W, EKeys::LeftShift, EKeys::LeftControl, EKeys::SpaceBar})
         PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Released, 0));
+    Sought = 0;
     if (Scenes.IsValidIndex(++Index))
         Begin(*Horse, *PC);
 }

@@ -26,8 +26,10 @@ SLOW = {
     "charge": (1.2, 2.8),
     "jump": (1.9, 3.7),
     "ride": (10.4, 12.2),
-    "birds": (6.4, 8.4),
-    "hare": (6.4, 8.4),
+    "birds": (8.2, 10.0),
+    "hare": (7.8, 9.6),
+    "butterflies": (8.7, 10.4),
+    "perch": (7.0, 9.0),
 }
 FONT = "fontsize=26:fontcolor=white:borderw=2:bordercolor=black@.55"
 

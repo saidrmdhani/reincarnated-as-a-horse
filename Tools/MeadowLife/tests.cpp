@@ -6,16 +6,30 @@ using namespace meadow;
 
 namespace
 {
-// Rolling ground with a pond, and trees to run round.
+// Rolling ground with a pond, trees to run round and bushes to get lost in.
 struct Field : Land
 {
     double hill = 0, wide = 900;
-    std::vector<Vec> trunks;
+    std::vector<Vec> trunks, bushes;
     Vec pond{1e9, 0, 0};
+    Rail wall;                // with a gap this far along it, between two stones
+    std::vector<double> gaps;
 
     double z(double x, double y) const { return hill * (std::sin(x / wide) + std::cos(y / (wide * .8))); }
     bool stand(Vec from, Vec& at, Vec& normal) override
     {
+        if (wall.on)
+        {
+            const Vec run = unit(wall.b - wall.a);
+            const double on = ((from.x - wall.a.x) * run.x + (from.y - wall.a.y) * run.y) / (run.x * run.x + run.y * run.y);
+            const Vec top = wall.a + run * on;
+            if (on > 0 && on < length(wall.b - wall.a) && flat(from - top) < 2 && from.z > top.z &&
+                std::none_of(gaps.begin(), gaps.end(), [&](double gap) { return std::fabs(on - gap) < 1.5; }))
+            {
+                at = {from.x, from.y, top.z}, normal = kUp;
+                return true;
+            }
+        }
         at = {from.x, from.y, z(from.x, from.y)};
         const double e = 2;
         normal = unit({(z(from.x - e, from.y) - z(from.x + e, from.y)) / (2 * e), (z(from.x, from.y - e) - z(from.x, from.y + e)) / (2 * e), 1});
@@ -33,6 +47,10 @@ struct Field : Land
                 return false;
         }
         return flat(to - pond) > 250;
+    }
+    bool open(Vec at) override
+    {
+        return std::none_of(bushes.begin(), bushes.end(), [&](Vec b) { return flat(at - b) < 60; });
     }
     Vec on(double x, double y) const { return {x, y, z(x, y)}; }
 };
@@ -119,9 +137,12 @@ PROPERTY(a_perched_bird_keeps_to_its_rail, 150)
     const Vec a{g.range(-50, 50), 900, 92};
     const double long_ = g.range(40, 180), dt = 1 / fps(g);
     const Rail rail{a, a + run * long_, true};
+    f.wall = rail;
+    for (double gap = g.range(5, 40); gap < long_; gap += g.range(18, 50))
+        f.gaps.push_back(gap);
     Bird b;
     b.start(uint32_t(g.between(1, 1 << 30)), {}, g.between(0, 2));
-    const Vec own = a + run * (long_ * g.range(.1, .9));
+    const Vec own = perch(f, rail, long_ * g.range(.1, .9));
     b.leave(own, false, .1, rail);
     double t = 0, sat = 0, square = 0, shuffled = 0;
     std::array<Part, 7> last = b.pose();
@@ -137,6 +158,8 @@ PROPERTY(a_perched_bird_keeps_to_its_rail, 150)
             const double on = dot(b.at - a, run);
             CHECK(length(b.at - own) < 12);
             CHECK(on > 0 && on < long_);
+            for (double gap : f.gaps)
+                CHECK(b.hop >= 0 || std::fabs(on - gap) > 1.5); // it has hopped over
             // Over the rail, and a hop off it at most.
             const Vec foot = a + run * on;
             CHECK(flat(b.at - foot) < .5 && b.at.z - foot.z > -.5 && b.at.z - foot.z < 5);
@@ -310,6 +333,32 @@ PROPERTY(a_hare_keeps_its_feet_on_the_ground, 120)
     }
     ht::note("feet between %.1f and %.1f", low, high);
     CHECK(!run || high > 4); // it leaves the ground at a run
+}
+
+PROPERTY(nobody_settles_in_a_bush, 150)
+{
+    Field f = field(g);
+    const Vec home = f.on(0, 0);
+    while (f.bushes.size() < 12)
+        if (const Vec b{g.range(-400, 400), g.range(-400, 400), 0}; flat(b - home) > 70)
+            f.bushes.push_back(b);
+    Bird bird;
+    Hare hare;
+    const uint32_t hash = uint32_t(g.between(1, 1 << 30));
+    bird.start(hash, home, g.between(0, 2));
+    hare.start(hash, home);
+    const double dt = 1 / fps(g);
+    for (double t = 0; t < 90; t += dt)
+    {
+        bird.step(dt, f, nullptr, {}, home);
+        hare.step(dt, f, nullptr, home);
+        for (const Vec b : f.bushes)
+        {
+            CHECK(bird.hop >= 0 || flat(bird.at - b) >= 60);
+            CHECK(hare.speed > 0 || flat(hare.at - b) > 57); // it coasts a little past where it chose to stop
+        }
+    }
+    ht::note("the hare got %.0f cm from home", flat(hare.at - home));
 }
 
 TEST(a_hare_freezes_first_and_sits_up_after)

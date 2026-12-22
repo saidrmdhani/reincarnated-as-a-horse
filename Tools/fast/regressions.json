@@ -377,5 +377,38 @@
   "caught_by": [
    "unit:MeadowCover/wake"
   ]
+ },
+ {
+  "id": "meadow-bird-in-bush",
+  "found_by": "RideFilm birds scene",
+  "what": "Songbirds settled and hopped about inside bushes, where nobody could see them.",
+  "file": "Source/HorseGame/Features/MeadowLife/Meadow.h",
+  "find": " && land.open(at); }",
+  "replace": "; }",
+  "caught_by": [
+   "unit:MeadowLife"
+  ]
+ },
+ {
+  "id": "meadow-hare-in-bush",
+  "found_by": "RideFilm hare scene",
+  "what": "A hare on its way to the next mouthful stopped inside a bush.",
+  "file": "Source/HorseGame/Features/MeadowLife/Meadow.h",
+  "find": "lope = 15;",
+  "replace": "lope = 0;",
+  "caught_by": [
+   "unit:MeadowLife"
+  ]
+ },
+ {
+  "id": "meadow-bird-on-thin-air",
+  "found_by": "RideFilm perch scene",
+  "what": "A bird on a wall stood over the gap between two stones.",
+  "file": "Source/HorseGame/Features/MeadowLife/Meadow.h",
+  "find": " && foothold(land, rail, to))",
+  "replace": ")",
+  "caught_by": [
+   "unit:MeadowLife"
+  ]
  }
 ]

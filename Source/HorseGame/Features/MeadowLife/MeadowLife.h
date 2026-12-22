@@ -42,8 +42,15 @@ public:
     int32 Birds() const { return Count(0); }
     int32 Hares() const { return Count(1); }
     int32 Butterflies() const { return Count(2); }
-    // The nearest settled creature of a kind, or false: 0 songbird, 1 hare, 2 butterfly, 3 perched songbird.
-    bool Nearest(int32 Kind, const FVector& To, FVector& At) const;
+    // The settled creatures of a kind: 0 songbird, 1 hare, 2 butterfly, 3 perched songbird.
+    // Each keeps its slot for as long as its patch is lived in.
+    struct FSeen
+    {
+        int32 Slot;
+        FVector At;
+    };
+    TArray<FSeen> Seen(int32 Kind) const;
+    FVector Where(int32 Kind, int32 Slot) const;
 
 private:
     enum EKind : uint8 { Songbirds, Hare, Flutterers, KindCount };

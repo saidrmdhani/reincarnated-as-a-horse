@@ -56,7 +56,7 @@ public:
 
 private:
     void Begin(class AHorseRunner& Horse, APlayerController& Controller);
-    bool FindQuarry(const FVector& From, int32 Kind);
+    bool FindQuarry(int32 Kind);
     void Aim(AHorseRunner& Horse, APlayerController& Controller, float DeltaTime);
     void Measure(AHorseRunner& Horse);
     void Finish();
@@ -69,9 +69,13 @@ private:
     // Eye and focus follow with matched velocity, so a hard stop reads against a steady frame.
     FVector Focus = FVector::ZeroVector, FocusVelocity = FVector::ZeroVector;
     float FloorZ = 0;
-    // Where a creature scene is staged: the creature's place, and the way the horse comes at it.
-    FVector Stage = FVector::ZeroVector;
+    // Where a creature scene is staged: where the horse sets off and which way, where the creature sat, the
+    // camera's place before and after the horse sets off, and what the camera is watching.
+    FVector Stage = FVector::ZeroVector, Perch = FVector::ZeroVector, Eyes[2] = {FVector::ZeroVector, FVector::ZeroVector}, Gaze = FVector::ZeroVector;
+    FVector Swing = FVector::ZeroVector; // from what it is watching to the camera, when it goes along
     float Yaw = 0;
+    int32 Prey = 0, Sought = 0; // the creature's slot, and how many places have been searched for one
+    bool bSeeking = false;
 
     UPROPERTY()
     TObjectPtr<ACameraActor> Camera;

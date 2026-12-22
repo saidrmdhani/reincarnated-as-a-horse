@@ -60,6 +60,15 @@ struct UMeadowLife::FLand final : meadow::Land
                                            FCollisionShape::MakeSphere(13), Params) ||
                Hit.bStartPenetrating || Hit.ImpactNormal.Z > .7f;
     }
+
+    // Bushes and low boughs only answer the camera's sweeps.
+    virtual bool open(meadow::Vec At) override
+    {
+        FHitResult Hit;
+        const FCollisionQueryParams Params(SCENE_QUERY_STAT(MeadowLifeOpen), true);
+        return !World.LineTraceSingleByChannel(Hit, From(At) + FVector(0, 0, 220), From(At) + FVector(0, 0, 8), ECC_Camera, Params) ||
+               Cast<APawn>(Hit.GetActor());
+    }
 };
 
 struct UMeadowLife::FAir
@@ -284,7 +293,7 @@ bool UMeadowLife::FindSpot(const FGroup& Group, int64 Epoch, meadow::Vec& Out, m
     for (int32 Try = 0; Try < 10; ++Try)
     {
         meadow::Vec At, Normal;
-        if (!Land.stand(meadow::site(Group.Hash, Epoch, Try, Group.Middle, Cell * .47) + meadow::kUp * 900, At, Normal) || Normal.z < .82)
+        if (!meadow::settle(Land, meadow::site(Group.Hash, Epoch, Try, Group.Middle, Cell * .47) + meadow::kUp * 900, At, Normal) || Normal.z < .82)
             continue;
         const auto Surface = Weather::SurfaceAt(GetWorld(), From(At));
         if (Surface != Weather::ESurface::Grass && (Surface != Weather::ESurface::Trail || Group.Kind == Flutterers))
@@ -309,17 +318,17 @@ meadow::Vec UMeadowLife::Place(const FGroup& Group, int32 Member, const meadow::
     if (Group.Kind == Hare && Member == 0)
         return Spot;
     const uint32 Hash = mix(Group.Hash + 977u * Member + uint32(Group.Epoch));
+    FLand Land(*GetWorld());
     if (Rail.on)
     {
         const int32 Room = FMath::Min(Group.Members.Num(), int32(length(Rail.b - Rail.a) / 24));
         if (Member < Room)
-            return Rail.a + (Rail.b - Rail.a) * ((Member + .3 + .4 * part(Hash, 2)) / Room);
+            return perch(Land, Rail, length(Rail.b - Rail.a) * (Member + .3 + .4 * part(Hash, 2)) / Room);
         Rail = {};
     }
     const Vec Beside = Spot + toward(360 * part(Hash, 0)) * (Group.Kind == Songbirds ? 30 + 130 * part(Hash, 1) : 80 + 300 * part(Hash, 1));
     Vec At, Normal;
-    FLand Land(*GetWorld());
-    if (Land.stand(Beside + kUp * 160, At, Normal) && (Group.Rail.on || std::fabs(At.z - Spot.z) < 90))
+    if (settle(Land, Beside + kUp * 160, At, Normal) && (Group.Rail.on || std::fabs(At.z - Spot.z) < 90))
         return At;
     return Spot;
 }
@@ -531,7 +540,7 @@ void UMeadowLife::Think(FGroup& Group, const FAir& Air, double Shared, float Dt)
                 if (Air.Still[I] > 9 && flat(Air.Horses[I].at - Group.Middle) < 3200 && part(Group.Hash + uint32(Epoch), 6) < .75)
                 {
                     Vec At, Normal;
-                    if (Land.stand(Air.Horses[I].at + toward(360 * part(Group.Hash + uint32(Epoch), 7)) * 300 + kUp * 120, At, Normal))
+                    if (settle(Land, Air.Horses[I].at + toward(360 * part(Group.Hash + uint32(Epoch), 7)) * 300 + kUp * 120, At, Normal))
                         Spot = At, Onto = {}, bFound = true;
                 }
         Group.bAway = bAway;
@@ -639,23 +648,23 @@ void UMeadowLife::Think(FGroup& Group, const FAir& Air, double Shared, float Dt)
     }
 }
 
-bool UMeadowLife::Nearest(int32 Kind, const FVector& Where, FVector& At) const
+TArray<UMeadowLife::FSeen> UMeadowLife::Seen(int32 Kind) const
 {
     const bool bPerched = Kind == KindCount;
     if (bPerched)
         Kind = Songbirds;
-    double Best = 1e9;
+    TArray<FSeen> All;
     for (const FGroup& Group : Groups)
         if (Group.Kind == Kind && Group.bSpot)
             for (const int32 Slot : Group.Members)
-            {
-                if (Kind == Songbirds && (!Flock[Slot].grounded() || Flock[Slot].rail.on != bPerched))
-                    continue;
-                const FVector Place = From(Kind == Songbirds ? Flock[Slot].at : Kind == Hare ? Warren[Slot].at : Wings[Slot].at);
-                if (FVector::Dist2D(Place, Where) < Best)
-                    Best = FVector::Dist2D(Place, Where), At = Place;
-            }
-    return Best < 1e9;
+                if (Kind != Songbirds || (Flock[Slot].grounded() && Flock[Slot].rail.on == bPerched))
+                    All.Add({Slot, Where(Kind, Slot)});
+    return All;
+}
+
+FVector UMeadowLife::Where(int32 Kind, int32 Slot) const
+{
+    return From(Kind == Hare ? Warren[Slot].at : Kind == Flutterers ? Wings[Slot].at : Flock[Slot].at);
 }
 
 void UMeadowLife::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* Tick)
