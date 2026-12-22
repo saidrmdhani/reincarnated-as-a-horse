@@ -35,8 +35,8 @@ TArray<FScene> Scenes()
     TArray<FScene> All;
     // Gallop flat out, then let go of everything.
     const TArray<FCue> Stop = {{.4f, Fast, true}, {.4f, W, true}, {3.4f, W, false}, {3.4f, Fast, false}};
-    All.Add({TEXT("stop"), {-4900, 0}, 0, 7.5f, EView::Side, Stop, Ahead});
-    All.Add({TEXT("hooves"), {-4900, 0}, 0, 5.5f, EView::Hooves, Stop, Ahead});
+    All.Add({TEXT("stop"), {-5800, 0}, 0, 7.5f, EView::Side, Stop, Ahead});
+    All.Add({TEXT("hooves"), {-5800, 0}, 0, 5.5f, EView::Hooves, Stop, Ahead});
     // Weave at a canter.
     All.Add({TEXT("weave"), {-5700, 0}, 0, 7, EView::Front,
              {{.1f, EKeys::Three, true}, {.2f, EKeys::Three, false}, {.4f, W, true}, {6, W, false}},
@@ -59,8 +59,8 @@ TArray<FScene> Scenes()
     // Nothing but the weather.
     All.Add({TEXT("breeze"), {4300, 800}, 0, 9, EView::Wide, {}, Ahead});
     // Gallop, jump, land, keep going, stop.
-    All.Add({TEXT("jump"), {-5500, 0}, 0, 6, EView::Side,
-             {{.3f, Fast, true}, {.3f, W, true}, {2, Hop, true}, {2.35f, Hop, false}, {4, W, false}, {4, Fast, false}}, Ahead});
+    All.Add({TEXT("jump"), {-5800, 0}, 0, 5.5f, EView::Side,
+             {{.3f, Fast, true}, {.3f, W, true}, {2, Hop, true}, {2.35f, Hop, false}, {3.5f, W, false}, {3.5f, Fast, false}}, Ahead});
     All.Add({TEXT("idle"), {-4600, 0}, 0, 9, EView::Side, {}, Ahead});
     // The rider's own camera: off the trail, through the grass, a hard turn and a stop.
     All.Add({TEXT("ride"), {-5700, 0}, 0, 13, EView::Game,
