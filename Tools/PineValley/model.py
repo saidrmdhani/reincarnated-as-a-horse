@@ -1214,26 +1214,8 @@ export("Clouds")
 
 # One translucent sheet over the channel. The material shades depth, foam and glints.
 AO = False
-def water_edges(y):
-    low, high = land.EDGE[2:]
-    # Overlap the banks so the terrain, rather than the mesh outline, draws the shoreline.
-    if y < low:
-        center, width, _ = land.outlet_section(y)
-        half = max(width + 1.3, 5.6 - (low - y) * 0.1)
-    elif y > high:
-        center, width, _ = land.pool_section(y)
-        half = max(5.6, width + 1.3)
-    else:
-        center, half = land.STREAM_X, 5.6
-    return (center - half, y, land.STREAM_Z), (center + half, y, land.STREAM_Z)
-
-
-rows = [*range(land.OUTLET_END, int(land.EDGE[2]) + 1), *range(-55, 56, 11),
-        *range(int(land.EDGE[3]), land.POOL_END + 1)]
-for low, high in zip(rows, rows[1:]):
-    low_left, low_right = water_edges(low)
-    high_left, high_right = water_edges(high)
-    face([low_left, low_right, high_right, high_left], "48bdc1")
+for quad in land.water_faces():
+    face(quad, "48bdc1")
 export("Water")
 # Meadow plants for instancing, with dark roots that sink into the turf and sunlit tips.
 def blade(bx, by, a, h, lean, w, root, tip, bend=True):

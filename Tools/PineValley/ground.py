@@ -95,6 +95,31 @@ def pool_section(y):
     return STREAM_X, width, bed
 
 
+def water_edges(y):
+    low, high = EDGE[2:]
+    # Overlap the banks so the terrain, rather than the mesh outline, draws the shoreline.
+    if y < low:
+        center, width, _ = outlet_section(y)
+        half = max(width + 1.3, 5.6 - (low - y) * 0.1)
+    elif y > high:
+        center, width, _ = pool_section(y)
+        half = max(5.6, width + 1.3)
+    else:
+        center, half = STREAM_X, 5.6
+    return (center - half, y, STREAM_Z), (center + half, y, STREAM_Z)
+
+
+def water_faces():
+    """The ordered quads of the translucent stream sheet, in Blender metres."""
+    low, high = EDGE[2:]
+    rows = [*range(OUTLET_END, int(low) + 1), *range(-55, 56, 11),
+            *range(int(high), POOL_END + 1)]
+    for start, end in zip(rows, rows[1:]):
+        start_left, start_right = water_edges(start)
+        end_left, end_right = water_edges(end)
+        yield start_left, start_right, end_right, end_left
+
+
 def beyond(x, y, noise):
     """Foothills and ridges outside the riding area. noise(x, y) is roughly -1..1."""
     left, right, low, high = EDGE

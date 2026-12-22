@@ -3,6 +3,8 @@
 
     Tools/fast/prove.py            all regressions, in parallel
     Tools/fast/prove.py 80-        only ids starting with 80-
+    Tools/fast/prove.py 130- --unit PineValley/stream-ends
+                                  run the named unit and lint for these mutations
     Tools/fast/prove.py --json r   write a report
 
 Each regression is applied to a private copy of Source/ and Tools/ (the checkout is never touched),
@@ -33,7 +35,7 @@ def snapshot(dest: Path) -> None:
     (dest / "Content").mkdir()  # The asset lint only needs paths; none of these proofs use it.
 
 
-def prove(reg: dict, work: Path) -> dict:
+def prove(reg: dict, work: Path, units: list[str]) -> dict:
     dest = work / reg["id"]
     snapshot(dest)
     target = dest / reg["file"]
@@ -42,7 +44,7 @@ def prove(reg: dict, work: Path) -> dict:
         return {**reg, "ok": False, "why": f"pattern found {text.count(reg['find'])} times in {reg['file']}; update regressions.json"}
     target.write_text(text.replace(reg["find"], reg["replace"]))
     t0 = time.perf_counter()
-    run = subprocess.run([sys.executable, str(dest / "Tools/fast/check.py"), "--json", str(dest / "report.json")],
+    run = subprocess.run([sys.executable, str(dest / "Tools/fast/check.py"), "--json", str(dest / "report.json"), *units],
                          capture_output=True, text=True, cwd=dest, env={**os.environ, "HORSE_CACHE": str(work / "cache")})
     seconds = time.perf_counter() - t0
     report = json.loads((dest / "report.json").read_text())
@@ -68,18 +70,19 @@ def main() -> int:
     ap.add_argument("prefix", nargs="?", default="")
     ap.add_argument("--json")
     ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--unit", action="append", default=[], help="limit each run to this unit or slice (repeatable)")
     args = ap.parse_args()
     regs = [r for r in json.loads((ROOT / "Tools/fast/regressions.json").read_text()) if r["id"].startswith(args.prefix)]
     with tempfile.TemporaryDirectory(prefix="horse-prove-") as tmp:
         # A private cache, primed with the unmutated tree: each proof rebuilds exactly what its bug
         # touches, never reuses an earlier proof's result, and the timings are honest.
-        base = subprocess.run([sys.executable, str(ROOT / "Tools/fast/check.py")], capture_output=True, text=True, cwd=ROOT,
+        base = subprocess.run([sys.executable, str(ROOT / "Tools/fast/check.py"), *args.unit], capture_output=True, text=True, cwd=ROOT,
                               env={**os.environ, "HORSE_CACHE": str(Path(tmp) / "cache")})
         if base.returncode != 0:
             print("The unmutated tree fails Tools/check; fix that first.\n" + base.stdout[-2000:])
             return 1
         with cf.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            results = list(pool.map(lambda r: prove(r, Path(tmp)), regs))
+            results = list(pool.map(lambda r: prove(r, Path(tmp), args.unit), regs))
     width = max(len(r["id"]) for r in results)
     for r in results:
         caught = ", ".join(c.split(":", 1)[1] for c in r["caught_by"])

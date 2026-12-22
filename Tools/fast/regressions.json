@@ -278,5 +278,29 @@
   "caught_by": [
    "lint:raw-saved-move"
   ]
+ },
+ {
+  "id": "130-outlet-exposed-cap",
+  "pr": 130,
+  "found_by": "Pine Valley chase-camera ride past the stone arch",
+  "what": "The downstream sheet ended across the wet channel before the terrain could cover its last edge.",
+  "file": "Tools/PineValley/ground.py",
+  "find": "rows = [*range(OUTLET_END, int(low) + 1)",
+  "replace": "rows = [*range(-110, int(low) + 1)",
+  "caught_by": [
+   "unit:PineValley/stream-ends"
+  ]
+ },
+ {
+  "id": "130-pool-exposed-bank",
+  "pr": 130,
+  "found_by": "Pine Valley chase-camera ride toward the waterfall",
+  "what": "The broad glen beside the waterfall failed to cover the edges of the plunge-pool sheet.",
+  "file": "Tools/PineValley/ground.py",
+  "find": "if y < low or high < y < 80:",
+  "replace": "if y < low:",
+  "caught_by": [
+   "unit:PineValley/stream-ends"
+  ]
  }
 ]

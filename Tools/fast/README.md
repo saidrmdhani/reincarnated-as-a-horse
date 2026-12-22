@@ -47,6 +47,7 @@ HORSETEST_MAIN()
 - **Reproduce** a failure with the printed line, e.g. `HORSE_CASE=3fa1… Tools/check RockCover`. `HORSE_SEED` changes the run seed. `--fuzz N` multiplies every property's cases.
 - **Sharding.** A horsetest unit runs as 8 processes. Tests are dealt round robin and property cases by index. Use `SPLIT_TEST` with `ht::mine(i)` to share a long loop.
 - **Bug-driven checks.** When you fix a bug, add the property that would have caught it. Then add the reintroduced bug to `regressions.json` so `prove.py` keeps the test honest.
+- **Python generators.** Add `Tools/<Slice>/<topic>.test.py` for properties of Python build tools. The runner executes these files with its own Python interpreter on every check. Use `Tools/fast/prove.py <id-prefix> --unit <Slice>/<topic>` to isolate those proofs while keeping lint enabled.
 
 ## Lint rules
 
