@@ -7,6 +7,9 @@ friends can reach. Without BIND the dedicated server uses loopback. Use
 `./Tools/Paddock/play.sh join` on the same machine. This opt-in layout uses
 Entry and leaves normal launches alone. Select the same FIELD_SEED on every machine.
 
+[George](../George/README.md) works in his yard north of the pale path. Set `GEORGE=0` on every
+machine to ride the original field without him.
+
 | Default key | Action |
 | --- | --- |
 | F1 | Show or hide the controls |
