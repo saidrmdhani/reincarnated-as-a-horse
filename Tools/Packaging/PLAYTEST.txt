@@ -1,0 +1,18 @@
+Reincarnated as a Horse | Desktop playtest
+
+Extract the whole archive before launching. Keep the game executable and its
+files together. The game does not need an Unreal Engine installation.
+
+Windows: Open ReincarnatedAsAHorse.exe. If Visual C++ prerequisites are missing,
+run vc_redist.x64.exe in Engine/Extras/Redist/en-us.
+
+macOS: Open the .app on an Apple Silicon Mac. For a trusted preview that macOS
+blocks as unnotarized, try opening it once, then use Open Anyway in System
+Settings > Privacy & Security. Keep Gatekeeper enabled.
+
+Linux: From the extracted folder, run ./ReincarnatedAsAHorse.sh on x86-64
+Linux with a supported Vulkan driver.
+
+In the Trail Menu choose Ride Alone to visit Pine Valley. To test multiplayer,
+use the host's IP address in the address field. Use the same build as the host.
+BUILD-REVISION.txt identifies the exact source and platform in this download.

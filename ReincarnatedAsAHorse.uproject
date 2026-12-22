@@ -5,7 +5,7 @@
     "Description": "Reincarnated as a Horse",
     "Modules": [ { "Name": "HorseGame", "Type": "Runtime", "LoadingPhase": "Default" } ],
     "Plugins": [
-        { "Name": "ModelContextProtocol", "Enabled": true },
+        { "Name": "ModelContextProtocol", "Enabled": true, "TargetAllowList": ["Editor"] },
         { "Name": "ProceduralMeshComponent", "Enabled": true },
         { "Name": "AndroidFileServer", "Enabled": false },
         { "Name": "OnlineServices", "Enabled": true },
