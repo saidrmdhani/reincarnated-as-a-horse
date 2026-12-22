@@ -66,6 +66,7 @@ struct Footing
     double clipSpeed = 0;  // how fast the clip's planted hooves travel back, cm/s
     double stance = .2;    // seconds the clip keeps a hoof down
     double weight = 1;     // 0 leaves the legs to the clip
+    double deep = 0;       // cm of water or snow the legs wade through
     std::array<Ground, kLegs> ground{};
 };
 
@@ -112,7 +113,8 @@ private:
     struct Foot
     {
         bool planted = false, stepping = false;
-        bool spent = false; // the leg can no longer reach its hoof
+        bool spent = false; // the leg can no longer reach its hoof behind the horse
+        bool pulled = false; // the leg can no longer reach its hoof at all
         Vec spot;    // world, where the toe stands or steps from
         Vec offset;  // component, from the clip's toe during a stride's swing
         Vec toe;     // component, where the toe is now
@@ -205,6 +207,8 @@ private:
                     Vec p = clipToe + foot.offset;
                     const double low = f.air ? 0 : floor(p);
                     p.z = clipToe.z + foot.offset.z + low + foot.lift * std::sin(kPi * std::min(foot.held / .16, 1.));
+                    // Water and snow drag at a leg, so the horse picks its hooves up and over.
+                    p.z += .55 * f.deep * smooth(4.6, 11, clipToe.z);
                     p.z = std::max(p.z, low + (f.air ? -1e3 : kSole));
                     foot.toe = p;
                     if (contact && foot.held > (foot.lift > 0 ? .12 : 0) && foot.offset.z < 2.5 && flat(foot.offset - lead) < 14)
@@ -259,12 +263,13 @@ private:
                 const Vec way = fast > 1 ? drift * (1 / fast) : Vec{1, 0, 0};
                 const double room = 1 / std::hypot(way.x / 92, way.y / 54);
                 const double most = std::min(mix(9 + 5 * std::min(1., c.calm), 30, activity) + .13 * fast, room);
-                const double score = flat(p - aim) / most;
+                // A leg pulled out straight drags its hoof, so it steps now.
+                const double score = std::max(flat(p - aim) / most, foot.pulled ? 1.6 : 0.);
                 const int pair = i ^ 1;
                 const int crowd = activity > .3 ? 2 : 1;
-                const bool free = !feet[pair].stepping || (score > 1.5 && activity > .3 && feet[pair].held > .06);
-                const double wait = activity > .3 ? .05 : .16 + .06 * (i * 7 % 4);
-                if (score > worst && free && swinging < crowd && foot.held > wait && (activity > .3 || settled > .05))
+                const bool free = !feet[pair].stepping || (score > 1.5 && (activity > .3 || foot.pulled) && feet[pair].held > .06);
+                const double wait = activity > .3 || foot.pulled ? .05 : .16 + .06 * (i * 7 % 4);
+                if (score > worst && free && swinging < crowd && foot.held > wait && (activity > .3 || foot.pulled || settled > .05))
                 {
                     worst = score;
                     choice = i;
@@ -281,7 +286,7 @@ private:
         if (choice >= 0)
         {
             const double busy = std::max(smooth(0, 260, flat(v)), smooth(20, 260, std::fabs(f.yawRate)));
-            begin(feet[choice], f, mix(.29, .125, busy), mix(5.5, 11, busy));
+            begin(feet[choice], f, mix(.29, .125, busy), mix(5.5, 11, busy) + .3 * f.deep);
         }
 
         for (int i = 0; i < kLegs; ++i)
@@ -345,7 +350,7 @@ private:
         foot.spot = f.frame.out(foot.toe);
         foot.planted = true;
         foot.stepping = false;
-        foot.spent = false;
+        foot.spent = foot.pulled = false;
         foot.held = 0;
         foot.lift = 0;
         foot.offset = {};
@@ -425,6 +430,7 @@ private:
             const Goal& g = goals[i];
             const Vec to = fetlock[i] - p.at[limb.base];
             const double wanted = length(to);
+            feet[i].pulled = wanted > longest[i] + .5;
             feet[i].spent = wanted > longest[i] + .8 && g.toe.x > kLimb[i].reach[1] - 25;
             double lo = straight[i], hi = 85;
             if (wanted >= longest[i])

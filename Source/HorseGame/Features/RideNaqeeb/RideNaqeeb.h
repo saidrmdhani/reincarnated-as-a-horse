@@ -59,6 +59,8 @@ public:
 
     // The air around the horse in the world, cm/s. It moves the tail and mane. The weather sets it.
     FVector Wind = FVector(60, 190, 0);
+    // cm of water or snow around the legs.
+    float Deep = 0;
 
     // Something stirred nearby: birds going up, a branch coming down. The ears and head turn to it for a
     // moment. It never moves the camera or the controls.

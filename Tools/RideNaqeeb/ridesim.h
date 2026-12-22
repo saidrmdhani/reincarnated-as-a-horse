@@ -51,6 +51,7 @@ struct Horse
     double waited = 1;
     int stride = -1;
     std::function<double(double, double)> ground = [](double, double) { return 0.; };
+    double deep = 0, wading = 0; // cm of water around the legs, and what the legs have noticed of it
     Body body;
     Motion motion;
     Carriage carriage;
@@ -147,6 +148,7 @@ struct Horse
         m.footing.dt = dt;
         m.footing.frame = frame;
         m.footing.velocity = velocity;
+        m.footing.deep = wading += (deep - wading) * (1 - std::exp(-7 * dt));
         m.footing.yawRate = turned / dt;
         m.footing.stopping = horse::stopping(float(speed));
         m.footing.stride = speed > 30 && !carriage.braking;

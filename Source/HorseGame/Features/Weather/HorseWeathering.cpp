@@ -190,6 +190,8 @@ void UHorseWeathering::TickComponent(float DeltaTime, ELevelTick TickType, FActo
         if (!Mesh)
             continue;
         Mesh->Wind = Weather::WindAt(Now, Feet);
+        const bool bBare = Exposure.Surface == Weather::ESurface::Wood || Exposure.Surface == Weather::ESurface::Stone;
+        Mesh->Deep = Exposure.Immersion > 0 ? 34 : bBare ? 0 : 14 * Now.Ground.Snow;
         const auto& Hooves = Mesh->GetHooves();
         for (int32 H = 0; H < 4; ++H)
         {
