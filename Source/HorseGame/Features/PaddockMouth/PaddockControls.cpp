@@ -7,9 +7,10 @@ namespace
 constexpr const TCHAR* Section = TEXT("PaddockKeys");
 const TCHAR* Labels[] = {TEXT("LOOK LEFT"), TEXT("LOOK RIGHT"), TEXT("CALL"), TEXT("BITE / DROP"), TEXT("RELEASE"),
     TEXT("KICK"), TEXT("FLOP / STAND"), TEXT("OFFER TAIL"), TEXT("BRACE"), TEXT("SELF RESCUE"),
-    TEXT("RECOVER TOY"), TEXT("RESET / AGREE"), TEXT("VETO"), TEXT("SHOW GUIDE")};
+    TEXT("RECOVER TOY"), TEXT("RESET / AGREE"), TEXT("VETO"), TEXT("SHOW GUIDE"),
+    TEXT("ACT NATURAL")};
 const TCHAR* Names[] = {TEXT("LookLeft"), TEXT("LookRight"), TEXT("Call"), TEXT("Bite"), TEXT("Release"), TEXT("Kick"),
-    TEXT("Flop"), TEXT("Tail"), TEXT("Brace"), TEXT("SelfRescue"), TEXT("ToyRescue"), TEXT("Reset"), TEXT("Veto"), TEXT("Guide")};
+    TEXT("Flop"), TEXT("Tail"), TEXT("Brace"), TEXT("SelfRescue"), TEXT("ToyRescue"), TEXT("Reset"), TEXT("Veto"), TEXT("Guide"), TEXT("ActNatural")};
 static_assert(UE_ARRAY_COUNT(Labels) == Count && UE_ARRAY_COUNT(Names) == Count);
 
 struct FStore
@@ -19,12 +20,17 @@ struct FStore
     FStore()
     {
         FMapping Loaded;
+        bool Known[Count] = {};
         for (int32 I = 0; I < Count; ++I)
         {
             FString Value;
             if (GConfig->GetString(Section, Names[I], Value, GGameUserSettingsIni))
+            {
                 Loaded.Keys[I] = FKey(FName(*Value));
+                Known[I] = true;
+            }
         }
+        Loaded.FillMissing(Known);
         // A damaged or hand-edited file cannot silently remove release or make
         // two independent actions fire on one press.
         if (Loaded.Valid())
@@ -54,11 +60,13 @@ FStore& Store()
 const TCHAR* Label(EAction Action) { return Labels[int32(Action)]; }
 const TCHAR* ConfigName(EAction Action) { return Names[int32(Action)]; }
 
-bool Allowed(FKey Key)
+namespace
 {
-    // Shared movement, menus, wardrobe, global/debug actions and modifier
-    // keys remain available. The Paddock's existing defaults are permitted.
-    static const FKey AllowedKeys[] = {
+// Shared movement, menus, wardrobe, global/debug actions and modifier
+// keys remain available. The Paddock's existing defaults are permitted.
+TConstArrayView<FKey> AllowedKeys()
+{
+    static const FKey Keys[] = {
         EKeys::E, EKeys::F, EKeys::G, EKeys::M, EKeys::N, EKeys::O, EKeys::Q, EKeys::R,
         EKeys::T, EKeys::U, EKeys::V, EKeys::X, EKeys::Y, EKeys::Z,
         EKeys::Zero, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine,
@@ -66,7 +74,13 @@ bool Allowed(FKey Key)
         EKeys::Home, EKeys::End, EKeys::Insert, EKeys::Delete, EKeys::PageUp, EKeys::PageDown,
         EKeys::Up, EKeys::Down, EKeys::Left, EKeys::Right
     };
-    for (const FKey& Candidate : AllowedKeys)
+    return Keys;
+}
+}
+
+bool Allowed(FKey Key)
+{
+    for (const FKey& Candidate : AllowedKeys())
         if (Key == Candidate)
             return true;
     return false;
@@ -74,7 +88,7 @@ bool Allowed(FKey Key)
 
 FMapping::FMapping()
     : Keys{EKeys::Q, EKeys::E, EKeys::N, EKeys::G, EKeys::X, EKeys::V, EKeys::F,
-           EKeys::T, EKeys::Y, EKeys::R, EKeys::U, EKeys::Home, EKeys::End, EKeys::F1}
+           EKeys::T, EKeys::Y, EKeys::R, EKeys::U, EKeys::Home, EKeys::End, EKeys::F1, EKeys::Z}
 {
 }
 
@@ -101,6 +115,28 @@ bool FMapping::Valid() const
                 return false;
     }
     return true;
+}
+
+void FMapping::FillMissing(const bool (&Known)[Count])
+{
+    const auto Taken = [this](int32 Except, FKey Key) {
+        for (int32 I = 0; I < Count; ++I)
+            if (I != Except && Keys[I] == Key)
+                return true;
+        return false;
+    };
+    for (int32 I = 0; I < Count; ++I)
+    {
+        if (Known[I] || !Taken(I, Keys[I]))
+            continue;
+        for (const FKey& Candidate : AllowedKeys())
+            // M asks a wild herd to graze (Succession). A rider may choose it, but never gets it unasked.
+            if (Candidate != EKeys::N && Candidate != EKeys::M && !Taken(I, Candidate))
+            {
+                Keys[I] = Candidate;
+                break;
+            }
+    }
 }
 
 const FMapping& Current() { return Store().Mapping; }

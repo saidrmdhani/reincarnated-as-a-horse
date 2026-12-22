@@ -72,7 +72,7 @@ async def main():
         saved.read(log_dir / "GameUserSettings.ini")
         if not saved.has_option("Feedback", "Rumble") or abs(saved.getfloat("Feedback", "Rumble") - 1) > .001:
             raise RuntimeError(f"vibration setting was not saved to the isolated config; see {log_dir}")
-        if not saved.has_option("PaddockKeys", "Release") or saved.get("PaddockKeys", "Release") != "Z":
+        if not saved.has_option("PaddockKeys", "Release") or saved.get("PaddockKeys", "Release") != "M":
             raise RuntimeError(f"Paddock key was not saved to the isolated config; see {log_dir}")
         print(f"PASS settings, keyboard remapping, office, menu join, back, open and leave ({log_dir})")
     finally:

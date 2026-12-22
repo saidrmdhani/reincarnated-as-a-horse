@@ -340,9 +340,9 @@ class STrailMenu final : public SLeafWidget
             Add(TEXT("BACK"), EKind::Act);
             break;
         case EPage::PaddockKeys:
-            for (int32 I = KeyPage * 7; I < (KeyPage + 1) * 7; ++I)
+            for (int32 I = KeyPage * KeyRows; I < FMath::Min((KeyPage + 1) * KeyRows, PaddockControls::Count); ++I)
                 Rows.Add({PaddockControls::Label(PaddockControls::EAction(I)), EKind::Field, false, I});
-            Add(KeyPage == 0 ? TEXT("MORE KEYS") : TEXT("FIRST KEYS"), EKind::Act, true);
+            Add(KeyPage + 1 < KeyPages ? TEXT("MORE KEYS") : TEXT("FIRST KEYS"), EKind::Act, true);
             Add(TEXT("RESET KEYS"), EKind::Act);
             Add(TEXT("BACK"), EKind::Act);
             break;
@@ -504,7 +504,7 @@ class STrailMenu final : public SLeafWidget
         }
         if (Id == TEXT("MORE KEYS") || Id == TEXT("FIRST KEYS"))
         {
-            KeyPage = 1 - KeyPage;
+            KeyPage = (KeyPage + 1) % KeyPages;
             Show(EPage::PaddockKeys);
             return;
         }
@@ -916,6 +916,8 @@ class STrailMenu final : public SLeafWidget
     EPage Root = EPage::Title, Page = EPage::Title, Entry = EPage::Title;
     int Selected = 0;
     int32 Place = 0, Horses = TrailMenu::MaxHorses;
+    static constexpr int32 KeyRows = 5; // the page also holds three buttons
+    static constexpr int32 KeyPages = (PaddockControls::Count + KeyRows - 1) / KeyRows;
     int32 KeyPage = 0;
     bool bInviteCode = false, AddressNext = false, bCaptureKey = false, bConfirmReset = false;
     FString Typed, Message, FieldName, Target, Retry, InviteText;
@@ -1189,7 +1191,7 @@ int32 STrailMenu::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRec
         Keys(TEXT("[ LEFT / RIGHT OR D-PAD ]    CHANGE        [ ESC / RIGHT BUTTON ]    BACK"));
         break;
     case EPage::PaddockKeys:
-        Heading(TEXT("PADDOCK KEYS"), Message.IsEmpty() ? (KeyPage == 0 ? TEXT("KEYBOARD  ·  PAGE 1 OF 2") : TEXT("KEYBOARD  ·  PAGE 2 OF 2")) : Message);
+        Heading(TEXT("PADDOCK KEYS"), Message.IsEmpty() ? FString::Printf(TEXT("KEYBOARD  ·  PAGE %d OF %d"), KeyPage + 1, KeyPages) : Message);
         Keys(TEXT("[ ENTER / BOTTOM BUTTON ]    CHANGE        [ ESC / RIGHT BUTTON ]    BACK"));
         break;
     case EPage::Controls:
@@ -1948,17 +1950,19 @@ void UTrailMenuFeature::RunJoinProbe()
                         FPlatformMisc::RequestExit(false);
                         return;
                     }
-                    PressKey(EKeys::Z);
+                    PressKey(EKeys::M);
                     Menu->Select(TEXT("BITE / DROP"));
                     PressKey(EKeys::Enter);
                     PressKey(EKeys::Escape); // Cancel without changing the binding.
-                    if (PaddockControls::Current().Get(EAction::Release) != EKeys::Z ||
+                    if (PaddockControls::Current().Get(EAction::Release) != EKeys::M ||
                         PaddockControls::Current().Get(EAction::Bite) != EKeys::G)
                     {
                         UE_LOG(LogTemp, Error, TEXT("TrailMenuJoinProbe FAIL: key change or cancel"));
                         FPlatformMisc::RequestExit(false);
                         return;
                     }
+                    Menu->Select(TEXT("MORE KEYS"));
+                    PressKey(EKeys::Enter);
                     Menu->Select(TEXT("MORE KEYS"));
                     PressKey(EKeys::Enter);
                     const FString Dir = FPaths::ProjectDir() / TEXT("ValidationCaptures/Local/TrailMenu");
@@ -1970,15 +1974,15 @@ void UTrailMenuFeature::RunJoinProbe()
                     using PaddockControls::EAction;
                     Menu->Select(TEXT("RESET KEYS"));
                     PressKey(EKeys::Enter);
-                    const bool FirstPressKeptKeys = PaddockControls::Current().Get(EAction::Release) == EKeys::Z;
+                    const bool FirstPressKeptKeys = PaddockControls::Current().Get(EAction::Release) == EKeys::M;
                     PressKey(EKeys::Enter);
                     const bool Reset = PaddockControls::Current().Get(EAction::Release) == EKeys::X;
                     Menu->Select(TEXT("FIRST KEYS"));
                     PressKey(EKeys::Enter);
                     Menu->Select(TEXT("RELEASE"));
                     PressKey(EKeys::Enter);
-                    PressKey(EKeys::Z); // Leave a non-default mapping in the isolated config.
-                    if (!FirstPressKeptKeys || !Reset || PaddockControls::Current().Get(EAction::Release) != EKeys::Z)
+                    PressKey(EKeys::M); // Leave a non-default mapping in the isolated config.
+                    if (!FirstPressKeptKeys || !Reset || PaddockControls::Current().Get(EAction::Release) != EKeys::M)
                     {
                         UE_LOG(LogTemp, Error, TEXT("TrailMenuJoinProbe FAIL: key reset confirmation"));
                         FPlatformMisc::RequestExit(false);
