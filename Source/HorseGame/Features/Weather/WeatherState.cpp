@@ -1,5 +1,6 @@
 #include "Features/Weather/WeatherState.h"
 #include "Features/Weather/ClimateDirector.h"
+#include "Features/Weather/Gust.h"
 #include "Features/Weather/HorseWeathering.h"
 #include "Features/Weather/Soundscape.h"
 #include "Sound/SoundBase.h"
@@ -269,7 +270,13 @@ bool Now(const UWorld* World, FNow& Out)
     Out.Air = Air(State->Cue.Sky(), Time);
     Out.Ground = Settled(EPreset(State->Cue.To));
     Out.WindStrength = Out.Air.Wind;
+    Out.WindClock = WindClockAt(Time, Out.Air.Wind);
     return true;
+}
+
+FVector WindAt(const FNow& Now, const FVector& Place)
+{
+    return FVector(Now.WindDir, 0) * gust::speed({Now.WindDir.X, Now.WindDir.Y, Now.WindStrength, Now.WindClock}, Place.X, Place.Y);
 }
 
 void SetSkyInputs(const UWorld* World, const FSkyInputs& Inputs)

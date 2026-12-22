@@ -6,8 +6,8 @@
 
 class AHorseRunner;
 class UInstancedStaticMeshComponent;
+class UNaqeebMesh;
 class UPrimitiveComponent;
-class USkeletalMeshComponent;
 class UStaticMesh;
 
 namespace Weather
@@ -42,8 +42,8 @@ struct FExposure
 HORSEGAME_API void Wear(FCoat& Coat, const FExposure& Exposure, float Dt);
 } // namespace Weather
 
-// Rendered clients: one per world. Watches every horse's real hoof plants (the Naqeeb rig's hoof
-// bones) and leaves a print that matches the ground and the weather, writes each horse's coat state
+// Rendered clients: one per world. Gives every horse the wind where it stands, takes each hoof plant
+// from the horse's own legs and leaves a print that matches the ground and the weather, writes each horse's coat state
 // into its meshes' custom primitive data for the coat materials, and reports plants to listeners
 // such as sound and spray.
 UCLASS()
@@ -68,6 +68,7 @@ public:
         Weather::ESurface Surface;
         float Speed;
         bool bHeavy; // a landing
+        float Force; // 1 is a gallop stride, 0 a shift of weight
     };
     DECLARE_MULTICAST_DELEGATE_OneParam(FPlanted, const FPlant&);
     FPlanted Planted;
@@ -75,17 +76,14 @@ public:
     static UHorseWeathering* Find(const UWorld* World);
 
 private:
-    struct FHoof
-    {
-        bool bDown = true;
-        float Lifted = 0;
-    };
     struct FRider
     {
         Weather::FCoat Coat;
-        FHoof Hooves[4];
+        int32 Steps[4] = {};     // plants already reported
+        bool bLanding[4] = {};   // the next plant takes the weight of a landing
+        float Landed = 0;        // seconds since touchdown
         bool bFalling = false;
-        TWeakObjectPtr<USkeletalMeshComponent> Mesh;
+        TWeakObjectPtr<UNaqeebMesh> Mesh;
     };
     struct FPrint
     {
@@ -93,7 +91,7 @@ private:
         uint8 Surface = 0;
     };
 
-    void Plant(AHorseRunner& Horse, const FVector& Hoof, float Yaw, bool bHeavy);
+    void Plant(AHorseRunner& Horse, const FVector& Hoof, float Yaw, bool bHeavy, float Force);
     void Paint(AHorseRunner& Horse, const Weather::FCoat& Coat);
 
     TMap<TWeakObjectPtr<AHorseRunner>, FRider> Riders;

@@ -121,10 +121,14 @@ struct FNow
     FGround Ground;
     FVector2D WindDir = FVector2D(1, 0);
     float WindStrength = 0;
+    float WindClock = 0; // seconds that run faster in strong wind; see WindClockAt
     float Flash = 0;
     float Daylight = 1;
 };
 HORSEGAME_API bool Now(const UWorld* World, FNow& Out);
+
+// The moving air at a place, cm/s: the same gust fronts that bend the grass there. See Gust.h.
+HORSEGAME_API FVector WindAt(const FNow& Now, const FVector& Place);
 
 // Optional physical sky from another feature (LocalSky), applied by the director on rendered peers.
 // While inactive, the default, the director keeps its own hour model, wind and fog unchanged.

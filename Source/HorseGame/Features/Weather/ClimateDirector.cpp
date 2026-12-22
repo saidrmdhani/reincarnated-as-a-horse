@@ -242,6 +242,7 @@ void UClimateDirector::TickComponent(float DeltaTime, ELevelTick TickType, FActo
     if (FMath::Abs(Behind) < 30 && WindNow == LastWind)
         WindClock = FMath::Fmod(WindClock + Behind * FMath::Min(1.f, DeltaTime * 0.5f) + WindClockWrap, WindClockWrap);
     LastWind = WindNow;
+    Showing.WindClock = WindClock;
     Showing.Flash = Weather::Lightning(Time, Showing.Air.Storm) * (Riding::ReducedMotion() ? 0.3f : 1.f) * (bSky ? Inputs.FlashScale : 1.f);
     bLive = true;
 

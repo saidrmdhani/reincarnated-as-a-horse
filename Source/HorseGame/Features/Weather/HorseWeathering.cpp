@@ -1,10 +1,10 @@
 #include "Features/Weather/HorseWeathering.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
-#include "Components/SkeletalMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Features/RideNaqeeb/RideNaqeeb.h"
 #include "Features/Weather/WeatherState.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/WorldSettings.h"
@@ -18,7 +18,6 @@ TMap<TObjectKey<UWorld>, Weather::FSurfaceClassifier>& Classifiers()
     return Map;
 }
 
-const FName HoofBones[] = {TEXT("Hoof_F_L"), TEXT("Hoof_F_R"), TEXT("Hoof_H_L"), TEXT("Hoof_H_R")};
 constexpr int32 PoolSize = 360;
 const FTransform Hidden(FQuat::Identity, FVector(0, 0, -100000), FVector(0.001));
 } // namespace
@@ -95,12 +94,12 @@ void UHorseWeathering::OnRegister()
     PrintState.SetNum(PoolSize);
 }
 
-void UHorseWeathering::Plant(AHorseRunner& Horse, const FVector& Hoof, float Yaw, bool bHeavy)
+void UHorseWeathering::Plant(AHorseRunner& Horse, const FVector& Hoof, float Yaw, bool bHeavy, float Force)
 {
     UWorld* World = GetWorld();
     const Weather::ESurface Surface = Weather::SurfaceAt(World, Hoof);
     const float Speed = Horse.GetVelocity().Size2D();
-    Planted.Broadcast({&Horse, Hoof, Surface, Speed, bHeavy});
+    Planted.Broadcast({&Horse, Hoof, Surface, Speed, bHeavy, Force});
     if (!Prints)
         return;
 
@@ -171,12 +170,7 @@ void UHorseWeathering::TickComponent(float DeltaTime, ELevelTick TickType, FActo
         AHorseRunner& Horse = **It;
         FRider& Rider = Riders.FindOrAdd(&Horse);
         if (!Rider.Mesh.IsValid())
-        {
-            TInlineComponentArray<USkeletalMeshComponent*> Meshes(&Horse);
-            for (auto* Mesh : Meshes)
-                if (Mesh->DoesSocketExist(HoofBones[0]))
-                    Rider.Mesh = Mesh;
-        }
+            Rider.Mesh = Horse.FindComponentByClass<UNaqeebMesh>();
         const FVector Feet = Horse.GetActorLocation() - FVector(0, 0, Horse.GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
         Weather::FExposure Exposure;
         Exposure.Air = Now.Air;
@@ -189,27 +183,24 @@ void UHorseWeathering::TickComponent(float DeltaTime, ELevelTick TickType, FActo
         Paint(Horse, Rider.Coat);
 
         const bool bFalling = Horse.GetCharacterMovement()->IsFalling();
-        const float Yaw = Horse.GetActorRotation().Yaw;
-        auto* Mesh = Rider.Mesh.Get();
-        if (Rider.bFalling && !bFalling && Mesh)
-            for (const FName& Bone : HoofBones)
-                Plant(Horse, Mesh->GetSocketLocation(Bone), Yaw, true);
+        const bool bTouchdown = Rider.bFalling && !bFalling;
         Rider.bFalling = bFalling;
-        if (!Mesh || bFalling || Exposure.Speed < 20)
+        Rider.Landed = bTouchdown ? 0 : Rider.Landed + Dt;
+        auto* Mesh = Rider.Mesh.Get();
+        if (!Mesh)
             continue;
-        // A hoof plants when it comes back to the ground after lifting clear of it.
+        Mesh->Wind = Weather::WindAt(Now, Feet);
+        const auto& Hooves = Mesh->GetHooves();
         for (int32 H = 0; H < 4; ++H)
         {
-            const float Height = Mesh->GetSocketLocation(HoofBones[H]).Z - Feet.Z;
-            FHoof& Hoof = Rider.Hooves[H];
-            Hoof.Lifted = FMath::Min(Hoof.Lifted + Dt * 2.f, Height); // ground reference relaxes slowly
-            if (Hoof.bDown && Height > Hoof.Lifted + 7)
-                Hoof.bDown = false;
-            else if (!Hoof.bDown && Height < Hoof.Lifted + 2.5f)
+            const ride::Hoof& Hoof = Hooves[H];
+            Rider.bLanding[H] = bTouchdown || (Rider.bLanding[H] && Rider.Landed < 0.4f);
+            if (Hoof.steps > Rider.Steps[H])
             {
-                Hoof.bDown = true;
-                Plant(Horse, Mesh->GetSocketLocation(HoofBones[H]), Yaw, false);
+                Plant(Horse, FVector(Hoof.at.x, Hoof.at.y, Hoof.at.z), Horse.GetActorRotation().Yaw, Rider.bLanding[H], float(Hoof.landed));
+                Rider.bLanding[H] = false;
             }
+            Rider.Steps[H] = Hoof.steps; // starts over when the horse is moved
         }
     }
     for (auto It = Riders.CreateIterator(); It; ++It)

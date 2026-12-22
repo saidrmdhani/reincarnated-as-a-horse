@@ -66,12 +66,12 @@ void USoundscape::Hoofbeat(const UHorseWeathering::FPlant& Plant)
     USoundBase* Sound = Hooves[Index];
     if (!Sound)
         return;
-    const float Pace = FMath::Clamp(Plant.Speed / 900.f, 0.f, 1.f);
+    // Weight decides how a step sounds: a shift at rest is a scuff, a gallop stride a blow.
     // Wet ground is softer and duller; a landing hits harder.
-    float Volume = (0.44f + 0.42f * Pace) * (Plant.bHeavy ? 1.22f : 1.f) * Random.FRandRange(.89f, 1.f);
+    float Volume = (0.12f + 0.74f * Plant.Force) * (Plant.bHeavy ? 1.22f : 1.f) * Random.FRandRange(.89f, 1.f);
     if (Surface == Weather::ESurface::Trail || Surface == Weather::ESurface::Grass)
         Volume *= 1 - 0.3f * Now.Ground.Wet;
-    const float Pitch = Random.FRandRange(0.96f, 1.04f) * (Plant.bHeavy ? 0.9f : 1.f);
+    const float Pitch = Random.FRandRange(0.96f, 1.04f) * (1.05f - 0.07f * Plant.Force) * (Plant.bHeavy ? 0.9f : 1.f);
     UGameplayStatics::PlaySoundAtLocation(GetWorld(), Sound, Plant.Hoof, Volume, Pitch, 0, Near);
 }
 
