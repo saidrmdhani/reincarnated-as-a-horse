@@ -381,6 +381,13 @@ def ground_points():
     scatter(0.44, lambda x, y: trail(x, y) < 3.1 and not (abs(x + 4) < 5.4 and abs(y - crossing.FORD_Y) > 4.4))
     scatter(1.15, lambda x, y: 3.1 <= trail(x, y) < 8 and not bank(x) and abs(x + 4) > 2.9)
     scatter(2.3, lambda x, y: trail(x, y) >= 8 and abs(x + 4) > 5.4)
+    # Sample both banks of the outlet explicitly so the distant rings cannot cut across the bend.
+    for y in range(int(low) - 1, land.OUTLET_END - 2, -1):
+        center, width, _ = land.outlet_section(y)
+        points.append((center, y))
+        for side in (-1, 1):
+            for offset in (width * 0.68, width, width + 0.85, width + 2.4):
+                points.append((center + side * offset, y))
     # Beyond the riding area, rings widen with distance.
     radius = 1.0
     while radius < 400:
@@ -1192,8 +1199,18 @@ export("Clouds")
 
 # One translucent sheet over the channel. The material shades depth, foam and glints.
 AO = False
-for j in range(-10, 7):  # Reaches past both ends of the valley; the banks trim its edges.
-    face([(-9.6, j * 11, -0.1), (1.6, j * 11, -0.1), (1.6, j * 11 + 11, -0.1), (-9.6, j * 11 + 11, -0.1)], "48bdc1")
+def water_edges(y):
+    center, width, _ = land.outlet_section(y)
+    # Overlap the banks so the terrain, rather than the mesh outline, draws the shoreline.
+    half = 5.6 if y >= land.EDGE[2] else max(width + 1.3, 5.6 - (land.EDGE[2] - y) * 0.1)
+    return (center - half, y, land.STREAM_Z), (center + half, y, land.STREAM_Z)
+
+
+rows = [*range(land.OUTLET_END, int(land.EDGE[2]) + 1), *range(-55, 78, 11)]
+for low, high in zip(rows, rows[1:]):
+    low_left, low_right = water_edges(low)
+    high_left, high_right = water_edges(high)
+    face([low_left, low_right, high_right, high_left], "48bdc1")
 export("Water")
 # Meadow plants for instancing, with dark roots that sink into the turf and sunlit tips.
 def blade(bx, by, a, h, lean, w, root, tip, bend=True):

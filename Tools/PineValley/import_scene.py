@@ -136,6 +136,19 @@ def update_crossing():
 
 
 _, switches, _ = u.SystemLibrary.parse_command_line(u.SystemLibrary.get_command_line())
+if any(switch.casefold() == "pineoutletmeshes" for switch in switches):
+    for name in ("Valley", "Ridge", "Water"):
+        old = assets.load_asset(root + "/" + name)
+        surface = old.get_material(0)
+        collision = old.get_editor_property("body_setup").get_editor_property("collision_trace_flag")
+        mesh = import_mesh(name)
+        mesh.set_material(0, surface)
+        mesh.get_editor_property("body_setup").set_editor_property("collision_trace_flag", collision)
+        if not assets.save_loaded_asset(mesh, False):
+            raise RuntimeError("Could not save Pine Valley mesh " + name)
+    u.log("Pine Valley outlet meshes saved")
+    raise SystemExit(0)
+
 if any(switch.casefold() == "pinecrossingmeshes" for switch in switches):
     update_crossing()
     raise SystemExit(0)
