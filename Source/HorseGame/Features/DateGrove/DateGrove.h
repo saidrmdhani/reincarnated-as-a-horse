@@ -116,12 +116,13 @@ private:
     float Presence = 0; // fades the performance out when the horse leaves
 };
 
-// Opt-in: -PastureFeatures=DateGrove on the server and every client.
+// Pine Valley includes the grove. The arena keeps its opt-in fixture.
 UCLASS()
 class HORSEGAME_API UDateGroveFeature : public UPastureFeature
 {
     GENERATED_BODY()
 public:
+    UDateGroveFeature() { bEnabledByDefault = true; }
     virtual void OnWorldBeginPlay(UWorld& World) override;
     virtual void HorseReady(AHorseRunner& Horse) override;
 };
