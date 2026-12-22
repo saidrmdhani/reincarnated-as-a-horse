@@ -65,7 +65,7 @@ struct Footing
     bool air = false;
     double clipSpeed = 0;  // how fast the clip's planted hooves travel back, cm/s
     double stance = .2;    // seconds the clip keeps a hoof down
-    double weight = 1;     // 0 leaves the legs to the clip
+    bool lent = false;     // another slice poses the legs
     double deep = 0;       // cm of water or snow the legs wade through
     std::array<Ground, kLegs> ground{};
 };
@@ -91,16 +91,48 @@ public:
     // Settles the posed body onto its hooves. `clip` is the pose before the body moved.
     void stand(Pose& body, const Pose& clip, const Pose& rest, const Carriage& c, const Footing& f)
     {
+        const double dt = f.dt, theirs = f.lent ? 1 : 0;
+        const Quat home = f.frame.turn.inverse();
+        for (int i = 0; i < kLegs; ++i)
+        {
+            const Vec up = f.ground[i].known ? unit(home.turn(f.ground[i].normal)) : kUp;
+            feet[i].up = feet[i].up + (up - feet[i].up) * (1 - std::exp(-16 * dt));
+        }
+        lent += (theirs - lent) * (1 - std::exp(-30 * dt));
+        if (!ready || std::fabs(theirs - lent) < .002)
+            lent = theirs;
+
         std::array<Goal, kLegs> goals;
-        plan(goals, clip, rest, c, f);
-        weight += (f.weight * (f.air ? 0 : 1) - weight) * (1 - std::exp(-f.dt * (f.air ? 14 : 30)));
+        if (lent < 1)
+            plan(goals, clip, rest, c, f);
+        if (lent > 0)
+            for (int i = 0; i < kLegs; ++i)
+            {
+                const Goal other = borrow(i, clip, f);
+                Goal& g = goals[i];
+                if (lent >= 1)
+                {
+                    g = other;
+                    follow(i, g, f);
+                    continue;
+                }
+                // A hoof that stands elsewhere than the new pose wants it lifts across. It never skids there.
+                const double lift = std::min(7., 2 * flat(g.toe - other.toe)) * 4 * lent * (1 - lent);
+                g.toe = mix(g.toe, other.toe, lent) + kUp * lift;
+                g.hoof = blend(g.hoof, other.hoof, lent);
+                g.pastern = blend(g.pastern, other.pastern, lent);
+                g.load = mix(g.load, other.load, lent);
+            }
+        ready = true;
+
+        weight += ((f.air ? 0 : 1) - weight) * (1 - std::exp(-dt * (f.air ? 14 : 30)));
         if (weight < .002)
         {
             weight = 0;
             dropFore = dropHind = {};
             return;
         }
-        reach(body, goals, f.dt);
+        reach(body, goals, dt);
     }
 
 private:
@@ -109,6 +141,7 @@ private:
         Vec toe;
         Quat pastern, hoof;
         double load = 0; // 1 carries weight
+        bool posed = false; // the leg stays as another slice posed it
     };
     struct Foot
     {
@@ -156,15 +189,6 @@ private:
             const bool hindLeg = i >= HindL;
             const Quat turned = lag[hindLeg];
             const Vec clipToe = turned.turn(toeOf(clip, i));
-            const Ground& ground = f.ground[i];
-            // Height of the ground under a point, in component space.
-            auto floor = [&](Vec p) {
-                if (!ground.known)
-                    return 0.;
-                Vec at = f.frame.out(p);
-                at.z = ground.height(at);
-                return f.frame.in(at).z;
-            };
             hooves[i].slip = 0;
             foot.held += dt;
 
@@ -182,7 +206,7 @@ private:
                 if (foot.stepping)
                 {
                     foot.stepping = false;
-                    foot.offset = foot.toe - Vec{clipToe.x, clipToe.y, clipToe.z + floor(foot.toe)};
+                    foot.offset = foot.toe - Vec{clipToe.x, clipToe.y, clipToe.z + floor(f, i, foot.toe)};
                     foot.held = 0;
                 }
                 const bool contact = !f.air && clipToe.z < (foot.planted ? 4.6 : 3.1);
@@ -195,7 +219,7 @@ private:
                     if (!contact || foot.spent || foot.toe.x > limb.reach[1] + 5 || flat(error) > 33 + 14 * pace)
                     {
                         foot.planted = false;
-                        foot.offset = {error.x, error.y, foot.toe.z - floor(foot.toe) - clipToe.z};
+                        foot.offset = {error.x, error.y, foot.toe.z - floor(f, i, foot.toe) - clipToe.z};
                         foot.held = 0;
                         foot.lift = contact ? 7 : 0;
                     }
@@ -205,7 +229,7 @@ private:
                     const double ease = std::exp(-15 * dt);
                     foot.offset = lead + (foot.offset - lead) * ease;
                     Vec p = clipToe + foot.offset;
-                    const double low = f.air ? 0 : floor(p);
+                    const double low = f.air ? 0 : floor(f, i, p);
                     p.z = clipToe.z + foot.offset.z + low + foot.lift * std::sin(kPi * std::min(foot.held / .16, 1.));
                     // Water and snow drag at a leg, so the horse picks its hooves up and over.
                     p.z += .55 * f.deep * smooth(4.6, 11, clipToe.z);
@@ -254,7 +278,7 @@ private:
                     hooves[i].slip = speed * slide * share;
                 }
                 Vec p = f.frame.in(foot.spot);
-                p.z = floor(p) + kSole;
+                p.z = floor(f, i, p) + kSole;
                 foot.spot = f.frame.out(p);
                 foot.toe = p;
 
@@ -316,8 +340,6 @@ private:
             else if (!stride)
                 foot.tilt *= std::exp(-30 * dt);
 
-            const Vec up = ground.known ? unit(home.turn(ground.normal)) : kUp;
-            foot.up = foot.up + (up - foot.up) * (1 - std::exp(-16 * dt));
             const Quat lie = between(kUp, unit(foot.up)), turned = lag[i >= HindL];
             const double idle = i >= HindL && foot.planted && !stride ? std::max(0., c.restHind * (i % 2 ? 1 : -1)) : 0;
             const Quat flatHoof = about(kLeft, foot.tilt - 34 * idle), flatPastern = about(kLeft, foot.tilt * .5 + 20 * idle);
@@ -332,7 +354,57 @@ private:
             h.at = f.frame.out({foot.toe.x, foot.toe.y, foot.toe.z - kSole});
             h.next = h.at + (foot.planted ? Vec{} : f.velocity * .02);
         }
-        ready = true;
+    }
+
+    // Where another slice puts a hoof. It poses the horse on flat ground, so a standing hoof still has to find the real one.
+    Goal borrow(int i, const Pose& clip, const Footing& f) const
+    {
+        const Limb& limb = kLimb[i];
+        Goal g;
+        g.toe = toeOf(clip, i);
+        const double low = std::clamp(1 - (g.toe.z - kSole) / 12, 0., 1.), flatly = smooth(.7, .95, clip.turn[limb.hoof].turn(kUp).z);
+        g.load = low * flatly;
+        g.posed = g.load <= 0;
+        const Quat lie = blend({}, between(kUp, unit(feet[i].up)), g.load);
+        g.hoof = lie * clip.turn[limb.hoof];
+        g.pastern = lie * clip.turn[limb.pastern];
+        g.toe.z += g.load * floor(f, i, g.toe);
+        return g;
+    }
+
+    // The horse's own footing keeps up with a borrowed leg, so the hoof stays there once the other slice lets go.
+    void follow(int i, const Goal& g, const Footing& f)
+    {
+        const bool stood = feet[i].planted;
+        const Vec up = feet[i].up;
+        const double high = g.toe.z - floor(f, i, g.toe);
+        Foot& foot = feet[i] = {};
+        foot.up = up;
+        foot.level = 0;
+        foot.toe = g.toe;
+        foot.spot = f.frame.out(g.toe);
+        foot.planted = !f.air && high < (stood ? 4.6 : 3.1);
+        Hoof& h = hooves[i];
+        if (foot.planted && !stood)
+        {
+            h.landed = .35 + .65 * std::min(1., flat(f.velocity) / horse::speed(horse::Gait::Gallop));
+            ++h.steps;
+        }
+        h.planted = foot.planted;
+        h.slip = 0;
+        h.at = f.frame.out({foot.toe.x, foot.toe.y, foot.toe.z - kSole});
+        h.next = h.at + (foot.planted ? Vec{} : f.velocity * .02);
+        settled = 0;
+    }
+
+    // Height of the ground under a point near a hoof, in component space.
+    static double floor(const Footing& f, int i, Vec p)
+    {
+        if (!f.ground[i].known)
+            return 0;
+        Vec at = f.frame.out(p);
+        at.z = f.ground[i].height(at);
+        return f.frame.in(at).z;
     }
 
     void begin(Foot& foot, const Footing& f, double length, double lift)
@@ -428,6 +500,8 @@ private:
         {
             const Limb& limb = kLimb[i];
             const Goal& g = goals[i];
+            if (g.posed)
+                continue;
             const Vec to = fetlock[i] - p.at[limb.base];
             const double wanted = length(to);
             feet[i].pulled = wanted > longest[i];
@@ -457,6 +531,7 @@ private:
     std::array<Foot, kLegs> feet{};
     Spring dropFore, dropHind;
     double weight = 0, settled = 0;
+    double lent = 0; // 1 while another slice poses the legs
     bool ready = false;
 };
 } // namespace ride

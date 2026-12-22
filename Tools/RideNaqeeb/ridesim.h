@@ -52,6 +52,8 @@ struct Horse
     int stride = -1;
     std::function<double(double, double)> ground = [](double, double) { return 0.; };
     double deep = 0, wading = 0; // cm of water around the legs, and what the legs have noticed of it
+    double gap = 0;              // cm the game's capsule floats above the ground
+    bool lent = false;           // another slice moves the whole body, as the belly dance does
     Body body;
     Motion motion;
     Carriage carriage;
@@ -142,7 +144,7 @@ struct Horse
             p.turn[i] = about(kLeft, angle);
         }
 
-        frame.at = at;
+        frame.at = at + kUp * gap;
         frame.turn = about(kUp, yaw + 180);
         Moment m;
         m.footing.dt = dt;
@@ -159,6 +161,8 @@ struct Horse
         m.carriage = carriage;
         m.clock = clock;
         m.wind = wind;
+        m.footing.lent = lent;
+        m.body = lent ? 0 : 1;
         static const Pose rest = restPose();
         motion.step(p, rest, m);
         pose = p;

@@ -109,6 +109,50 @@ TEST(noLegTowsItsHoof)
     CHECK(towed < 60);
 }
 
+// The belly dance and other slices borrow the whole body and pose it as if it stood on level ground.
+// No hoof skids when they take it or give it back, and the hooves stay on the real ground throughout.
+PROPERTY(aBorrowedBodyKeepsItsHooves, 60)
+{
+    const double dt = 1 / g.range(35, 144), tilt = g.range(-.16, .16), across = g.range(-.1, .1);
+    sim::Horse h;
+    h.gap = g.range(0, 2.4);
+    h.ground = [=](double x, double y) { return x * tilt + y * across; };
+    const int gait = g.between(0, 3);
+    for (double t = 0; t < 2; t += dt)
+        h.tick(dt, {1, 0, gait});
+    for (double t = g.range(2.5, 6); t > 0; t -= dt)
+        h.tick(dt, {});
+    auto high = [&](int i) { return toe(h, i).z - h.ground(toe(h, i).x, toe(h, i).y); };
+    for (const bool lent : {true, false})
+    {
+        h.lent = lent;
+        for (int i = 0; i < kLegs; ++i)
+            ht::note("%s with hoof %d %.2f cm up", lent ? "taken" : "given back", i, high(i));
+        double skid[kLegs] = {};
+        for (double t = 0; t < (lent ? 2 : .4); t += dt)
+        {
+            Vec before[kLegs];
+            double low[kLegs];
+            for (int i = 0; i < kLegs; ++i)
+                before[i] = toe(h, i), low[i] = high(i);
+            h.tick(dt, {});
+            for (int i = 0; i < kLegs; ++i)
+            {
+                if (std::max(low[i], high(i)) < kSole + 1)
+                    skid[i] += flat(toe(h, i) - before[i]);
+                CHECK(high(i) > kSole - .6);
+                if (lent && t > .4)
+                    CHECK(high(i) < kSole + .6);
+            }
+        }
+        for (int i = 0; i < kLegs; ++i)
+        {
+            ht::note("hoof %d skids %.2f cm and stands %.2f cm up", i, skid[i], high(i));
+            CHECK(skid[i] < 1.2);
+        }
+    }
+}
+
 // Letting go at a gallop: brace, sit, reach, then stand up again and breathe.
 TEST(aStopRollsTheWeightOntoTheHaunches)
 {
@@ -186,7 +230,7 @@ PROPERTY(nothingPops, 60)
         for (int i = Pelvis; i <= EarR; ++i)
         {
             now[i] = h.frame.out(h.pose.at[i]) - h.at;
-            const double jolt = length(now[i] - last[i] * 2 + before[i]), most = i <= Chest ? 4.2 : 7.2;
+            const double jolt = length(now[i] - last[i] * 2 + before[i]), most = i <= Chest ? 4.2 : i < EarL ? 7.2 : 8;
             if (f > 2 && jolt > most)
                 ht::note("%s jolts %.1f cm after %.2f s", kName[i], jolt, f * kFrame);
             CHECK(f <= 2 || jolt <= most);

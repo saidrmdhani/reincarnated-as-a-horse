@@ -32,11 +32,11 @@ public:
         if (!started)
             body = m.body;
         started = true;
-        m.footing.weight *= body > .99 || m.body > 0 ? 1 : 0;
         const Pose clip = p;
+        const Carriage carriage = fade(m.carriage, body);
         if (body > .002)
-            carry(p, fade(m.carriage, body));
-        legs.stand(p, clip, rest, m.carriage, m.footing);
+            carry(p, carriage);
+        legs.stand(p, clip, rest, carriage, m.footing);
         hang(p, rest, m);
         mane.step(m.footing.dt, p, rest, m.footing.frame, m.wind, m.clock);
     }

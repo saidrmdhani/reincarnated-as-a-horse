@@ -346,6 +346,28 @@
   ]
  },
  {
+  "id": "ride-borrowed-hooves",
+  "found_by": "DateGroveProbe",
+  "what": "The belly dance stood on the capsule instead of the ground, so between two moves the hooves dropped 2 cm and rose again.",
+  "file": "Source/HorseGame/Features/RideNaqeeb/Legs.h",
+  "find": "g.toe.z += g.load * floor(f, i, g.toe);",
+  "replace": "",
+  "caught_by": [
+   "unit:RideNaqeeb/pose"
+  ]
+ },
+ {
+  "id": "ride-borrowed-skid",
+  "found_by": "Reading the handover after DateGroveProbe failed",
+  "what": "A slice that took over the body skidded planted hooves across the ground to its own pose.",
+  "file": "Source/HorseGame/Features/RideNaqeeb/Legs.h",
+  "find": "lent * (1 - lent);",
+  "replace": "0;",
+  "caught_by": [
+   "unit:RideNaqeeb/pose"
+  ]
+ },
+ {
   "id": "meadow-torn-flower",
   "found_by": "RideFilm ride scene",
   "what": "Hooves pushed the two sides of a flower on the path apart at full strength and drew it as a long streak.",

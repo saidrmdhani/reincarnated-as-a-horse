@@ -377,7 +377,7 @@ void UNaqeebMesh::Carry(AHorseRunner& Horse, float Delta, bool bFalling)
     Footing.stopping = horse::stopping(Speed);
     Footing.air = bFalling;
     Footing.deep += (Deep - Footing.deep) * (1 - FMath::Exp(-7 * Delta));
-    Footing.weight = bBody ? 0 : 1;
+    Footing.lent = bBody;
     Footing.stride = Speed > 30 && !Carriage.braking;
     if (Stride >= 0)
     {
