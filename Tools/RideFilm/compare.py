@@ -53,7 +53,8 @@ def main() -> None:
     for film in range(len(films)):
         chain.append(f"[{film}:v]split={len(clips)}" + "".join(f"[in{film}_{k}]" for k in range(len(clips))))
     for k, (scene, slow) in enumerate(clips):
-        length = min(film[scene][1] - film[scene][0] for film in held)
+        # On its last frame a scene has already sent the horse to the next one.
+        length = min(film[scene][1] - film[scene][0] for film in held) - 2
         first, last = (int(t * 120) for t in SLOW[scene]) if slow else (0, length)
         for film, (title, _) in enumerate(films):
             start = held[film][scene][0]
