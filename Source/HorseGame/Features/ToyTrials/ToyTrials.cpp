@@ -84,13 +84,13 @@ void ATrialShelfObject::BeginPlay()
     const auto Trial = static_cast<toytrials::Shelf>(Number);
     const auto Size = toytrials::extent(Trial);
     Extent = FVector(Size.x, Size.y, Size.z);
-    auto* Body = CastChecked<UBoxComponent>(GetRootComponent());
-    Body->SetBoxExtent(Extent);
+    auto* RootBox = CastChecked<UBoxComponent>(GetRootComponent());
+    RootBox->SetBoxExtent(Extent);
     if (Trial == toytrials::Shelf::Apple || Trial == toytrials::Shelf::Barrel)
     {
         // A round contact patch gives the apple and barrel a rolling interaction.
         // Keep a narrow box for the barrel's ends and weld the sphere to its body.
-        Body->SetBoxExtent(Trial == toytrials::Shelf::Apple ? FVector(1) : FVector(20,20,Extent.Z));
+        RootBox->SetBoxExtent(Trial == toytrials::Shelf::Apple ? FVector(1) : FVector(20,20,Extent.Z));
         auto* Round = NewObject<USphereComponent>(this);
         Round->InitSphereRadius(Trial == toytrials::Shelf::Apple ? 22 : 46);
         Round->SetCollisionProfileName(TEXT("PhysicsActor"));
@@ -98,12 +98,12 @@ void ATrialShelfObject::BeginPlay()
         Round->SetGenerateOverlapEvents(false);
         Round->SetWorldTransform(GetActorTransform());
         Round->RegisterComponent();
-        Round->AttachToComponent(Body, FAttachmentTransformRules(EAttachmentRule::KeepWorld, true));
+        Round->AttachToComponent(RootBox, FAttachmentTransformRules(EAttachmentRule::KeepWorld, true));
     }
     if (Trial == toytrials::Shelf::Trampoline || Trial == toytrials::Shelf::Ramp)
-        Body->SetSimulatePhysics(false);
+        RootBox->SetSimulatePhysics(false);
     else
-        Body->BodyInstance.UpdateMassProperties();
+        RootBox->BodyInstance.UpdateMassProperties();
     if (FApp::CanEverRender())
     {
         TArray<UProceduralMeshComponent*> OldMeshes;
@@ -129,13 +129,13 @@ void ATrialShelfObject::BeginPlay()
 
 void ATrialShelfObject::OnRep_State()
 {
-    auto* Body = CastChecked<UBoxComponent>(GetRootComponent());
+    auto* RootBox = CastChecked<UBoxComponent>(GetRootComponent());
     const bool Free = !Wearer && !bEaten && !bRecovering;
     SetActorHiddenInGame(bEaten);
     SetActorEnableCollision(Free);
     const auto Trial = static_cast<toytrials::Shelf>(Number);
     if (Trial != toytrials::Shelf::Ramp && Trial != toytrials::Shelf::Trampoline)
-        Body->SetSimulatePhysics(Free);
+        RootBox->SetSimulatePhysics(Free);
 }
 
 void ATrialShelfObject::OnRep_Bend()
@@ -161,8 +161,8 @@ bool ATrialShelfObject::FindSafePlacement(FVector& Out) const
 void ATrialShelfObject::BeginRecovery(FVector Near)
 {
     UBreakawayRopeFeature::ReleaseFor(*this);
-    auto* Body = CastChecked<UBoxComponent>(GetRootComponent());
-    Body->SetSimulatePhysics(false);
+    auto* RootBox = CastChecked<UBoxComponent>(GetRootComponent());
+    RootBox->SetSimulatePhysics(false);
     SetActorEnableCollision(false);
     DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
     Wearer = nullptr;
@@ -194,8 +194,8 @@ bool ATrialShelfObject::UseBy(AHorseRunner& Horse)
     {
         Wearer = &Horse;
         bWornActive = true;
-        auto* Body = CastChecked<UBoxComponent>(GetRootComponent());
-        Body->SetSimulatePhysics(false);
+        auto* RootBox = CastChecked<UBoxComponent>(GetRootComponent());
+        RootBox->SetSimulatePhysics(false);
         SetActorEnableCollision(false);
         AttachToComponent(Horse.GetRootComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
         const bool bBarrel = static_cast<toytrials::Shelf>(Number) == toytrials::Shelf::Barrel;
@@ -297,7 +297,7 @@ void ATrialShelfObject::Tick(float DeltaSeconds)
 {
     AActor::Tick(DeltaSeconds);
     if (!HasAuthority()) return;
-    auto* Body = CastChecked<UBoxComponent>(GetRootComponent());
+    auto* RootBox = CastChecked<UBoxComponent>(GetRootComponent());
     const auto Trial = static_cast<toytrials::Shelf>(Number);
     if (bWornActive || Wearer)
     {
@@ -329,7 +329,7 @@ void ATrialShelfObject::Tick(float DeltaSeconds)
         const double Side = Held ? FVector::DotProduct(HolderHorse->GetVelocity() - GetVelocity(), GetActorRightVector()) : 0.;
         BranchAngle = toytrials::branchStep(BranchAngle, Held ? toytrials::branchTarget(Side) : 0., DeltaSeconds);
         if (bWasHeld && !Held)
-            Body->AddImpulse(GetActorRightVector() * FMath::Clamp(BranchAngle * 90., -2200., 2200.));
+            RootBox->AddImpulse(GetActorRightVector() * FMath::Clamp(BranchAngle * 90., -2200., 2200.));
         bWasHeld = Held;
         const int8 NewBend = int8(FMath::RoundToInt(BranchAngle));
         if (NewBend != Bend) { Bend = NewBend; OnRep_Bend(); ForceNetUpdate(); }
@@ -375,10 +375,10 @@ void ATrialShelfObject::Tick(float DeltaSeconds)
     if (At.Z < -200 || At.X < -4800 || At.X > 3200 || FMath::Abs(At.Y) > 4500)
     {
         ResetToy();
-        Body->SetPhysicsLinearVelocity(FVector::ZeroVector);
+        RootBox->SetPhysicsLinearVelocity(FVector::ZeroVector);
         return;
     }
-    const FVector Velocity = Body->GetPhysicsLinearVelocity();
+    const FVector Velocity = RootBox->GetPhysicsLinearVelocity();
     if (Trial == toytrials::Shelf::Bell)
     {
         const double Now = GetWorld()->GetTimeSeconds();
@@ -392,7 +392,7 @@ void ATrialShelfObject::Tick(float DeltaSeconds)
         PreviousVelocity = Velocity;
     }
     if (Velocity.SizeSquared() > 1450. * 1450.)
-        Body->SetPhysicsLinearVelocity(Velocity.GetClampedToMaxSize(1450));
+        RootBox->SetPhysicsLinearVelocity(Velocity.GetClampedToMaxSize(1450));
 }
 
 ATrialBall::ATrialBall()
@@ -411,13 +411,13 @@ void ATrialBall::BeginPlay()
     HomePosition = GetActorLocation();
     // The inherited root owns the welded rigid body and all grip/kick forces.
     // Keep its own shape inside the round contact surface.
-    auto* Body = CastChecked<UBoxComponent>(GetRootComponent());
-    Body->SetBoxExtent(FVector(1));
+    auto* RootBox = CastChecked<UBoxComponent>(GetRootComponent());
+    RootBox->SetBoxExtent(FVector(1));
     // The parent starts simulating in BeginPlay. Reattach after that transition
     // with welding explicitly requested, so the sphere joins the root body.
     RoundContact->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
-    RoundContact->AttachToComponent(Body, FAttachmentTransformRules(EAttachmentRule::KeepWorld, true));
-    Body->BodyInstance.UpdateMassProperties();
+    RoundContact->AttachToComponent(RootBox, FAttachmentTransformRules(EAttachmentRule::KeepWorld, true));
+    RootBox->BodyInstance.UpdateMassProperties();
     if (FApp::CanEverRender())
     {
         TArray<UProceduralMeshComponent*> OldMeshes;
@@ -466,17 +466,17 @@ void ATrialBall::Tick(float DeltaSeconds)
     AActor::Tick(DeltaSeconds);
     if (!HasAuthority())
         return;
-    auto* Body = CastChecked<UBoxComponent>(GetRootComponent());
+    auto* RootBox = CastChecked<UBoxComponent>(GetRootComponent());
     const FVector At = GetActorLocation();
     if (At.Z < -200 || At.X < -4800 || At.X > 3200 || FMath::Abs(At.Y) > 4500)
     {
         ResetToy();
-        Body->SetPhysicsLinearVelocity(FVector::ZeroVector);
+        RootBox->SetPhysicsLinearVelocity(FVector::ZeroVector);
         return;
     }
-    const FVector Velocity = Body->GetPhysicsLinearVelocity();
+    const FVector Velocity = RootBox->GetPhysicsLinearVelocity();
     if (Velocity.SizeSquared() > 1450. * 1450.)
-        Body->SetPhysicsLinearVelocity(Velocity.GetClampedToMaxSize(1450));
+        RootBox->SetPhysicsLinearVelocity(Velocity.GetClampedToMaxSize(1450));
 }
 
 void UToyTrialsFeature::OnWorldBeginPlay(UWorld& World)

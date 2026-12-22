@@ -43,11 +43,11 @@ UpheavalArt::FRequest UpheavalArt::FromCommandLine(const TCHAR* CommandLine)
     return Out;
 }
 
-FColor UpheavalArt::ColourOf(upheaval::Material Material, double Cooling, double Shade)
+FColor UpheavalArt::ColourOf(upheaval::Material SurfaceMaterial, double Cooling, double Shade)
 {
     using upheaval::Material;
     uint32 Hex = 0x6E6A64;
-    switch (Material)
+    switch (SurfaceMaterial)
     {
     case Material::None: Hex = 0x6C9A3E; break;
     case Material::Scarp: Hex = 0x7A746B; break;    // Fresh slate-grey rock, lighter than basalt.
@@ -65,7 +65,7 @@ FColor UpheavalArt::ColourOf(upheaval::Material Material, double Cooling, double
     case Material::Sinter: Hex = 0xD8CDA6; break;
     }
     double R = double((Hex >> 16) & 255), G = double((Hex >> 8) & 255), B = double(Hex & 255);
-    if (Material == Material::Crust || Material == Material::LavaDome)
+    if (SurfaceMaterial == Material::Crust || SurfaceMaterial == Material::LavaDome)
     {
         // Glowing orange, then a dark red crust, then basalt.
         const double Hot = FMath::Clamp((Cooling - 0.55) / 0.45, 0.0, 1.0), Warm = FMath::Clamp(Cooling / 0.55, 0.0, 1.0);
