@@ -19,14 +19,14 @@
 namespace
 {
 constexpr int32 BirdCount = 32, HareCount = 5, ButterflyCount = 18;
-constexpr double Cell = 2400, Reach = 4600, Forget = 5600; // cm around the view that is lived in
+constexpr double Cell = 2400, MeadowReach = 4600, MeadowForget = 5600; // cm around the view that is lived in
 // Which meshes each kind is made of, as a range of meadow::Mesh, and how many creatures there can be.
 constexpr int32 FirstMesh[] = {meadow::BirdBody, meadow::HareRump, meadow::FlyBody, meadow::MeshCount};
 constexpr int32 Most[] = {BirdCount, HareCount, ButterflyCount};
-const FTransform Hidden(FQuat::Identity, FVector(0, 0, -100000), FVector(0.001));
+const FTransform MeadowHidden(FQuat::Identity, FVector(0, 0, -100000), FVector(0.001));
 
-FVector From(meadow::Vec V) { return {V.x, V.y, V.z}; }
-meadow::Vec To(const FVector& V) { return {V.X, V.Y, V.Z}; }
+FVector MeadowFrom(meadow::Vec V) { return {V.x, V.y, V.z}; }
+meadow::Vec MeadowTo(const FVector& V) { return {V.X, V.Y, V.Z}; }
 } // namespace
 
 struct UMeadowLife::FLand final : meadow::Land
@@ -38,12 +38,12 @@ struct UMeadowLife::FLand final : meadow::Land
     {
         FHitResult Hit;
         const FCollisionQueryParams Params(SCENE_QUERY_STAT(MeadowLifeStand), true);
-        const FVector Top = From(Above);
+        const FVector Top = MeadowFrom(Above);
         if (!World.LineTraceSingleByChannel(Hit, Top, Top - FVector(0, 0, 2000), ECC_Visibility, Params) || Cast<APawn>(Hit.GetActor()) ||
             Hit.ImpactNormal.Z < .7f || Weather::SurfaceAt(&World, Hit.ImpactPoint) == Weather::ESurface::Water)
             return false;
-        At = To(Hit.ImpactPoint);
-        Normal = To(Hit.ImpactNormal);
+        At = MeadowTo(Hit.ImpactPoint);
+        Normal = MeadowTo(Hit.ImpactNormal);
         return true;
     }
 
@@ -56,7 +56,7 @@ struct UMeadowLife::FLand final : meadow::Land
         FHitResult Hit;
         const FCollisionQueryParams Params(SCENE_QUERY_STAT(MeadowLifeClear), false);
         const FVector Lift(0, 0, 30);
-        return !World.SweepSingleByChannel(Hit, From(Start) + Lift, From(Ground) + Lift, FQuat::Identity, ECC_Pawn,
+        return !World.SweepSingleByChannel(Hit, MeadowFrom(Start) + Lift, MeadowFrom(Ground) + Lift, FQuat::Identity, ECC_Pawn,
                                            FCollisionShape::MakeSphere(13), Params) ||
                Hit.bStartPenetrating || Hit.ImpactNormal.Z > .7f;
     }
@@ -66,7 +66,7 @@ struct UMeadowLife::FLand final : meadow::Land
     {
         FHitResult Hit;
         const FCollisionQueryParams Params(SCENE_QUERY_STAT(MeadowLifeOpen), true);
-        return !World.LineTraceSingleByChannel(Hit, From(At) + FVector(0, 0, 220), From(At) + FVector(0, 0, 8), ECC_Camera, Params) ||
+        return !World.LineTraceSingleByChannel(Hit, MeadowFrom(At) + FVector(0, 0, 220), MeadowFrom(At) + FVector(0, 0, 8), ECC_Camera, Params) ||
                Cast<APawn>(Hit.GetActor());
     }
 };
@@ -78,7 +78,7 @@ struct UMeadowLife::FAir
     TArray<meadow::Horse, TInlineAllocator<4>> Horses;
     TArray<float, TInlineAllocator<4>> Still; // seconds each has stood
 
-    meadow::Vec Wind(const meadow::Vec& At) const { return To(bWeather ? Weather::WindAt(Now, From(At)) : FVector(40, 90, 0)); }
+    meadow::Vec Wind(const meadow::Vec& At) const { return MeadowTo(bWeather ? Weather::WindAt(Now, MeadowFrom(At)) : FVector(40, 90, 0)); }
     // With what a horse drags past.
     meadow::Vec Moving(const meadow::Vec& At) const
     {
@@ -160,7 +160,7 @@ UInstancedStaticMeshComponent* UMeadowLife::AddPool(UStaticMesh* Mesh, int32 Siz
     Pool->SetCullDistances(Far * .8f, Far);
     Pool->RegisterComponent();
     TArray<FTransform> Start;
-    Start.Init(Hidden, Size);
+    Start.Init(MeadowHidden, Size);
     Pool->AddInstances(Start, false, true);
     Pools.Add(Pool);
     return Pool;
@@ -174,7 +174,7 @@ void UMeadowLife::Setup(const UMeadowLifeFeature& Feature)
         {
             const int32 Size = Most[Kind] * meadow::uses(Mesh);
             AddPool(Feature.Parts[Mesh], Size, Kind != Flutterers && Mesh != meadow::BirdLeg, Kind == Songbirds ? 7500 : Kind == Hare ? 9000 : 3200);
-            Shown[Mesh].Init(Hidden, Size);
+            Shown[Mesh].Init(MeadowHidden, Size);
         }
         for (int32 I = Most[Kind]; I-- > 0;)
             Free[Kind].Add(I);
@@ -212,7 +212,7 @@ void UMeadowLife::Show(const PartsType& Pose, int32 Slot)
         const int32 Uses = meadow::uses(Part.mesh), I = Slot * Uses + (Part.mesh == Last ? 1 : 0);
         Last = Part.mesh;
         const lowpoly::Quat Q = Part.turn;
-        Shown[Part.mesh][I] = FTransform(FQuat(Q.x, Q.y, Q.z, Q.w), From(Part.at), From(Part.scale));
+        Shown[Part.mesh][I] = FTransform(FQuat(Q.x, Q.y, Q.z, Q.w), MeadowFrom(Part.at), MeadowFrom(Part.scale));
         bDirty[Part.mesh] = true;
     }
 }
@@ -223,7 +223,7 @@ void UMeadowLife::Hide(EKind Kind, int32 Slot)
         for (int32 I = 0, Uses = meadow::uses(Mesh); I < Uses; ++I)
             if (Shown[Mesh][Slot * Uses + I].GetTranslation().Z > -90000)
             {
-                Shown[Mesh][Slot * Uses + I] = Hidden;
+                Shown[Mesh][Slot * Uses + I] = MeadowHidden;
                 bDirty[Mesh] = true;
             }
 }
@@ -240,20 +240,20 @@ bool UMeadowLife::FindRail(const meadow::Vec& Ground, uint32 Hash, meadow::Rail&
         if (!World->LineTraceSingleByChannel(Hit, Above, Above - FVector(0, 0, Deep), ECC_Visibility, Params) || Hit.bStartPenetrating ||
             Cast<APawn>(Hit.GetActor()))
             return false;
-        Out = To(Hit.ImpactPoint);
+        Out = MeadowTo(Hit.ImpactPoint);
         return true;
     };
     for (int32 I = 0; I < 10; ++I)
     {
         // The upper of two rails is looked for first.
         const Vec Way = toward(36 * I + 360 * part(Hash, 20));
-        const FVector Start = ::From(Ground) + FVector(0, 0, I % 2 ? 48 : 92);
+        const FVector Start = ::MeadowFrom(Ground) + FVector(0, 0, I % 2 ? 48 : 92);
         FHitResult Hit;
-        if (!World->LineTraceSingleByChannel(Hit, Start, Start + ::From(Way) * 900, ECC_Visibility, Params) || Hit.bStartPenetrating ||
+        if (!World->LineTraceSingleByChannel(Hit, Start, Start + ::MeadowFrom(Way) * 900, ECC_Visibility, Params) || Hit.bStartPenetrating ||
             FMath::Abs(Hit.ImpactNormal.Z) > .8f || Cast<APawn>(Hit.GetActor()))
             continue;
         const Vec Across = unit({-Hit.ImpactNormal.X, -Hit.ImpactNormal.Y, 0}), Run{-Across.y, Across.x, 0};
-        const Vec Face = To(Hit.ImpactPoint) + Across * 4.5;
+        const Vec Face = MeadowTo(Hit.ImpactPoint) + Across * 4.5;
         Vec Middle, Past;
         if (!Top(Face, Face.z + 70, 76, Middle) || !Top(Face + Across * 34, Middle.z + 5, 400, Past) || Middle.z - Past.z < 30 ||
             Middle.z - Past.z > 190)
@@ -295,7 +295,7 @@ bool UMeadowLife::FindSpot(const FGroup& Group, int64 Epoch, meadow::Vec& Out, m
         meadow::Vec At, Normal;
         if (!meadow::settle(Land, meadow::site(Group.Hash, Epoch, Try, Group.Middle, Cell * .47) + meadow::kUp * 900, At, Normal) || Normal.z < .82)
             continue;
-        const auto Surface = Weather::SurfaceAt(GetWorld(), From(At));
+        const auto Surface = Weather::SurfaceAt(GetWorld(), MeadowFrom(At));
         if (Surface != Weather::ESurface::Grass && (Surface != Weather::ESurface::Trail || Group.Kind == Flutterers))
             continue;
         if (bPerch && FindRail(At, meadow::mix(Now + Try), Rail))
@@ -376,11 +376,11 @@ void UMeadowLife::AddGroup(EKind Kind, FIntPoint At, uint32 Hash, const FVector&
 
 void UMeadowLife::Settle(const FVector& View)
 {
-    // Forget the patches left behind, once their creatures are out of sight too.
+    // MeadowForget the patches left behind, once their creatures are out of sight too.
     for (int32 G = Groups.Num(); G-- > 0;)
     {
         FGroup& Group = Groups[G];
-        const auto Away = [&](const meadow::Vec& At) { return FVector::Dist2D(From(At), View) > Forget; };
+        const auto Away = [&](const meadow::Vec& At) { return FVector::Dist2D(MeadowFrom(At), View) > MeadowForget; };
         bool bGone = Away(Group.Middle);
         for (const int32 Slot : Group.Members)
             bGone &= Group.Kind == Songbirds ? Flock[Slot].mood == meadow::Bird::Hidden || Away(Flock[Slot].at)
@@ -399,15 +399,15 @@ void UMeadowLife::Settle(const FVector& View)
             Cells.Remove(Left);
     }
     for (auto It = Cells.CreateIterator(); It; ++It)
-        if (FVector::Dist2D(FVector((It->X + .5) * Cell, (It->Y + .5) * Cell, 0), View) > Forget &&
+        if (FVector::Dist2D(FVector((It->X + .5) * Cell, (It->Y + .5) * Cell, 0), View) > MeadowForget &&
             !Groups.ContainsByPredicate([&](const FGroup& Other) { return Other.Cell == *It; }))
             It.RemoveCurrent();
 
     // The nearest patch that isn't known yet, one a frame.
-    const int32 Span = FMath::CeilToInt(Reach / Cell);
+    const int32 Span = FMath::CeilToInt(MeadowReach / Cell);
     const FIntPoint Home(FMath::FloorToInt(View.X / Cell), FMath::FloorToInt(View.Y / Cell));
     FIntPoint Best = Home;
-    double Nearest = Reach;
+    double Nearest = MeadowReach;
     for (int32 Y = -Span; Y <= Span; ++Y)
         for (int32 X = -Span; X <= Span; ++X)
         {
@@ -416,7 +416,7 @@ void UMeadowLife::Settle(const FVector& View)
             if (Far < Nearest && !Cells.Contains(At))
                 Nearest = Far, Best = At;
         }
-    if (Nearest >= Reach)
+    if (Nearest >= MeadowReach)
         return;
     Cells.Add(Best);
     const uint32 Hash = meadow::mix(uint32(Best.X) * 73856093u ^ uint32(Best.Y) * 19349663u ^ 0x5bd1e995u);
@@ -446,13 +446,13 @@ void UMeadowLife::Flush(FGroup& Group, const meadow::Horse& Horse, const meadow:
         Vec At, Normal;
         if (!Land.stand(Try + kUp * 700, At, Normal) || Normal.z < .8)
             continue;
-        const auto Surface = Weather::SurfaceAt(World, From(At));
+        const auto Surface = Weather::SurfaceAt(World, MeadowFrom(At));
         if (Surface != Weather::ESurface::Grass && Surface != Weather::ESurface::Trail)
             continue;
         double Score = refuge(Source, At, Horse) + .3 * part(Hash, 2);
         FHitResult Hit;
         const FCollisionQueryParams Params(SCENE_QUERY_STAT(MeadowLifeCrown), true);
-        const bool bTree = World->LineTraceSingleByChannel(Hit, From(At) + FVector(0, 0, 160), From(At) + FVector(0, 0, 1700), ECC_Camera, Params) &&
+        const bool bTree = World->LineTraceSingleByChannel(Hit, MeadowFrom(At) + FVector(0, 0, 160), MeadowFrom(At) + FVector(0, 0, 1700), ECC_Camera, Params) &&
                            Hit.Distance > 40 && !Cast<APawn>(Hit.GetActor());
         // Small birds make for a tree when there is one. A hare wants open ground.
         Score += bTree ? (bBirds ? .5 : -.4) : 0;
@@ -460,7 +460,7 @@ void UMeadowLife::Flush(FGroup& Group, const meadow::Horse& Horse, const meadow:
         {
             Best = Score, Goal = At, bCrown = bTree && bBirds;
             if (bTree)
-                Crown = To(Hit.ImpactPoint) + kUp * 90;
+                Crown = MeadowTo(Hit.ImpactPoint) + kUp * 90;
         }
     }
     if (Best < -1e8)
@@ -489,13 +489,13 @@ void UMeadowLife::Flush(FGroup& Group, const meadow::Horse& Horse, const meadow:
         One.leave(bCrown ? Crown + toward(50. * I) * 40 : Place(Group, I, Goal, None), bCrown, Far < 1 ? 0 : .04 + Far / 1100 + .12 * One.dice.roll());
     }
     if (Left && Flutters.Num())
-        UGameplayStatics::PlaySoundAtLocation(World, Flutters[Random.RandHelper(Flutters.Num())], From(Source) + FVector(0, 0, 40),
+        UGameplayStatics::PlaySoundAtLocation(World, Flutters[Random.RandHelper(Flutters.Num())], MeadowFrom(Source) + FVector(0, 0, 40),
                                               FMath::Clamp(.35f + .1f * Left, 0.f, .85f), Random.FRandRange(.93f, 1.08f), 0, Hearing);
     // Naqeeb hears them go.
     if (Left)
         for (TActorIterator<AHorseRunner> It(World); It; ++It)
             if (auto* Mesh = It->FindComponentByClass<UNaqeebMesh>())
-                Mesh->Notice(From(Source) + FVector(0, 0, 120), 1 - FMath::Clamp(FVector::Dist(It->GetActorLocation(), From(Source)) / 1800, 0., 1.));
+                Mesh->Notice(MeadowFrom(Source) + FVector(0, 0, 120), 1 - FMath::Clamp(FVector::Dist(It->GetActorLocation(), MeadowFrom(Source)) / 1800, 0., 1.));
 }
 
 void UMeadowLife::Planted(const UHorseWeathering::FPlant& Plant)
@@ -503,7 +503,7 @@ void UMeadowLife::Planted(const UHorseWeathering::FPlant& Plant)
     if (!Plant.bHeavy)
         return;
     // Half a tonne coming down is felt a long way off.
-    const meadow::Horse Horse{To(Plant.Hoof), Plant.Horse.IsValid() ? To(Plant.Horse->GetVelocity()) : meadow::Vec{}};
+    const meadow::Horse Horse{MeadowTo(Plant.Hoof), Plant.Horse.IsValid() ? MeadowTo(Plant.Horse->GetVelocity()) : meadow::Vec{}};
     for (FGroup& Group : Groups)
         if (Group.Kind == Songbirds && Group.bSpot)
             for (const int32 Slot : Group.Members)
@@ -636,9 +636,9 @@ void UMeadowLife::Think(FGroup& Group, const FAir& Air, double Shared, float Dt)
                     FHitResult Hit;
                     const FCollisionQueryParams Params(SCENE_QUERY_STAT(MeadowLifeFlower), true);
                     One.normal = Normal;
-                    if (World->LineTraceSingleByChannel(Hit, From(Ground) + FVector(0, 0, 90), From(Ground), ECC_Camera, Params) &&
+                    if (World->LineTraceSingleByChannel(Hit, MeadowFrom(Ground) + FVector(0, 0, 90), MeadowFrom(Ground), ECC_Camera, Params) &&
                         !Cast<APawn>(Hit.GetActor()))
-                        Ground = To(Hit.ImpactPoint), One.normal = unit(To(Hit.ImpactNormal) + kUp);
+                        Ground = MeadowTo(Hit.ImpactPoint), One.normal = unit(MeadowTo(Hit.ImpactNormal) + kUp);
                     One.fly(Ground);
                 }
             }
@@ -664,7 +664,7 @@ TArray<UMeadowLife::FSeen> UMeadowLife::Seen(int32 Kind) const
 
 FVector UMeadowLife::Where(int32 Kind, int32 Slot) const
 {
-    return From(Kind == Hare ? Warren[Slot].at : Kind == Flutterers ? Wings[Slot].at : Flock[Slot].at);
+    return MeadowFrom(Kind == Hare ? Warren[Slot].at : Kind == Flutterers ? Wings[Slot].at : Flock[Slot].at);
 }
 
 void UMeadowLife::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* Tick)
@@ -695,7 +695,7 @@ void UMeadowLife::TickComponent(float DeltaTime, ELevelTick TickType, FActorComp
         Still.For = bStill ? Still.For + Dt : 0;
         if (!bStill)
             Still.At = At;
-        Air.Horses.Add({To(At), To(Velocity)});
+        Air.Horses.Add({MeadowTo(At), MeadowTo(Velocity)});
         Air.Still.Add(Still.For);
     }
     for (auto It = Resting.CreateIterator(); It; ++It)

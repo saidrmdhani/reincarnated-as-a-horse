@@ -21,7 +21,7 @@ namespace
 {
 constexpr float BoomHeight = 38;
 
-lowpoly::Vec Plain(const FVector& V) { return {V.X, V.Y, V.Z}; }
+lowpoly::Vec RidePlain(const FVector& V) { return {V.X, V.Y, V.Z}; }
 
 // Which part of the body another slice is posing.
 enum class EPart : uint8 { Trunk, Leg, Head, Other };
@@ -305,9 +305,9 @@ ride::Ground UNaqeebMesh::FindGround(const AHorseRunner& Horse, const lowpoly::V
     const bool bFooting = bHit && !Hit.bStartPenetrating && Hit.ImpactNormal.Z > .55 && !Cast<APawn>(Hit.GetActor()) &&
                           FMath::Abs(Hit.ImpactPoint.Z - Expected) < Reach;
     if (bFooting)
-        return {Plain(Hit.ImpactPoint), Plain(Hit.ImpactNormal), true};
+        return {RidePlain(Hit.ImpactPoint), RidePlain(Hit.ImpactNormal), true};
     const FVector Normal = (FVector::UpVector - Ahead * Slope + Right * Tilt).GetSafeNormal();
-    return {Plain(At), Plain(Normal), true};
+    return {RidePlain(At), RidePlain(Normal), true};
 }
 
 void UNaqeebMesh::Notice(const FVector& At, float Strength)
@@ -329,7 +329,7 @@ void UNaqeebMesh::Carry(AHorseRunner& Horse, float Delta, bool bFalling)
 
     ride::Ride Feels;
     Feels.dt = Delta;
-    Feels.velocity = Plain(Velocity);
+    Feels.velocity = RidePlain(Velocity);
     Feels.yaw = Ahead.Rotation().Yaw;
     Feels.air = bFalling;
     Feels.relayed = !Horse.IsLocallyControlled();
@@ -364,15 +364,15 @@ void UNaqeebMesh::Carry(AHorseRunner& Horse, float Delta, bool bFalling)
     Carriage = Body.step(Feels);
 
     Moment.carriage = Carriage;
-    Moment.wind = Plain(Wind);
+    Moment.wind = RidePlain(Wind);
     Moment.clock = Feels.clock;
     Moment.lift = Lift + Cue;
     Moment.swing = Swing.Value;
     Moment.body = bBody ? 0 : 1;
     ride::Footing& Footing = Moment.footing;
     Footing.dt = Delta;
-    Footing.frame = {Plain(Place.GetLocation()), {Place.GetRotation().X, Place.GetRotation().Y, Place.GetRotation().Z, Place.GetRotation().W}, Plain(Place.GetScale3D())};
-    Footing.velocity = Plain(Velocity);
+    Footing.frame = {RidePlain(Place.GetLocation()), {Place.GetRotation().X, Place.GetRotation().Y, Place.GetRotation().Z, Place.GetRotation().W}, RidePlain(Place.GetScale3D())};
+    Footing.velocity = RidePlain(Velocity);
     Footing.yawRate = Carriage.yawRate;
     Footing.stopping = horse::stopping(Speed);
     Footing.air = bFalling;

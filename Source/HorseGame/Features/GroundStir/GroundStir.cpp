@@ -23,7 +23,7 @@ constexpr double Reach = 2600, Forget = 3300; // cm around the view that is scat
 constexpr int32 CellsPerFrame = 2;
 constexpr float PrintLength = 13;  // cm, the Hoofprint mesh at full scale
 constexpr float FurrowLife = 45;
-const FTransform Hidden(FQuat::Identity, FVector(0, 0, -100000), FVector(0.001));
+const FTransform StirHidden(FQuat::Identity, FVector(0, 0, -100000), FVector(0.001));
 
 FVector From(stir::Vec V) { return {V.x, V.y, V.z}; }
 stir::Vec To(const FVector& V) { return {V.X, V.Y, V.Z}; }
@@ -90,7 +90,7 @@ UInstancedStaticMeshComponent* UGroundStir::AddPool(UStaticMesh* Mesh, int32 Siz
     Pool->SetCullDistances(Far * .75f, Far);
     Pool->RegisterComponent();
     TArray<FTransform> Start;
-    Start.Init(Hidden, Size);
+    Start.Init(StirHidden, Size);
     Pool->AddInstances(Start, false, true);
     Pools.Add(Pool);
     return Pool;
@@ -101,13 +101,13 @@ void UGroundStir::Setup(const UGroundStirFeature& Feature)
     for (int32 K = 0; K < KindCount; ++K)
     {
         AddPool(Feature.Pieces[K], PoolSize[K], 2, 3200);
-        Shown[K].Init(Hidden, PoolSize[K]);
+        Shown[K].Init(StirHidden, PoolSize[K]);
         if (K != int32(Kind::Clod))
             for (int32 I = PoolSize[K]; I-- > 0;)
                 Free[K].Add(I);
     }
     AddPool(Feature.Billow, BillowCount, 2, 9000);
-    Shown[DustPool].Init(Hidden, BillowCount);
+    Shown[DustPool].Init(StirHidden, BillowCount);
     AddPool(Feature.Furrow, FurrowCount, 3, 4500);
     Clods.SetNum(PoolSize[int32(Kind::Clod)]);
     for (int32 I = 0; I < Clods.Num(); ++I)
@@ -176,7 +176,7 @@ void UGroundStir::Scatter(const FVector& View)
         for (FThing& Thing : It.Value().Things)
         {
             const int32 K = int32(Thing.Piece.kind);
-            Shown[K][Thing.Slot] = Hidden;
+            Shown[K][Thing.Slot] = StirHidden;
             bDirty[K] = true;
             Free[K].Add(Thing.Slot);
         }
@@ -209,7 +209,7 @@ void UGroundStir::Show(const FThing& Thing)
     const int32 K = int32(Thing.Piece.kind);
     const lowpoly::Quat Q = Thing.Piece.turn;
     Shown[K][Thing.Slot] = Thing.Shrink <= .01f
-                               ? Hidden
+                               ? StirHidden
                                : FTransform(FQuat(Q.x, Q.y, Q.z, Q.w), From(Thing.Piece.at), FVector(Thing.Piece.size * Thing.Shrink));
     bDirty[K] = true;
 }
@@ -412,7 +412,7 @@ void UGroundStir::Blow(const FAir& Air, float Dt)
             if (Billow.life > 0)
             {
                 Billow.life = 0;
-                Place = Hidden;
+                Place = StirHidden;
                 bDirty[DustPool] = true;
             }
             continue;

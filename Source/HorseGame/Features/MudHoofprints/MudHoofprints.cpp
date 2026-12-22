@@ -22,7 +22,7 @@ bool Inside(const FVector& P)
 {
     return mud::inside(P.X, P.Y);
 }
-void Paint(UStaticMeshComponent& Part, UObject* Owner, FLinearColor Colour)
+void PaintMud(UStaticMeshComponent& Part, UObject* Owner, FLinearColor Colour)
 {
     if (auto* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
         if (auto* Mat = UMaterialInstanceDynamic::Create(Base, Owner))
@@ -51,7 +51,7 @@ void UMudCoat::BeginPlay()
     Mark->SetRelativeLocation(FVector(0, 45, -20));
     Mark->SetRelativeScale3D(FVector(.54, .12, .34));
     Mark->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    Paint(*Mark, Horse, FLinearColor(.16f,.09f,.04f));
+    PaintMud(*Mark, Horse, FLinearColor(.16f,.09f,.04f));
     Mark->RegisterComponent();
     OnRep_Stained();
 }
@@ -116,13 +116,13 @@ void AMudPatch::BeginPlay()
     PrintMeshes->SetupAttachment(GetRootComponent());
     PrintMeshes->SetStaticMesh(Sphere);
     PrintMeshes->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    Paint(*PrintMeshes, this, FLinearColor(.12f,.065f,.025f));
+    PaintMud(*PrintMeshes, this, FLinearColor(.12f,.065f,.025f));
     PrintMeshes->RegisterComponent();
     SplashMeshes = NewObject<UInstancedStaticMeshComponent>(this);
     SplashMeshes->SetupAttachment(GetRootComponent());
     SplashMeshes->SetStaticMesh(Sphere);
     SplashMeshes->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    Paint(*SplashMeshes, this, FLinearColor(.23f,.14f,.07f));
+    PaintMud(*SplashMeshes, this, FLinearColor(.23f,.14f,.07f));
     SplashMeshes->RegisterComponent();
     OnRep_Prints();
 }
