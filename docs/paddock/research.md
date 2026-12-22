@@ -19,4 +19,4 @@ The pitch also described developers gathering around a funny discovery, retryabl
 
 Three approaches were considered. A campaign first would give the group a clear destination but obscure why they kept playing. A whole planet first would offer scale but put friends too far apart to see the same joke. **A small shared field first** lets us observe the body, audience and recovery in one camera view. Keep the planet work as a separate expansion track and revisit the campaign when the group wants another evening.
 
-[First playable](first-playable.md) · [Observation sheet](playtest.md) · [Longer-term proposal](adventure.md)
+[First playable](first-playable.md) · [Longer-term proposal](adventure.md)

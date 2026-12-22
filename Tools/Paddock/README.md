@@ -54,16 +54,6 @@ prompts show the saved bindings. Riding and controller bindings are not yet
 remappable here. N remains reserved for calling, which also prevents a recovery
 binding from triggering the general neigh outside the Paddock.
 
-## Friday night
-
-Use the [playtest sheet](../../docs/paddock/playtest.md) with four friends who
-agree to observation. Start `python3 Tools/Paddock/friday.py` in a separate
-terminal. Tell the group only “The field is yours. Stop whenever you like.”
-The recorder accepts one observation per line, such as `silent A waited for B`.
-Mark prompted activities separately and stop if anyone is trapped. Notes stay
-in build/friday. Record unprompted requests separately from actual returns the
-next day. Review for identifying details before reporting the decision.
-
 ## Verification
 
 [Field and network runner](../PaddockField/README.md) · [Expressions](../PaddockExpression/README.md) ·

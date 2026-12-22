@@ -1,6 +1,6 @@
 # The appeal at the Sleeping Mare
 
-**A possible adventure for two to four friends.** Try this only after [free play](playtest.md) has earned a repeat visit. The central joke is that the players have human intelligence, horse bodies and no hands. The better they get at using those bodies, the more absurd the requests can become.
+**A possible adventure for two to four friends.** Try this only after free play has earned a repeat visit. The central joke is that the players have human intelligence, horse bodies and no hands. The better they get at using those bodies, the more absurd the requests can become.
 
 ## The first optional fifteen minutes
 

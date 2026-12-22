@@ -141,7 +141,7 @@ This is a new slice under `Source/HorseGame/Features/OnlinePlay/`, attached thro
 | EOS on real networks (manual; needs `.env.eos`) | Two or three homes, `AllowRelays` then `ForceRelays`. Record round-trip time, a late joiner, the host leaving, and a wrong code. |
 | Clean failure | With no `.env.eos`, Host and Join by code show `ONLINE PLAY NOT SET UP`, and joining by IP still works. |
 
-CI can't log in to EOS without secrets. The automated tests cover the IP fallback and the logic. The EOS path gets a manual checklist in `docs/paddock/playtest.md`.
+CI can't log in to EOS without secrets. The automated tests cover the IP fallback and the logic. Check the EOS path by hand with the two EOS rows in the table above.
 
 ## Phase 5: Docs
 

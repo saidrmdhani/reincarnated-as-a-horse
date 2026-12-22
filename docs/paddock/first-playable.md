@@ -6,7 +6,7 @@ A horse leans over the side of a cart to shout instructions. Opening its mouth r
 
 Every beat of that scene should be possible separately. Nothing should check whether the players performed it in the right order.
 
-[Implementation order](../backlog.md) · [Playtest sheet](playtest.md) · [Experiments after the cart](playground.md) · [Research](research.md) · [Possible campaign](adventure.md)
+[Implementation order](../backlog.md) · [Experiments after the cart](playground.md) · [Research](research.md) · [Possible campaign](adventure.md)
 
 ## The bet
 
@@ -94,4 +94,4 @@ At the planning baseline, [Pasture](../../Source/HorseGame/Pasture.cpp) supplies
 
 ## Stop line
 
-0.0.1 ends at the [objective-free four-friend test](playtest.md). Leave George, ropes, inventory, economy, XP, skill trees, mission infrastructure, story, large terrain generation and mandatory voice chat out. Do not spend the next week making a bigger field if people did not want to play on the little one.
+0.0.1 ends when four players can share the field at 80 FPS. Leave George, ropes, inventory, economy, XP, skill trees, mission infrastructure, story, large terrain generation and mandatory voice chat out. Do not spend the next week making a bigger field if people did not want to play on the little one.

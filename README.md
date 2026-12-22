@@ -4,7 +4,7 @@ An early Unreal Engine 5.9 game project featuring Naqeeb, a bay warmblood. The m
 
 ## Build with friends
 
-Our next experiment is [Four Idiots and a Cart](docs/paddock/first-playable.md). Four horses share a hill, one cart, five bales and a seesaw. There is nothing to win. See the [ordered GitHub issues](docs/backlog.md), [playtest sheet](docs/paddock/playtest.md) and [planet art inventory](docs/planet-inventory.md). These describe planned work. The [standalone planet and opt-in globe](Tools/Planet/README.md), [Pine Valley](Tools/PineValley/README.md) and multiplayer arena can already be tried.
+Our next experiment is [Four Idiots and a Cart](docs/paddock/first-playable.md). Four horses share a hill, one cart, five bales and a seesaw. There is nothing to win. See the [ordered GitHub issues](docs/backlog.md) and [planet art inventory](docs/planet-inventory.md). These describe planned work. The [standalone planet and opt-in globe](Tools/Planet/README.md), [Pine Valley](Tools/PineValley/README.md) and multiplayer arena can already be tried.
 
 Start with [the daily workflow](docs/contributing.md). Read [why we play](docs/vision.md), see [what we want to try next](docs/roadmap.md), or pick a [world object, biome or mechanic](docs/world-slices.md) to build with your agent.
 

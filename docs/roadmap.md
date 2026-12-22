@@ -2,7 +2,7 @@
 
 **The next playable is [Four Idiots and a Cart](paddock/first-playable.md).** Give four friends human intelligence, horse bodies, one cart, a hill, five bales and a seesaw. If we removed every quest and reward, would they still choose to spend Friday evening here?
 
-[Ordered issues and dependencies](backlog.md) · [First playable issues](https://github.com/fbal98/reincarnated-as-a-horse/issues?q=is%3Aissue%20label%3A%2201%20-%20First%20playable%22%20sort%3Acreated-asc) · [Playtest record](paddock/playtest.md) · [Why start with the toy](paddock/research.md)
+[Ordered issues and dependencies](backlog.md) · [First playable issues](https://github.com/fbal98/reincarnated-as-a-horse/issues?q=is%3Aissue%20label%3A%2201%20-%20First%20playable%22%20sort%3Acreated-asc) · [Why start with the toy](paddock/research.md)
 
 The [feature checklist](feature-checklist.md) tracks the requested game-development terms and the evidence still needed. Prioritize game feel, movement, physics, animation, camera, emergent play and multiplayer reliability; use rendering techniques when they serve the game.
 
@@ -16,9 +16,9 @@ The arena already supports Naqeeb's gaits and jump. [Pine Valley](../Tools/PineV
 | 01.03–01.05 | Look at a friend, talk and discover what opening a full mouth costs. | If no one can tell why the bale dropped, improve anticipation before adding more controls. |
 | 01.06–01.09 | Stack, kick, fall, tow, get free and try again. | If someone else can keep you stuck, fix release and recovery first. |
 | 01.10–01.12 | Load, pull, launch and overturn. Reset without leaving. | If players reset after every spill, give them more ways to rescue the mess. |
-| 01.13–01.14 | Verify four-player performance, then let friends play without assignments. | If they need a mission to stay, improve or cut a toy and run another session. |
+| 01.13 | Verify four-player performance. | If the pile-up is unreadable or slow, fix that before adding more toys. |
 
-Keep the 80 FPS floor. The last test needs real friends. A clean probe does not count as a laugh or an invitation to play again.
+Keep the 80 FPS floor. A clean probe does not count as a laugh or an invitation to play again.
 
 ## After the first playable
 

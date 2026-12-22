@@ -76,20 +76,20 @@ Run `python3 Tools/check-feature-checklist.py` after editing this inventory to c
 | P0 | Systemic design | P | Shared grip, force and consent rules; wider coverage unassessed. [Evidence](../Source/HorseGame/Features/PaddockToys/PaddockToys.cpp) |
 | P0 | Affordance | P | Handles, tow loop and board ends exist; unaided recognition untested. [Evidence](../Tools/PaddockToys/README.md) |
 | P0 | Signifiers | P | Bale counts and differentiated handles exist; interpretation untested. [Evidence](../Tools/PaddockToys/README.md) |
-| P0 | Intrinsic vs extrinsic motivation | ? | No recorded human motivation or engagement comparison. [Evidence](../docs/paddock/playtest.md) |
+| P0 | Intrinsic vs extrinsic motivation | ? | No recorded human motivation or engagement comparison. |
 | P0 | Player agency | P | Release, self-rescue and reset voting exist; broader experience untested. [Evidence](../Source/HorseGame/Features/PaddockMouth/PaddockMouth.cpp) |
 | P0 | Player expression | I | Cosmetic looks, gaze, calls and poses support expression. [Evidence](../Source/HorseGame/Features/HorseStyles/HorseLookComponent.cpp) |
 | P0 | Sandbox / toybox | P | Rearrangeable cart, bales and plank; real-player enjoyment unverified. [Evidence](../Tools/PaddockToys/README.md) |
 | P0 | Teach by doing | P | Manipulable toys and optional guide exist; independent learning unobserved. [Evidence](../Tools/Paddock/README.md) |
 | P0 | Social presence | P | Replicated calls and poses exist; real social experience unverified. [Evidence](../Source/HorseGame/Features/PaddockExpression/PaddockExpression.cpp) |
-| P1 | Flow | ? | No sustained unprompted session evidence. [Evidence](../docs/paddock/playtest.md) |
-| P1 | Mastery curve | ? | No learning or longitudinal skill data. [Evidence](../docs/paddock/playtest.md) |
+| P1 | Flow | ? | No sustained unprompted session evidence. |
+| P1 | Mastery curve | ? | No learning or longitudinal skill data. |
 | P1 | Risk vs reward | P | Load and forces create outcomes; perceived stakes and reward unmeasured. [Evidence](../Source/HorseGame/Features/PaddockToys/PaddockToys.cpp) |
 | P1 | Meaningful choice | P | Release, recovery and veto choices exist; player meaning unverified. [Evidence](../Source/HorseGame/Features/PaddockMouth/PaddockMouth.cpp) |
 | P1 | Onboarding / first-time user experience (FTUE) | P | A dismissible controls guide and join-address examples help players start; first-visit learning and the wider walkthrough remain unassessed. [Paddock](../Tools/Paddock/README.md), [join menu](../Tools/TrailMenu/README.md) |
-| P1 | Replayability | ? | Reset exists; voluntary repeat or return unrecorded. [Evidence](../docs/paddock/playtest.md) |
+| P1 | Replayability | ? | Reset exists; voluntary repeat or return unrecorded. |
 | P2 | Discoverability / secrets | P | Optional trail-end surprise exists; player discovery untested. [Evidence](../Tools/DateGrove/README.md) |
-| P2 | Difficulty curve / pacing | M | No staged difficulty system found in inspected Paddock source. [Evidence](../docs/paddock/playtest.md) |
+| P2 | Difficulty curve / pacing | M | No staged difficulty system found in inspected Paddock source. |
 | P2 | Environmental storytelling | P | Built structures exist; narrative interpretation untested. [Evidence](../Tools/PineValley/README.md) |
 | P2 | Ambient life | I | Optional valley includes birds, wind and a passerby; not all maps. [Evidence](../Tools/PineValley/README.md) |
 | P2 | Points of interest density | P | Landmarks are placed; density target not validated. [Evidence](../Source/HorseGame/Features/MeadowVista/MeadowVistaActor.cpp) |
@@ -403,10 +403,10 @@ Run `python3 Tools/check-feature-checklist.py` after editing this inventory to c
 
 | Priority | Original name | Status | Evidence and scope |
 | --- | --- | --- | --- |
-| P0 | Playtesting | P | Protocol and recorder exist; tracked sheet is blank and human session unestablished. [Evidence](../docs/paddock/playtest.md) |
+| P0 | Playtesting | P | A recorder exists; no human session is recorded. |
 | P1 | Kill switches / feature flags | P | Startup flags opt into features but cannot disable every default-on feature or act as live kill switches. [Evidence](../Source/HorseGame/Foundation/PastureFeature.cpp) |
 | P1 | A/B captures | P | Staged captures support comparison; no automated paired or blinded experiment established. [Evidence](../Tools/PaddockField/ride.py) |
-| P1 | Blind review | ? | Unprompted sessions are planned; no recorded blinded review found. [Evidence](../docs/paddock/playtest.md) |
+| P1 | Blind review | ? | Unprompted sessions are planned; no recorded blinded review found. |
 | P1 | Crash reporting | ? | No project-configured end-to-end crash reporting service verified. [Evidence](../Config/DefaultEngine.ini) |
 | P1 | Bisecting regressions | ? | Version history and checks support manual bisection; no dedicated workflow or actual bisect verified. [Evidence](../Tools/verify.sh) |
 | P2 | Look development | I | Staged review scene and visual review workflow exist. [Evidence](../Tools/MeadowReview/README.md) |

@@ -2,7 +2,7 @@
 
 Start with [the four-horse field](https://github.com/fbal98/reincarnated-as-a-horse/issues/4). Use the two-part number in each title to sort by proposed release and order within that release. The **Depends on** column marks the work a slice actually needs. Independent slices can overlap. A later experiment can be cut after a playtest. GitHub owns live status.
 
-[First playable](paddock/first-playable.md) · [Playtest sheet](paddock/playtest.md) · [Research](paddock/research.md) · [World inventory](planet-inventory.md) · [Filter world issues](https://github.com/fbal98/reincarnated-as-a-horse/issues?q=is%3Aissue%20label%3A%22terrain%20and%20world%20art%22%20sort%3Acreated-asc)
+[First playable](paddock/first-playable.md) · [Research](paddock/research.md) · [World inventory](planet-inventory.md) · [Filter world issues](https://github.com/fbal98/reincarnated-as-a-horse/issues?q=is%3Aissue%20label%3A%22terrain%20and%20world%20art%22%20sort%3Acreated-asc)
 
 ## How to pick a slice
 
@@ -12,7 +12,7 @@ Start with [the four-horse field](https://github.com/fbal98/reincarnated-as-a-ho
 
 ## 01 - First playable
 
-Four Idiots and a Cart 0.0.1. Prove the toy with four friends before adding objectives. [View 14 issues](https://github.com/fbal98/reincarnated-as-a-horse/issues?q=is%3Aissue%20label%3A%2201%20-%20First%20playable%22%20sort%3Acreated-asc).
+Four Idiots and a Cart 0.0.1. Prove the toy with four friends before adding objectives. [View 13 issues](https://github.com/fbal98/reincarnated-as-a-horse/issues?q=is%3Aissue%20label%3A%2201%20-%20First%20playable%22%20sort%3Acreated-asc).
 
 | Order | GitHub issue | Depends on | Inventory |
 |---|---|---|---|
@@ -29,7 +29,6 @@ Four Idiots and a Cart 0.0.1. Prove the toy with four friends before adding obje
 | 01.11 | [#14 Turn a seesaw into a ramp, scale and launcher](https://github.com/fbal98/reincarnated-as-a-horse/issues/14) | [#9](https://github.com/fbal98/reincarnated-as-a-horse/issues/9), [#10](https://github.com/fbal98/reincarnated-as-a-horse/issues/10), [#11](https://github.com/fbal98/reincarnated-as-a-horse/issues/11) | — |
 | 01.12 | [#15 Reset the toys instantly without erasing a friend's scene](https://github.com/fbal98/reincarnated-as-a-horse/issues/15) | [#12](https://github.com/fbal98/reincarnated-as-a-horse/issues/12), [#13](https://github.com/fbal98/reincarnated-as-a-horse/issues/13), [#14](https://github.com/fbal98/reincarnated-as-a-horse/issues/14) | — |
 | 01.13 | [#16 Prove the busiest four-horse pile-up is readable and fast](https://github.com/fbal98/reincarnated-as-a-horse/issues/16) | [#5](https://github.com/fbal98/reincarnated-as-a-horse/issues/5), [#15](https://github.com/fbal98/reincarnated-as-a-horse/issues/15) | — |
-| 01.14 | [#17 Run an unprompted Friday night with four friends](https://github.com/fbal98/reincarnated-as-a-horse/issues/17) | [#16](https://github.com/fbal98/reincarnated-as-a-horse/issues/16) | — |
 
 ## 02 - Paddock experiments
 
@@ -37,12 +36,12 @@ Expand the toy only where the first playtests show promise. [View 6 issues](http
 
 | Order | GitHub issue | Depends on | Inventory |
 |---|---|---|---|
-| 02.01 | [#18 Act Natural with all the evidence still visible](https://github.com/fbal98/reincarnated-as-a-horse/issues/18) | [#17](https://github.com/fbal98/reincarnated-as-a-horse/issues/17) | — |
-| 02.02 | [#19 Try one expressive pose at a time in the empty field](https://github.com/fbal98/reincarnated-as-a-horse/issues/19) | [#17](https://github.com/fbal98/reincarnated-as-a-horse/issues/17) | — |
-| 02.03 | [#20 Give friends one breakaway rope and a way to say no](https://github.com/fbal98/reincarnated-as-a-horse/issues/20) | [#12](https://github.com/fbal98/reincarnated-as-a-horse/issues/12), [#13](https://github.com/fbal98/reincarnated-as-a-horse/issues/13), [#17](https://github.com/fbal98/reincarnated-as-a-horse/issues/17) | — |
-| 02.04 | [#21 Test a toy shelf against the cart and seesaw](https://github.com/fbal98/reincarnated-as-a-horse/issues/21) | [#17](https://github.com/fbal98/reincarnated-as-a-horse/issues/17) | — |
-| 02.05 | [#22 Make a muddy short cut leave a trail of witnesses](https://github.com/fbal98/reincarnated-as-a-horse/issues/22) | [#17](https://github.com/fbal98/reincarnated-as-a-horse/issues/17) | — |
-| 02.06 | [#23 Try a consenting passenger, a short stack and silent teamwork](https://github.com/fbal98/reincarnated-as-a-horse/issues/23) | [#12](https://github.com/fbal98/reincarnated-as-a-horse/issues/12), [#17](https://github.com/fbal98/reincarnated-as-a-horse/issues/17) | — |
+| 02.01 | [#18 Act Natural with all the evidence still visible](https://github.com/fbal98/reincarnated-as-a-horse/issues/18) | Start here | — |
+| 02.02 | [#19 Try one expressive pose at a time in the empty field](https://github.com/fbal98/reincarnated-as-a-horse/issues/19) | Start here | — |
+| 02.03 | [#20 Give friends one breakaway rope and a way to say no](https://github.com/fbal98/reincarnated-as-a-horse/issues/20) | [#12](https://github.com/fbal98/reincarnated-as-a-horse/issues/12), [#13](https://github.com/fbal98/reincarnated-as-a-horse/issues/13) | — |
+| 02.04 | [#21 Test a toy shelf against the cart and seesaw](https://github.com/fbal98/reincarnated-as-a-horse/issues/21) | Start here | — |
+| 02.05 | [#22 Make a muddy short cut leave a trail of witnesses](https://github.com/fbal98/reincarnated-as-a-horse/issues/22) | Start here | — |
+| 02.06 | [#23 Try a consenting passenger, a short stack and silent teamwork](https://github.com/fbal98/reincarnated-as-a-horse/issues/23) | [#12](https://github.com/fbal98/reincarnated-as-a-horse/issues/12) | — |
 
 ## 03 - George and the farm
 
@@ -50,7 +49,7 @@ One farmer with readable reactions and recoverable mischief. [View 3 issues](htt
 
 | Order | GitHub issue | Depends on | Inventory |
 |---|---|---|---|
-| 03.01 | [#24 Give George ordinary work he can resume](https://github.com/fbal98/reincarnated-as-a-horse/issues/24) | [#17](https://github.com/fbal98/reincarnated-as-a-horse/issues/17) | — |
+| 03.01 | [#24 Give George ordinary work he can resume](https://github.com/fbal98/reincarnated-as-a-horse/issues/24) | Start here | — |
 | 03.02 | [#25 Let George notice trouble and occasionally lose the trail](https://github.com/fbal98/reincarnated-as-a-horse/issues/25) | [#24](https://github.com/fbal98/reincarnated-as-a-horse/issues/24), [#18](https://github.com/fbal98/reincarnated-as-a-horse/issues/18) | — |
 | 03.03 | [#26 See if the herd can invent a farm heist without a mission](https://github.com/fbal98/reincarnated-as-a-horse/issues/26) | [#25](https://github.com/fbal98/reincarnated-as-a-horse/issues/25), [#13](https://github.com/fbal98/reincarnated-as-a-horse/issues/13) | — |
 
@@ -60,7 +59,7 @@ One connected generated valley with crossings, landmarks and a way home. [View 7
 
 | Order | GitHub issue | Depends on | Inventory |
 |---|---|---|---|
-| 04.01 | [#27 Take the first two riders from the globe onto continuous ground](https://github.com/fbal98/reincarnated-as-a-horse/issues/27) | [#17](https://github.com/fbal98/reincarnated-as-a-horse/issues/17) | R01–R05, R21 |
+| 04.01 | [#27 Take the first two riders from the globe onto continuous ground](https://github.com/fbal98/reincarnated-as-a-horse/issues/27) | Start here | R01–R05, R21 |
 | 04.02 | [#28 Carve the first connected stream, ford and pale return trail](https://github.com/fbal98/reincarnated-as-a-horse/issues/28) | [#27](https://github.com/fbal98/reincarnated-as-a-horse/issues/27) | R06–R10, R16 |
 | 04.03 | [#29 Extract the nine plant shapes and grow a readable pine corridor](https://github.com/fbal98/reincarnated-as-a-horse/issues/29) | [#27](https://github.com/fbal98/reincarnated-as-a-horse/issues/27), [#28](https://github.com/fbal98/reincarnated-as-a-horse/issues/28) | M01–M09, R11, R12 |
 | 04.04 | [#30 Dress the banks with stone, cliff shelves and deadwood](https://github.com/fbal98/reincarnated-as-a-horse/issues/30) | [#28](https://github.com/fbal98/reincarnated-as-a-horse/issues/28) | M10–M16 |
@@ -117,8 +116,8 @@ Only after free play works. A short escape, party variants and campaign experime
 
 | Order | GitHub issue | Depends on | Inventory |
 |---|---|---|---|
-| 08.01 | [#56 Prototype The Great Stable Escape in fifteen minutes of play](https://github.com/fbal98/reincarnated-as-a-horse/issues/56) | [#26](https://github.com/fbal98/reincarnated-as-a-horse/issues/26), [#17](https://github.com/fbal98/reincarnated-as-a-horse/issues/17) | — |
-| 08.02 | [#57 Turn one player-invented activity into an optional Party round](https://github.com/fbal98/reincarnated-as-a-horse/issues/57) | [#17](https://github.com/fbal98/reincarnated-as-a-horse/issues/17), [#21](https://github.com/fbal98/reincarnated-as-a-horse/issues/21) | — |
+| 08.01 | [#56 Prototype The Great Stable Escape in fifteen minutes of play](https://github.com/fbal98/reincarnated-as-a-horse/issues/56) | [#26](https://github.com/fbal98/reincarnated-as-a-horse/issues/26) | — |
+| 08.02 | [#57 Turn one player-invented activity into an optional Party round](https://github.com/fbal98/reincarnated-as-a-horse/issues/57) | [#21](https://github.com/fbal98/reincarnated-as-a-horse/issues/21) | — |
 | 08.03 | [#58 Test the wedding carriage twist and a recoverable crash](https://github.com/fbal98/reincarnated-as-a-horse/issues/58) | [#56](https://github.com/fbal98/reincarnated-as-a-horse/issues/56) | — |
 | 08.04 | [#59 Decide whether the valley and appeal deserve a campaign](https://github.com/fbal98/reincarnated-as-a-horse/issues/59) | [#58](https://github.com/fbal98/reincarnated-as-a-horse/issues/58), [#33](https://github.com/fbal98/reincarnated-as-a-horse/issues/33) | — |
 
