@@ -41,9 +41,14 @@ TArray<FScene> Scenes()
     All.Add({TEXT("pivot"), {-4600, 0}, 0, 8.5f, EView::Side,
              {{.1f, EKeys::One, true}, {.2f, EKeys::One, false}, {.3f, W, true}, {.9f, W, false}, {7, W, true}},
              [](float T) { return 110 * Hold(T, 2, 2.6f) - 150 * Hold(T, 4.4f, 5.1f); }});
-    // Trot up the ramp to the stone span, stop on the slope and stand there.
-    All.Add({TEXT("slope"), {-1740, 2700}, 0, 7, EView::Side,
-             {{.1f, EKeys::Two, true}, {.2f, EKeys::Two, false}, {.3f, W, true}, {2.05f, W, false}, {5, W, true}}, Ahead});
+    // Canter over the rolling meadow, stop in the long grass and stand there.
+    All.Add({TEXT("meadow"), {-5950, 620}, 0, 7, EView::Meadow,
+             {{.1f, EKeys::Three, true}, {.2f, EKeys::Three, false}, {.3f, W, true}, {3.6f, W, false}}, Ahead});
+    // Trot through the ford.
+    All.Add({TEXT("ford"), {-1050, 1200}, 0, 6.5f, EView::Side,
+             {{.1f, EKeys::Two, true}, {.2f, EKeys::Two, false}, {.3f, W, true}, {4.6f, W, false}}, Ahead});
+    // Nothing but the weather.
+    All.Add({TEXT("breeze"), {4300, 800}, 0, 9, EView::Wide, {}, Ahead});
     // Gallop, jump, land, keep going, stop.
     All.Add({TEXT("jump"), {-5500, 0}, 0, 6, EView::Side,
              {{.3f, Fast, true}, {.3f, W, true}, {2, Hop, true}, {2.35f, Hop, false}, {4, W, false}, {4, Fast, false}}, Ahead});
@@ -130,6 +135,17 @@ void URideFilm::Aim(AHorseRunner& Horse, APlayerController& Controller, float De
     case RideFilm::EView::Front:
         Eye = At + Heading.RotateVector(FVector(640, 150, 40));
         Look = At + FVector(0, 0, 0);
+        break;
+    case RideFilm::EView::Meadow:
+        // High enough to see over the grass, and far enough back to see it recover.
+        Eye = At + Heading.RotateVector(FVector(-60, -540, 170));
+        Look = At + Heading.RotateVector(FVector(-90, 0, -20));
+        Fov = 55;
+        break;
+    case RideFilm::EView::Wide:
+        Eye = At + Heading.RotateVector(FVector(-620, 330, 130));
+        Look = At + Heading.RotateVector(FVector(400, 60, 130));
+        Fov = 65;
         break;
     default:
         Eye = At + Heading.RotateVector(FVector(0, 620, 60));

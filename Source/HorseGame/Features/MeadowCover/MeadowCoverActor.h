@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Features/MeadowCover/HoofWake.h"
 #include "Features/MeadowCover/MeadowCover.h"
 #include "Foundation/PastureFeature.h"
 #include "GameFramework/Actor.h"
@@ -20,20 +21,15 @@ HORSEGAME_API FString MeshPath(meadow::Clump Clump, bool bDry);
 // -MeadowPreset=Lush|Dry and -MeadowFlowers=0. Cosmetic, so each client reads its own.
 HORSEGAME_API meadow::Preset FromCommandLine(const TCHAR* CommandLine);
 
-// The end of a horse's wake: trails the feet by up to MaxWake and catches up about a second after
-// the horse stops, so trampled grass springs back behind it. Pure, for tests.
-HORSEGAME_API FVector Wake(const FVector& Lag, const FVector& Feet, float DeltaSeconds);
-constexpr float MaxWake = 420;
-
 // Writes the four horses nearest the camera into Pine Valley's Weather collection: Hoof0-3 at their
-// feet and Trail0-3 at the end of each wake. Breeze parts the grass between the two. Every rendering
+// feet and Trail0-3 at the end of each wake (HoofWake.h). Breeze lays the grass between the two. Every rendering
 // peer derives this from the horses it already sees, so nothing replicates.
 struct HORSEGAME_API FHoofWakes
 {
     void Write(UWorld& World, UMaterialParameterCollectionInstance& Params, float DeltaSeconds);
 
 private:
-    TMap<TWeakObjectPtr<const AActor>, FVector> Lag;
+    TMap<TWeakObjectPtr<const AActor>, meadow::HoofWake> Paths;
 };
 } // namespace MeadowCoverArt
 

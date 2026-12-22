@@ -44,26 +44,4 @@ bool FMeadowCoverArt::RunTest(const FString& Parameters)
     TestTrue(TEXT("Lush by default"), !MeadowCoverArt::FromCommandLine(TEXT("")).dry);
     return true;
 }
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeadowCoverWake, "HorseGame.MeadowCover.WakeTrailsAndRecovers",
-                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
-
-bool FMeadowCoverWake::RunTest(const FString& Parameters)
-{
-    // A gallop at 9 m/s: the wake stretches behind the horse but never beyond MaxWake.
-    FVector Feet(0, 0, 0), Tail = Feet;
-    for (int32 I = 0; I < 90; ++I)
-    {
-        Feet.X += 900 / 60.f;
-        Tail = MeadowCoverArt::Wake(Tail, Feet, 1 / 60.f);
-    }
-    const float Stretched = FVector::Dist(Tail, Feet);
-    TestTrue(TEXT("The wake trails the gallop"), Stretched > 250 && Stretched <= MeadowCoverArt::MaxWake + 0.01f);
-    TestTrue(TEXT("It lies behind the horse"), Tail.X < Feet.X);
-    for (int32 I = 0; I < 90; ++I)
-        Tail = MeadowCoverArt::Wake(Tail, Feet, 1 / 60.f);
-    TestTrue(TEXT("Grass recovers within a second and a half of stopping"), FVector::Dist(Tail, Feet) < 15);
-    TestEqual(TEXT("A teleport starts a fresh wake"), MeadowCoverArt::Wake(FVector(5000, 0, 0), FVector::ZeroVector, 1 / 60.f),
-              FVector::ZeroVector);
-    return true;
-}
 #endif

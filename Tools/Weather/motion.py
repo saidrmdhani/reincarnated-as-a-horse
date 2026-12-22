@@ -1,8 +1,8 @@
 """Environmental motion materials shared by every map: Breeze (foliage) and CloudShade (sun).
 
 Breeze bends grass, flowers and tree crowns with the Climate wind and parts low grass around up to
-four horses and the wake each leaves behind (Pine Valley's Weather collection: Hoof0-3 at the feet,
-Trail0-3 at a point that lags behind them). Height above the instance pivot decides grass from
+four horses and the path each has just taken (Pine Valley's Weather collection: Hoof0-3 at the feet,
+Trail0-3 where they were a second ago, and how far the path curved in Trail.w). Height above the instance pivot decides grass from
 crown, so the meadow behaves the same on a hill as on the valley floor.
 
 CloudShade drifts broad cloud shadows across the ground from the Climate wind clock. Debug.y adds
@@ -62,17 +62,43 @@ BEND = GUST + """
 // Height above the instance pivot (the ground under a clump or tree), so hills bend like flats.
 float height = max(LP.z, 0.0);
 bool low = height < 90;
+float wood = smoothstep(75, 150, height);
+float phase = along * 0.0025 - Wind.w * 2.4 + L.N(P.xy * 0.0009) * 3.0;
+
+// Blades weigh nothing: they lie over with the front and quiver as it lets them go.
+float freed = pow(saturate(sin(phase + 1.1) * 0.5 + 0.5), 2);
 float flick = sin(Seconds * 5.3 + dot(P.xy, float2(.031, .027)));
-// Crowns answer the same front a moment later and more slowly than the grass beneath them.
-float lag = sin(Wind.w * 1.1 - along * 0.0025 + 1.2 + dot(P.xy, float2(.002, -.003)));
-float sway = low ? (strength * (0.3 + 1.4 * gust) + flick * strength * 0.35) * 6.5 * saturate(height / 30.0)
-                 : (strength * (0.35 + 0.9 * gust) + lag * 0.3 * strength) * 20.0 * pow(saturate(height / 1100.0), 1.6);
-float3 o = float3(dir * sway + float2(-dir.y, dir.x) * flick * (low ? 1.2 : 0.0) * strength, -abs(sway) * .08);
-float bendable = low ? saturate(height / 40.0) : 0;
+float stem = saturate(height / 30.0);
+float blade = (strength * (0.3 + 1.4 * gust) * 8.0 + flick * strength * (1.4 + 2.6 * freed)) * stem;
+float3 grass = float3(dir * blade + float2(-dir.y, dir.x) * flick * strength * (0.8 + 1.6 * freed) * stem, -abs(blade) * .1);
+
+// A crown has mass. It leans late, the higher the later, then rocks back and forth on its trunk
+// once the front has gone, while the boughs quiver on their own. The phase drifts slowly across the
+// map, so a tree rocks as one body and its neighbour does not rock with it.
+float tall = saturate(height / 1100.0);
+float lever = pow(tall, 1.6);
+float late = 0.45 + 0.7 * tall;
+float lean = pow(saturate(sin(phase + late) * 0.5 + 0.5), 3);
+float loose = pow(saturate(sin(phase + late + 1.3) * 0.5 + 0.5), 2);
+float own = dot(P.xy, float2(.0021, -.0027));
+float rock = sin(Seconds * 1.7 + own) * (0.3 + 0.7 * loose);
+float across = sin(Seconds * 1.3 + own * 1.6 + 2.0) * 0.4;
+float bough = sin(Seconds * 3.9 + dot(P.xy, float2(.013, .011)) + height * .006);
+// Wood stiffens as it bends, so a storm does not tear the crown from its trunk.
+float give = 1.3 * strength / (1 + 0.5 * strength);
+float limb = give * bough * (0.35 + 0.65 * lean) * saturate((height - 60) / 400.0);
+float sway = give * ((0.3 + 0.9 * lean) * 37.0 + rock * 18.0) * lever + limb * 3.5;
+float3 crown = float3(dir * sway + float2(-dir.y, dir.x) * give * across * 18.0 * lever, -abs(sway) * .08 + limb * 2.5);
+
+float3 o = lerp(grass, crown, wood);
+// A horse parts grass, shrubs and the lowest boughs.
+float bendable = saturate(height / 40.0) * saturate((240 - height) / 80.0);
+float reach = 200 + 120 * saturate(height / 150.0);
 // Snow buries the meadow: tufts and flowers sink beneath the cover as it deepens.
 o.z -= low ? height * saturate(Gr.z * 1.25 - 0.25) * 0.85 : 0;
-// Each horse presses the grass from its feet back along its wake. The wake end trails the horse
-// and catches up when it stops, so trampled grass springs back about a second after it passes.
+// Each horse lays the grass along the path of its last second (HoofWake.h): H is where its feet are, T where
+// they were, and T.w how far the path between them swings to the left. Blades are dragged the way the
+// horse went, spring up past upright behind it and are standing again where the wake ends.
 float4 H[4] = {H0, H1, H2, H3};
 float4 T[4] = {T0, T1, T2, T3};
 for (int i = 0; i < 4; i++)
@@ -80,14 +106,17 @@ for (int i = 0; i < 4; i++)
     float3 seg = T[i].xyz - H[i].xyz;
     float len2 = dot(seg.xy, seg.xy);
     float k = len2 > 1 ? saturate(dot(P.xy - H[i].xy, seg.xy) / len2) : 0;
+    float2 went = len2 > 1 ? -seg.xy / sqrt(len2) : 0;
     float3 c = H[i].xyz + seg * k;
+    c.xy += float2(went.y, -went.x) * T[i].w * 4.0 * k * (1 - k);
     float2 d = P.xy - c.xy;
     float dist = length(d);
-    float radius = lerp(120.0, 85.0, k);
-    float push = H[i].w * saturate(1 - dist / radius) * saturate(1 - abs(P.z - c.z) / 200.0) * (1 - 0.65 * k);
+    float push = H[i].w * saturate(1 - dist / lerp(120.0, 85.0, k)) * saturate(1 - abs(P.z - c.z) / reach);
     push = push * push * (3 - 2 * push) * bendable;
-    o.xy += d / (dist + 1) * push * 40.0;
-    o.z -= push * height * 0.5;
+    float down = 1 - smoothstep(0.15, 0.6, k);
+    float laid = push * (down - 0.32 * smoothstep(0.45, 0.68, k) * (1 - smoothstep(0.68, 1.0, k)));
+    o.xy += d / (dist + 1) * laid * 40.0 + went * laid * 32.0 * saturate(sqrt(len2) / 250.0);
+    o.z -= push * down * height * 0.55 * (1 - wood);
 }
 return o;
 """
@@ -111,8 +140,8 @@ return fill + C * float3(1.25, 1.2, 0.45) * glow * tip * Sun.w + C * sheen;
 
 
 def breeze(wind, weather):
-    """Foliage pays for vertex motion. Gust fronts sweep downwind: grass flicks first, crowns lag
-    behind and sway from a rigid base, and hooves part the low grass."""
+    """Foliage pays for vertex motion. Gust fronts sweep downwind: grass lies over first, crowns lean
+    late and rock on their trunks after it, and hooves lay the low grass and let it spring back."""
     s = sh.surface(wind, normal_override=True)
     position, clock = s["position"], s["clock"]
     local = sh.node(wind, u.MaterialExpressionLocalPosition, -1800, 1500,

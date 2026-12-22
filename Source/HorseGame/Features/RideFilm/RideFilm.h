@@ -19,7 +19,7 @@ public:
 
 namespace RideFilm
 {
-enum class EView : uint8 { Game, Side, Hooves, Front };
+enum class EView : uint8 { Game, Side, Hooves, Front, Meadow, Wide };
 
 struct FCue
 {

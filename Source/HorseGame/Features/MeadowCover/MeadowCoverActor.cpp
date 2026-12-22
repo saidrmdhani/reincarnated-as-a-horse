@@ -37,16 +37,6 @@ meadow::Preset MeadowCoverArt::FromCommandLine(const TCHAR* CommandLine)
     return Preset;
 }
 
-FVector MeadowCoverArt::Wake(const FVector& Lag, const FVector& Feet, float DeltaSeconds)
-{
-    const FVector Behind = Lag - Feet;
-    // A teleport or a fresh horse starts with no wake.
-    if (Behind.SizeSquared() > FMath::Square(4 * MaxWake))
-        return Feet;
-    const FVector Eased = Feet + Behind * FMath::Exp(-FMath::Max(DeltaSeconds, 0.f) / 0.45f);
-    return Feet + (Eased - Feet).GetClampedToMaxSize(MaxWake);
-}
-
 void MeadowCoverArt::FHoofWakes::Write(UWorld& World, UMaterialParameterCollectionInstance& Params, float DeltaSeconds)
 {
     FVector View = FVector::ZeroVector;
@@ -54,28 +44,28 @@ void MeadowCoverArt::FHoofWakes::Write(UWorld& World, UMaterialParameterCollecti
         View = PC->PlayerCameraManager->GetCameraLocation();
     struct FFoot
     {
-        FVector At, Tail;
+        FVector4f At, Tail;
         double Distance;
     };
     TArray<FFoot, TInlineAllocator<16>> Feet;
-    TMap<TWeakObjectPtr<const AActor>, FVector> Next;
+    TMap<TWeakObjectPtr<const AActor>, meadow::HoofWake> Next;
     for (TActorIterator<AHorseRunner> It(&World); It; ++It)
     {
         const FVector At = It->GetActorLocation() - FVector(0, 0, It->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-        const FVector* Was = Lag.Find(*It);
-        const FVector Tail = Was ? Wake(*Was, At, DeltaSeconds) : At;
-        Next.Add(*It, Tail);
-        Feet.Add({At, Tail, FVector::DistSquared(At, View)});
+        meadow::HoofWake Path = Paths.FindRef(*It);
+        Path.step({At.X, At.Y, At.Z}, DeltaSeconds);
+        const lowpoly::Vec Tail = Path.tail();
+        Feet.Add({FVector4f(At.X, At.Y, At.Z, 1), FVector4f(Tail.x, Tail.y, Tail.z, Path.bow()), FVector::DistSquared(At, View)});
+        Next.Add(*It, Path);
     }
-    Lag = MoveTemp(Next);
+    Paths = MoveTemp(Next);
     Feet.Sort([](const FFoot& A, const FFoot& B) { return A.Distance < B.Distance; });
+    const FVector4f None(0, 0, -100000, 0);
     for (int32 I = 0; I < 4; ++I)
     {
         const bool bAny = I < Feet.Num();
-        Params.SetVectorParameterValue(*FString::Printf(TEXT("Hoof%d"), I),
-                                       bAny ? FLinearColor(Feet[I].At.X, Feet[I].At.Y, Feet[I].At.Z, 1) : FLinearColor(0, 0, -100000, 0));
-        Params.SetVectorParameterValue(*FString::Printf(TEXT("Trail%d"), I),
-                                       bAny ? FLinearColor(Feet[I].Tail.X, Feet[I].Tail.Y, Feet[I].Tail.Z, 1) : FLinearColor(0, 0, -100000, 0));
+        Params.SetVectorParameterValue(*FString::Printf(TEXT("Hoof%d"), I), FLinearColor(bAny ? Feet[I].At : None));
+        Params.SetVectorParameterValue(*FString::Printf(TEXT("Trail%d"), I), FLinearColor(bAny ? Feet[I].Tail : None));
     }
 }
 
