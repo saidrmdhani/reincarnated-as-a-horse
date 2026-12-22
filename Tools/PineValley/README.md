@@ -42,7 +42,7 @@ blender -b --python-exit-code 1 -P Tools/PineValley/model.py
 
 For a crossing-only edit, export with the same Blender command and add `-PineCrossingMeshes` to the Unreal command. This reimports the Valley, Grove, Ridge, Cliff and Foliage meshes into the existing level and retains its materials and lighting.
 
-For an outlet edit, use `-PineOutletMeshes` instead. It reimports Valley, Ridge and Water into the existing level. Check the bend from both banks beyond the stone arch, looking away from the waterfall, and turn back to check the join to the original stream.
+For a stream-end edit, use `-PineOutletMeshes` instead. It reimports Valley, Ridge and Water into the existing level. Check the outlet bend from both banks beyond the stone arch, and check the plunge pool from both banks at the opposite end of the valley.
 
 ## Look
 

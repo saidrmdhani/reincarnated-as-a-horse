@@ -381,13 +381,15 @@ def ground_points():
     scatter(0.44, lambda x, y: trail(x, y) < 3.1 and not (abs(x + 4) < 5.4 and abs(y - crossing.FORD_Y) > 4.4))
     scatter(1.15, lambda x, y: 3.1 <= trail(x, y) < 8 and not bank(x) and abs(x + 4) > 2.9)
     scatter(2.3, lambda x, y: trail(x, y) >= 8 and abs(x + 4) > 5.4)
-    # Sample both banks of the outlet explicitly so the distant rings cannot cut across the bend.
-    for y in range(int(low) - 1, land.OUTLET_END - 2, -1):
-        center, width, _ = land.outlet_section(y)
-        points.append((center, y))
-        for side in (-1, 1):
-            for offset in (width * 0.68, width, width + 0.85, width + 2.4):
-                points.append((center + side * offset, y))
+    # Sample both banks past the riding area so distant triangles cannot cut across the water.
+    for rows, section in ((range(land.OUTLET_END - 1, int(low)), land.outlet_section),
+                          (range(int(high) + 1, land.POOL_END + 2), land.pool_section)):
+        for y in rows:
+            center, width, _ = section(y)
+            points.append((center, y))
+            for side in (-1, 1):
+                for offset in (width * 0.68, width, width + 0.85, width + 2.4):
+                    points.append((center + side * offset, y))
     # Beyond the riding area, rings widen with distance.
     radius = 1.0
     while radius < 400:
@@ -1094,7 +1096,12 @@ for t in outside:
     faces.append((n, n + 1, n + 2))
     stone = tint(rock, 0.1 * field(middle[0], middle[1], 0.11, 3))
     for i, q in zip(t, (a, b, c)):
-        if q[2] < -0.2 and abs(q[0] + 4) < 5:
+        center, width = land.STREAM_X, 5
+        if q[1] < land.EDGE[2]:
+            center, width, _ = land.outlet_section(q[1])
+        elif q[1] > land.EDGE[3]:
+            center, width, _ = land.pool_section(q[1])
+        if q[2] < -0.2 and abs(q[0] - center) < width:
             paint_corner(q, rgb("a08d6b"), BED, 0.1, normal)
         elif bare > 0.5:
             # Bedding planes run through the ridge in pale and dark bands. Drainage lifts its snow line.
@@ -1126,7 +1133,15 @@ for i in range(60000):
     if r(0, 1) < 0.05:
         dark, body, pale = pick(GOLDS)
     left, right, low, high = land.EDGE
-    if hypot(max(left - x, 0, x - right), max(low - y, 0, y - high)) < 27:
+    detailed = hypot(max(left - x, 0, x - right), max(low - y, 0, y - high)) < 27
+    if land.OUTLET_END <= y < low:
+        center, width, _ = land.outlet_section(y)
+        clearance = width + 0.3 * h
+        if abs(x - center) < clearance:
+            # Move the crown back from the new bank without reseeding the surrounding forest.
+            x = center + (-clearance if x < center else clearance)
+            z = land.beyond(x, y, hum)
+    if detailed:
         fir(x, y, z, h, [dark, body, pale])  # Riders come close enough to these to see their boughs.
         continue
     spin = r(0, 1)
@@ -1200,13 +1215,21 @@ export("Clouds")
 # One translucent sheet over the channel. The material shades depth, foam and glints.
 AO = False
 def water_edges(y):
-    center, width, _ = land.outlet_section(y)
+    low, high = land.EDGE[2:]
     # Overlap the banks so the terrain, rather than the mesh outline, draws the shoreline.
-    half = 5.6 if y >= land.EDGE[2] else max(width + 1.3, 5.6 - (land.EDGE[2] - y) * 0.1)
+    if y < low:
+        center, width, _ = land.outlet_section(y)
+        half = max(width + 1.3, 5.6 - (low - y) * 0.1)
+    elif y > high:
+        center, width, _ = land.pool_section(y)
+        half = max(5.6, width + 1.3)
+    else:
+        center, half = land.STREAM_X, 5.6
     return (center - half, y, land.STREAM_Z), (center + half, y, land.STREAM_Z)
 
 
-rows = [*range(land.OUTLET_END, int(land.EDGE[2]) + 1), *range(-55, 78, 11)]
+rows = [*range(land.OUTLET_END, int(land.EDGE[2]) + 1), *range(-55, 56, 11),
+        *range(int(land.EDGE[3]), land.POOL_END + 1)]
 for low, high in zip(rows, rows[1:]):
     low_left, low_right = water_edges(low)
     high_left, high_right = water_edges(high)

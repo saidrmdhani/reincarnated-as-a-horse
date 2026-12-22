@@ -14,6 +14,7 @@ EDGE = (-71.0, 63.0, -65.0, 65.0)
 STREAM_X = -4.0
 STREAM_Z = -0.1
 OUTLET_END = -146
+POOL_END = 77
 SAMPLES = [(-50, 30), (-30, -40), (-20, 18), (14, 32), (28, -28), (45, 40), (50, -45), (8, -38), (-62, -10)]
 
 
@@ -87,6 +88,13 @@ def outlet_section(y):
     return center, width, bed
 
 
+def pool_section(y):
+    """The waterfall's plunge pool closes behind the falling sheet."""
+    width = 3.6 + 0.7 * smooth(65, 70, y) - 0.45 * smooth(72, 76, y)
+    bed = -0.56 + 1.3 * smooth(72, 76, y)
+    return STREAM_X, width, bed
+
+
 def beyond(x, y, noise):
     """Foothills and ridges outside the riding area. noise(x, y) is roughly -1..1."""
     left, right, low, high = EDGE
@@ -103,17 +111,23 @@ def beyond(x, y, noise):
     top = base + (hills + ridge) * (1 - 0.86 * gap)
     # A last, low blue ridge closes the opening far away.
     top += gap * smooth(210, 330, out) * (30 + 22 * noise(x * 0.012 + 3, y * 0.012))
-    if y < low:
-        center, width, bed = outlet_section(y)
+    glen = min(1, smooth(4.5, 15, abs(x + 4)) + smooth(74, 79, y))
+    far_ground = -0.6 + (top + 0.6) * glen
+    if y < low or high < y < 80:
+        downstream = y < low
+        center, width, bed = outlet_section(y) if downstream else pool_section(y)
+        reach = 34 + out * 0.2 if downstream else 15
         across = abs(x - center)
-        # Cut narrow banks through the broad glen. The bed rises behind the bend to bury the sheet.
+        # Cut banks through the glen. The bed rises beyond each visible end to bury the sheet.
         bank = smooth(width * 0.68, width + 0.85, across)
         bank_top = bed + (max(0.65, bed) - bed) * bank
-        hillside = smooth(width + 0.85, 34 + out * 0.2, across)
-        outlet = bank_top + (top - bank_top) * hillside
-        if y > low - 5:
-            blend = smooth(low - 5, low, y)
-            return outlet + (floor(x, low) - outlet) * blend
-        return outlet
-    glen = min(1, smooth(4.5, 15, abs(x + 4)) + smooth(74, 79, y))
-    return -0.6 + (top + 0.6) * glen
+        hillside = smooth(width + 0.85, reach, across)
+        channel = bank_top + (top - bank_top) * hillside
+        if not downstream:
+            channel += (far_ground - channel) * smooth(76, 80, y)
+        edge = low if downstream else high
+        blend = 1 - smooth(0, 5, abs(y - edge))
+        if blend > 0:
+            channel += (floor(x, edge) - channel) * blend
+        return channel
+    return far_ground

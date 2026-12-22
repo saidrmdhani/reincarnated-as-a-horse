@@ -97,17 +97,22 @@ def paint(mat):
     return color, normal
 
 
-def import_mesh(name):
-    task = u.AssetImportTask()
-    task.filename = str(
+def mesh_source(name):
+    return (
         Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir()))
         / "build"
         / (name + ".fbx")
     )
+
+
+def import_mesh(name):
+    task = u.AssetImportTask()
+    task.filename = str(mesh_source(name))
     task.destination_path = root
     task.automated = True
     task.replace_existing = True
     task.replace_existing_settings = True
+    task.save = False
     ui = u.FbxImportUI()
     ui.import_materials = False
     ui.import_textures = False
@@ -121,7 +126,10 @@ def import_mesh(name):
     data.normal_import_method = u.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS
     task.options = ui
     tools.import_asset_tasks([task])
-    return task.get_objects()[0]
+    imported = task.get_objects()
+    if not imported:
+        raise RuntimeError("Could not import Pine Valley mesh " + name)
+    return imported[0]
 
 
 def update_crossing():
@@ -135,18 +143,36 @@ def update_crossing():
     u.log("Pine Valley crossing meshes saved")
 
 
-_, switches, _ = u.SystemLibrary.parse_command_line(u.SystemLibrary.get_command_line())
-if any(switch.casefold() == "pineoutletmeshes" for switch in switches):
+def update_outlet():
+    settings = []
     for name in ("Valley", "Ridge", "Water"):
+        source = mesh_source(name)
+        if not source.is_file():
+            raise FileNotFoundError(f"Missing Pine Valley mesh export: {source}")
         old = assets.load_asset(root + "/" + name)
+        if not isinstance(old, u.StaticMesh):
+            raise RuntimeError("Missing existing Pine Valley static mesh " + name)
+        body = old.get_editor_property("body_setup")
         surface = old.get_material(0)
-        collision = old.get_editor_property("body_setup").get_editor_property("collision_trace_flag")
+        if body is None or surface is None:
+            raise RuntimeError("Missing collision or material settings on Pine Valley mesh " + name)
+        settings.append((name, surface, body.get_editor_property("collision_trace_flag")))
+
+    replacements = []
+    for name, surface, collision in settings:
         mesh = import_mesh(name)
         mesh.set_material(0, surface)
         mesh.get_editor_property("body_setup").set_editor_property("collision_trace_flag", collision)
+        replacements.append((name, mesh))
+    for name, mesh in replacements:
         if not assets.save_loaded_asset(mesh, False):
             raise RuntimeError("Could not save Pine Valley mesh " + name)
     u.log("Pine Valley outlet meshes saved")
+
+
+_, switches, _ = u.SystemLibrary.parse_command_line(u.SystemLibrary.get_command_line())
+if any(switch.casefold() == "pineoutletmeshes" for switch in switches):
+    update_outlet()
     raise SystemExit(0)
 
 if any(switch.casefold() == "pinecrossingmeshes" for switch in switches):
