@@ -278,5 +278,60 @@
   "caught_by": [
    "lint:raw-saved-move"
   ]
+ },
+ {
+  "id": "ride-yaw-snap",
+  "found_by": "nothingPops",
+  "what": "A flick of the stick turned the whole horse in one frame, so 500 kg weighed nothing. The trunk has to be swung round.",
+  "file": "Source/HorseGame/Features/RideNaqeeb/Body.h",
+  "find": "        chest.v -= swung;\n        hips.v -= swung;\n",
+  "replace": "",
+  "caught_by": [
+   "unit:RideNaqeeb/pose"
+  ]
+ },
+ {
+  "id": "ride-relayed-brace",
+  "found_by": "friendsSeeTheSameStop",
+  "what": "A friend's horse arrives in steps about 30 times a second. Each step read as a jolt, so its brace flickered on and off through one stop.",
+  "file": "Source/HorseGame/Features/RideNaqeeb/Body.h",
+  "find": "felt = r.relayed ? mix(felt, rough, 1 - std::exp(-20 * dt)) : rough;",
+  "replace": "felt = rough;",
+  "caught_by": [
+   "unit:RideNaqeeb/pose"
+  ]
+ },
+ {
+  "id": "ride-tail-underground",
+  "found_by": "theHairStaysOnTheHorse",
+  "what": "A hard stop dropped the croup and swung the tail through the ground.",
+  "file": "Source/HorseGame/Features/RideNaqeeb/Motion.h",
+  "find": "if (root.z + way.z < 5)",
+  "replace": "if (root.z + way.z < -500)",
+  "caught_by": [
+   "unit:RideNaqeeb/pose"
+  ]
+ },
+ {
+  "id": "ride-dragged-hoof",
+  "found_by": "plantedHoovesHoldTheirSpot across seeds",
+  "what": "A leg pulled out straight by a spin or a halt waited its turn to step, and towed its hoof along the ground for up to 18 frames.",
+  "file": "Source/HorseGame/Features/RideNaqeeb/Legs.h",
+  "find": "swinging < (foot.pulled ? 3 : crowd)",
+  "replace": "swinging < crowd",
+  "caught_by": [
+   "unit:RideNaqeeb/pose"
+  ]
+ },
+ {
+  "id": "meadow-hop-snap",
+  "found_by": "RideFilm birds scene",
+  "what": "A songbird that hopped to a new heading faced it at once instead of turning in the air.",
+  "file": "Source/HorseGame/Features/MeadowLife/Meadow.h",
+  "find": "yaw = hopWas + wrap(hopYaw - hopWas) * ease(t);",
+  "replace": "yaw = hopYaw;",
+  "caught_by": [
+   "unit:MeadowLife"
+  ]
  }
 ]

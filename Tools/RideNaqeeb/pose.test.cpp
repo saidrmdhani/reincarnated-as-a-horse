@@ -79,6 +79,37 @@ PROPERTY(plantedHoovesHoldTheirSpot, 60)
     CHECK(slid < held * (.05 + 3 * std::max(0., dt - 1 / 80.)));
 }
 
+// A leg pulled out straight by a spin or a halt steps at once. It must not tow its hoof along the ground.
+TEST(noLegTowsItsHoof)
+{
+    int towed = 0;
+    for (int ride = 0; ride < 24; ++ride)
+    {
+        ht::Gen g(ride * 7919 + 13);
+        Restless player{g, {}, 0};
+        sim::Horse h;
+        Vec was[kLegs];
+        Hoof before[kLegs];
+        int run[kLegs] = {};
+        for (double t = 0; t < 12; t += kFrame)
+        {
+            h.tick(kFrame, player.step(kFrame));
+            for (int i = 0; i < kLegs; ++i)
+            {
+                const Hoof& hoof = h.motion.legs.hooves[i];
+                const Vec now = toe(h, i);
+                const bool stood = t > .3 && hoof.planted && before[i].planted && hoof.steps == before[i].steps && hoof.slip == 0 && before[i].slip == 0;
+                run[i] = stood && length(now - was[i]) > .35 ? run[i] + 1 : 0;
+                towed += run[i] > 5;
+                was[i] = now;
+                before[i] = hoof;
+            }
+        }
+    }
+    ht::note("hooves were towed for %d frames in 288 s of riding", towed);
+    CHECK(towed < 60);
+}
+
 // Letting go at a gallop: brace, sit, reach, then stand up again and breathe.
 TEST(aStopRollsTheWeightOntoTheHaunches)
 {
@@ -124,6 +155,7 @@ PROPERTY(friendsSeeTheSameStop, 40)
     sim::Horse h = galloping(dt, relay);
     double sat = 0;
     int changes = 0;
+    double last = h.carriage.decel, jump = 0; // cm/s^3
     bool braking = h.carriage.braking;
     CHECK(!braking);
     for (double t = 0; t < 1.4; t += dt)
@@ -132,10 +164,13 @@ PROPERTY(friendsSeeTheSameStop, 40)
         changes += h.carriage.braking != braking;
         braking = h.carriage.braking;
         sat = std::max(sat, h.carriage.sit);
+        jump = std::max(jump, std::fabs(h.carriage.decel - last) / dt);
+        last = h.carriage.decel;
     }
-    ht::note("updates at %.0f Hz drawn at %.0f FPS: sit %.2f, braking changed %d times", 1 / relay, 1 / dt, sat, changes);
+    ht::note("updates at %.0f Hz drawn at %.0f FPS: sit %.2f, braking changed %d times, force jumps %.0f", 1 / relay, 1 / dt, sat, changes, jump);
     CHECK(sat > .6 && sat < 1.3);
     CHECK(changes == 2);
+    CHECK(jump < 100000);
 }
 
 // The pose is a movement, never a jump cut. The rider can flick from one heading to the opposite one, but

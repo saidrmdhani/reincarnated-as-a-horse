@@ -114,7 +114,7 @@ private:
     {
         bool planted = false, stepping = false;
         bool spent = false; // the leg can no longer reach its hoof behind the horse
-        bool pulled = false; // the leg can no longer reach its hoof at all
+        bool pulled = false; // the leg is out straight and starts to drag its hoof
         Vec spot;    // world, where the toe stands or steps from
         Vec offset;  // component, from the clip's toe during a stride's swing
         Vec toe;     // component, where the toe is now
@@ -263,13 +263,13 @@ private:
                 const Vec way = fast > 1 ? drift * (1 / fast) : Vec{1, 0, 0};
                 const double room = 1 / std::hypot(way.x / 92, way.y / 54);
                 const double most = std::min(mix(9 + 5 * std::min(1., c.calm), 30, activity) + .13 * fast, room);
-                // A leg pulled out straight drags its hoof, so it steps now.
+                // A leg pulled out straight drags its hoof, so it steps now. In a spin both forelegs come round together.
                 const double score = std::max(flat(p - aim) / most, foot.pulled ? 1.6 : 0.);
                 const int pair = i ^ 1;
                 const int crowd = activity > .3 ? 2 : 1;
-                const bool free = !feet[pair].stepping || (score > 1.5 && (activity > .3 || foot.pulled) && feet[pair].held > .06);
+                const bool free = !feet[pair].stepping || (score > 1.5 && (activity > .3 || foot.pulled) && feet[pair].held > (foot.pulled ? .03 : .06));
                 const double wait = activity > .3 || foot.pulled ? .05 : .16 + .06 * (i * 7 % 4);
-                if (score > worst && free && swinging < crowd && foot.held > wait && (activity > .3 || foot.pulled || settled > .05))
+                if (score > worst && free && swinging < (foot.pulled ? 3 : crowd) && foot.held > wait && (activity > .3 || foot.pulled || settled > .05))
                 {
                     worst = score;
                     choice = i;
@@ -430,7 +430,7 @@ private:
             const Goal& g = goals[i];
             const Vec to = fetlock[i] - p.at[limb.base];
             const double wanted = length(to);
-            feet[i].pulled = wanted > longest[i] + .5;
+            feet[i].pulled = wanted > longest[i];
             feet[i].spent = wanted > longest[i] + .8 && g.toe.x > kLimb[i].reach[1] - 25;
             double lo = straight[i], hi = 85;
             if (wanted >= longest[i])
